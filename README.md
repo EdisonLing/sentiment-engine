@@ -1,6 +1,8 @@
 # sentiment-engine
 libobs-based capture/encode engine for Sentiment (IPC control plane)
 
+See [BUILDING.md](BUILDING.md) for setup and build instructions.
+
 ### Roadmap:
 - create component for websocket: will act as the server and listen for requests from the client/app. IPC will be two-way
   - before moving to libobs specific impl, check that ping/auth to server works. optionally also create a set of tests that will do the same thing (ping with no engine functionality just to confirm connection)
