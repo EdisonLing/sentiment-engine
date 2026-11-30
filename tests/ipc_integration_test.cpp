@@ -10,6 +10,7 @@
 #include <boost/json.hpp>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -44,7 +45,10 @@ protected:
         server_ioc_.stop();
     }
 
-    sentiment::ipc::Translator translator_;
+    // shuts the listener down the way the engine does
+    sentiment::ipc::Translator translator_{[this] {
+        listener_->stop(std::chrono::seconds{5}, [] {});
+    }};
     net::io_context server_ioc_;
     std::shared_ptr<sentiment::ipc::Listener> listener_;
     std::jthread server_thread_;
@@ -96,4 +100,21 @@ TEST_F(IpcIntegrationTest, ClientConnectsUsingDiscoveryFile)
     client.open(info.port, info.token);
     client.send(kPingRequest);
     EXPECT_EQ(json::parse(client.read()), json::parse(kPongResponse));
+}
+
+// guards against: the shutdown reply being lost because the engine closed the connection first
+// expected: the client gets the shutdown result, then a "going away" close
+// how: send engine.shutdown through the real server and read everything that comes back
+TEST_F(IpcIntegrationTest, ShutdownRepliesBeforeClosing)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send(R"({"jsonrpc": "2.0", "id": 9, "method": "engine.shutdown"})");
+    EXPECT_EQ(json::parse(client.read()), json::parse(R"({"jsonrpc": "2.0", "id": 9, "result": null})"));
+
+    boost::beast::error_code ec;
+    boost::beast::flat_buffer buffer;
+    client.stream().read(buffer, ec);
+    EXPECT_EQ(ec, boost::beast::websocket::error::closed);
+    EXPECT_EQ(client.stream().reason().code, boost::beast::websocket::close_code::going_away);
 }

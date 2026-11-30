@@ -55,12 +55,16 @@ handshake must arrive within 30 s and be under 8 KiB
 | `-32602` | invalid params |
 | `-32603` | internal error: the command failed unexpectedly (details stay in the engine log) |
 
--32768 to -32000 is reserved by JSON-RPC; engine-specific errors use codes outside that range and are listed with their commands
+-32768 to -32000 is reserved by JSON-RPC; engine-specific errors use codes outside that range:
+
+| Code | Meaning |
+|---|---|
+| `1001` | busy: the engine is doing work it won't drop (e.g. recording) |
 
 ### Versioning
 `protocol` in the discovery file changes whenever a change would break existing clients (a command removed or renamed, a param or result changed incompatibly). adding commands, events, optional params or result fields doesn't change it
 
-never changes, so any client can always stop or identify any engine: the discovery file, the handshake, the message format, `engine.ping` and (once added) `engine.shutdown`
+never changes, so any client can always stop or identify any engine: the discovery file, the handshake, the message format, `engine.ping` and `engine.shutdown`
 
 version 1 is the first published protocol
 
@@ -73,6 +77,13 @@ health check; answers without touching capture
 
 - params: none
 - result: `"pong"`
+
+### `engine.shutdown`
+stops the engine gracefully: the reply is sent first, then every client is closed with code 1001 (going away), the discovery file is removed and the process exits. clients that don't answer the close within 5 s are dropped
+
+- params: none
+- result: `null`
+- errors: `1001` busy, the engine refused because it is doing work it won't drop. not returned yet, but clients must handle it
 
 ## Events
 none yet

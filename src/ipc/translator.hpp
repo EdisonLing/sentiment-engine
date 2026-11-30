@@ -4,6 +4,7 @@
 
 #include <boost/json/value.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,11 +15,16 @@ namespace sentiment::ipc {
 // would break existing clients
 inline constexpr int kProtocolVersion = 1;
 
+// engine error: the engine is doing work it won't drop (e.g. recording); reserved in the
+// protocol now so clients handle it before any command returns it
+inline constexpr int kEngineBusy = 1001;
+
 // turns client messages into engine calls and replies
 class Translator {
 public:
-    // registers every engine command with the dispatcher
-    Translator();
+    // registers every engine command with the dispatcher; request_shutdown starts a graceful
+    // engine shutdown and must return without waiting for it
+    explicit Translator(std::function<void()> request_shutdown);
 
     // handlers capture this, so copying would leave them pointing at the original
     Translator(const Translator&) = delete;
@@ -31,6 +37,10 @@ private:
     // engine.ping: health check, answers without touching the engine
     boost::json::value handle_ping(const boost::json::value& params);
 
+    // engine.shutdown: starts a graceful shutdown; the reply goes out before clients are closed
+    boost::json::value handle_shutdown(const boost::json::value& params);
+
+    std::function<void()> request_shutdown_;
     JsonRpcDispatcher dispatcher_;
 };
 

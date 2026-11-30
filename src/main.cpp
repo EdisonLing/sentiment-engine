@@ -13,6 +13,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -53,10 +54,40 @@ int main()
         }
 
         net::io_context ioc;
-        sentiment::ipc::Translator translator;
+        net::signal_set signals{ioc, SIGINT, SIGTERM};
+        std::shared_ptr<sentiment::ipc::Listener> listener;
+
+        // closes clients politely; the event loop ends once they are gone. reached from a
+        // signal or the engine.shutdown command, whichever comes first
+        bool shutting_down = false;
+        const auto shut_down = [&] {
+            if (shutting_down) {
+                return;
+            }
+            shutting_down = true;
+            std::cout << "shutting down" << std::endl;
+            listener->stop(kShutdownGrace, [&signals] { signals.cancel(); });
+        };
+
+        // the first signal shuts down gracefully; one during shutdown stops at once
+        std::function<void(const boost::system::error_code&, int)> on_signal =
+            [&](const boost::system::error_code& ec, int) {
+                if (ec) {
+                    return;
+                }
+                if (shutting_down) {
+                    ioc.stop();
+                    return;
+                }
+                shut_down();
+                signals.async_wait(on_signal);
+            };
+        signals.async_wait(on_signal);
+
+        sentiment::ipc::Translator translator{shut_down};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 
-        auto listener = std::make_shared<sentiment::ipc::Listener>(
+        listener = std::make_shared<sentiment::ipc::Listener>(
             ioc, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0}, token,
             [&translator](std::string_view message) { return translator.handle(message); });
         listener->run();
@@ -68,22 +99,6 @@ int main()
              .token = token,
              .pid = sentiment::platform::current_process_id(),
              .protocol = sentiment::ipc::kProtocolVersion}};
-
-        // the first signal closes clients politely and the loop ends once they are gone; a
-        // second signal stops at once
-        net::signal_set signals{ioc, SIGINT, SIGTERM};
-        signals.async_wait([&](const boost::system::error_code& ec, int) {
-            if (ec) {
-                return;
-            }
-            std::cout << "shutting down" << std::endl;
-            signals.async_wait([&ioc](const boost::system::error_code& ec, int) {
-                if (!ec) {
-                    ioc.stop();
-                }
-            });
-            listener->stop(kShutdownGrace, [&signals] { signals.cancel(); });
-        });
 
         // the token is never printed; clients read it from the discovery file. flushed so the
         // message shows up right away even when output is redirected to a file
