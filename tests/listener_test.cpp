@@ -6,6 +6,8 @@
 #include <boost/beast/websocket.hpp>
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -31,7 +33,10 @@ protected:
             std::string{sentiment::test::kTestToken},
             [](std::string_view message) { return std::string{message}; });
         listener_->run();
-        server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
+        server_thread_ = std::jthread{[this] {
+            server_ioc_.run();
+            loop_finished_ = true;
+        }};
     }
 
     // stops the server loop so the server thread can be joined
@@ -40,10 +45,34 @@ protected:
         server_ioc_.stop();
     }
 
+    // waits up to a few seconds for flag to become true
+    static bool wait_for(const std::atomic<bool>& flag)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while (!flag && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        return flag;
+    }
+
     net::io_context server_ioc_;
     std::shared_ptr<Listener> listener_;
+    std::atomic<bool> loop_finished_ = false;
     std::jthread server_thread_;
 };
+
+// reads until the server closes the connection and returns the close code it sent
+websocket::close_code read_close_code(sentiment::test::TestClient& client)
+{
+    beast::error_code ec;
+    beast::flat_buffer buffer;
+    while (!ec) {
+        client.stream().read(buffer, ec);
+        buffer.consume(buffer.size());
+    }
+    EXPECT_EQ(ec, websocket::error::closed);
+    return static_cast<websocket::close_code>(client.stream().reason().code);
+}
 
 } // namespace
 
@@ -138,4 +167,52 @@ TEST_F(ListenerTest, KeepsClientsWhenPortIsBoundOnAnyAddress)
     client.open(listener_->port());
     client.send("still ours");
     EXPECT_EQ(client.read(), "still ours");
+}
+
+// guards against: shutdown hanging because a session or the accept loop keeps the event loop busy
+// expected: stop() closes the client with "going away", runs on_stopped and lets the loop return
+// how: connect a client that keeps reading, stop, read the close, wait for the loop to finish
+TEST_F(ListenerTest, StopClosesClientsAndEndsEventLoop)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+
+    std::atomic<bool> stopped = false;
+    listener_->stop(std::chrono::seconds{5}, [&stopped] { stopped = true; });
+
+    EXPECT_EQ(read_close_code(client), websocket::close_code::going_away);
+    EXPECT_TRUE(wait_for(stopped));
+    EXPECT_TRUE(wait_for(loop_finished_));
+}
+
+TEST_F(ListenerTest, StopWithoutClientsEndsEventLoop)
+{
+    std::atomic<bool> stopped = false;
+    listener_->stop(std::chrono::seconds{5}, [&stopped] { stopped = true; });
+    EXPECT_TRUE(wait_for(stopped));
+    EXPECT_TRUE(wait_for(loop_finished_));
+}
+
+TEST_F(ListenerTest, StopRefusesNewClients)
+{
+    std::atomic<bool> stopped = false;
+    listener_->stop(std::chrono::seconds{5}, [&stopped] { stopped = true; });
+    ASSERT_TRUE(wait_for(stopped));
+
+    sentiment::test::TestClient client;
+    EXPECT_THROW(client.connect(listener_->port()), beast::system_error);
+}
+
+// guards against: a frozen client keeping the engine from ever shutting down
+// expected: a client that never answers the close frame is dropped when the grace period ends
+// how: connect a client that never reads (so never answers), stop with a short grace period
+TEST_F(ListenerTest, StopDropsClientThatNeverAnswersClose)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+
+    std::atomic<bool> stopped = false;
+    listener_->stop(std::chrono::milliseconds{100}, [&stopped] { stopped = true; });
+    EXPECT_TRUE(wait_for(stopped));
+    EXPECT_TRUE(wait_for(loop_finished_));
 }

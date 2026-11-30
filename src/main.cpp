@@ -10,6 +10,7 @@
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/signal_set.hpp>
 
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <iostream>
@@ -34,10 +35,13 @@ constexpr std::string_view kDiscoveryFileName = "engine.json";
 // 32 random bytes can't be guessed
 constexpr std::size_t kTokenBytes = 32;
 
+// how long clients get to close politely on shutdown before they are dropped
+constexpr std::chrono::seconds kShutdownGrace{5};
+
 } // namespace
 
 // takes the single-instance lock, starts the IPC server on a free port, publishes how to reach
-// it, and runs the event loop until Ctrl+C or a termination signal
+// it, and runs the event loop until a shutdown finishes
 int main()
 {
     try {
@@ -65,10 +69,20 @@ int main()
              .pid = sentiment::platform::current_process_id(),
              .protocol = sentiment::ipc::kProtocolVersion}};
 
+        // the first signal closes clients politely and the loop ends once they are gone; a
+        // second signal stops at once
         net::signal_set signals{ioc, SIGINT, SIGTERM};
-        signals.async_wait([&ioc](const boost::system::error_code&, int) {
-            std::cout << "shutting down\n";
-            ioc.stop();
+        signals.async_wait([&](const boost::system::error_code& ec, int) {
+            if (ec) {
+                return;
+            }
+            std::cout << "shutting down" << std::endl;
+            signals.async_wait([&ioc](const boost::system::error_code& ec, int) {
+                if (!ec) {
+                    ioc.stop();
+                }
+            });
+            listener->stop(kShutdownGrace, [&signals] { signals.cancel(); });
         });
 
         // the token is never printed; clients read it from the discovery file. flushed so the

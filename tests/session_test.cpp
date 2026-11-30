@@ -251,3 +251,58 @@ TEST_F(SessionTest, EndsWhenClientDropsWithoutClosing)
     client_.stream().next_layer().close();
     EXPECT_TRUE(wait_for_session_end());
 }
+
+// guards against: replies being lost on shutdown (a close frame sent ahead of queued messages)
+// expected: messages queued before close() arrive first, then the close with "going away"
+// how: queue two messages and close in one go, then read everything the client receives
+TEST_F(SessionTest, CloseSendsQueuedMessagesFirst)
+{
+    start(echo);
+    {
+        const auto session = session_.lock();
+        session->send("first");
+        session->send("second");
+        session->close();
+    }
+    EXPECT_EQ(client_.read(), "first");
+    EXPECT_EQ(client_.read(), "second");
+
+    beast::error_code ec;
+    beast::flat_buffer buffer;
+    client_.stream().read(buffer, ec);
+    EXPECT_EQ(ec, websocket::error::closed);
+    EXPECT_EQ(client_.stream().reason().code, websocket::close_code::going_away);
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+TEST_F(SessionTest, DropsMessagesSentAfterClose)
+{
+    start(echo);
+    {
+        const auto session = session_.lock();
+        session->close();
+        session->send("late");
+    }
+    beast::error_code ec;
+    beast::flat_buffer buffer;
+    client_.stream().read(buffer, ec);
+    EXPECT_EQ(ec, websocket::error::closed);
+    EXPECT_EQ(buffer.size(), 0u);
+}
+
+// guards against: a session stuck forever when it is closed before its handshake finished
+// expected: closing during the handshake ends the session
+// how: connect without sending a handshake, close the session, wait for it to be freed
+TEST_F(SessionTest, CloseDuringHandshakeEndsSession)
+{
+    serve(echo);
+    session_.lock()->close();
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+TEST_F(SessionTest, AbortEndsSession)
+{
+    start(echo);
+    session_.lock()->abort();
+    EXPECT_TRUE(wait_for_session_end());
+}

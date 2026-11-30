@@ -28,6 +28,12 @@ http::status rejection_status(HandshakeVerdict verdict)
     }
 }
 
+// true for errors that mean "we ended this ourselves", which are not worth logging
+bool is_own_cancellation(beast::error_code ec)
+{
+    return ec == net::error::operation_aborted || ec == net::error::bad_descriptor;
+}
+
 } // namespace
 
 // takes ownership of an accepted socket
@@ -58,7 +64,12 @@ void Session::run()
 void Session::on_read_handshake(beast::error_code ec)
 {
     if (ec) {
-        std::cerr << "websocket handshake failed: " << ec.message() << "\n";
+        if (!is_own_cancellation(ec)) {
+            std::cerr << "websocket handshake failed: " << ec.message() << "\n";
+        }
+        return;
+    }
+    if (state_ == State::closing) {
         return;
     }
 
@@ -106,7 +117,7 @@ void Session::reject(HandshakeVerdict verdict)
 // rejection sent: close the connection, which ends the session
 void Session::on_reject(beast::error_code ec)
 {
-    if (ec) {
+    if (ec && !is_own_cancellation(ec)) {
         std::cerr << "websocket rejection failed: " << ec.message() << "\n";
     }
     beast::error_code ignored;
@@ -117,9 +128,12 @@ void Session::on_reject(beast::error_code ec)
 void Session::on_accept(beast::error_code ec)
 {
     if (ec) {
-        std::cerr << "websocket handshake failed: " << ec.message() << "\n";
+        if (!is_own_cancellation(ec)) {
+            std::cerr << "websocket handshake failed: " << ec.message() << "\n";
+        }
         return;
     }
+    state_ = State::open;
     do_read();
 }
 
@@ -138,14 +152,22 @@ void Session::on_read(beast::error_code ec, std::size_t /*bytes*/)
         return;
     }
     if (ec) {
-        std::cerr << "websocket read failed: " << ec.message() << "\n";
+        if (!is_own_cancellation(ec)) {
+            std::cerr << "websocket read failed: " << ec.message() << "\n";
+        }
+        return;
+    }
+
+    // while closing, late messages get no reply; reading continues so the close can complete
+    if (state_ == State::closing) {
+        buffer_.consume(buffer_.size());
+        do_read();
         return;
     }
 
     // closing here keeps the transport independent of the message format above it
     if (!ws_.got_text()) {
-        ws_.async_close(websocket::close_code::unknown_data,
-            [self = shared_from_this()](beast::error_code ec) { self->on_close(ec); });
+        begin_close(websocket::close_code::unknown_data);
         return;
     }
 
@@ -158,22 +180,42 @@ void Session::on_read(beast::error_code ec, std::size_t /*bytes*/)
     do_read();
 }
 
-// close frame exchanged: nothing is left to do, so the session ends
-void Session::on_close(beast::error_code ec)
-{
-    if (ec) {
-        std::cerr << "websocket close failed: " << ec.message() << "\n";
-    }
-}
-
 // queues a message to the client; safe to call from any thread
 void Session::send(std::string message)
 {
     net::post(ws_.get_executor(), [self = shared_from_this(), message = std::move(message)]() mutable {
+        // before the websocket is open or once it is closing, there is nowhere to send to
+        if (self->state_ != State::open) {
+            return;
+        }
         self->write_queue_.push_back(std::move(message));
         if (self->write_queue_.size() == 1) {
             self->do_write();
         }
+    });
+}
+
+// closes politely after queued messages; safe to call from any thread
+void Session::close(std::shared_ptr<void> done_token)
+{
+    net::post(ws_.get_executor(), [self = shared_from_this(), done_token = std::move(done_token)]() mutable {
+        self->done_token_ = std::move(done_token);
+        if (self->state_ == State::handshake) {
+            // no websocket yet, so there is no close handshake to do
+            self->state_ = State::closing;
+            beast::get_lowest_layer(self->ws_).close();
+            return;
+        }
+        self->begin_close(websocket::close_code::going_away);
+    });
+}
+
+// drops the connection without a close handshake; pending operations fail and the session ends
+void Session::abort()
+{
+    net::post(ws_.get_executor(), [self = shared_from_this()] {
+        self->state_ = State::closing;
+        beast::get_lowest_layer(self->ws_).close();
     });
 }
 
@@ -187,11 +229,13 @@ void Session::do_write()
         });
 }
 
-// write finished: drop it from the queue and write the next one if any
+// write finished: drop it from the queue and write the next one, or the close frame if closing
 void Session::on_write(beast::error_code ec, std::size_t /*bytes*/)
 {
     if (ec) {
-        std::cerr << "websocket write failed: " << ec.message() << "\n";
+        if (!is_own_cancellation(ec)) {
+            std::cerr << "websocket write failed: " << ec.message() << "\n";
+        }
         write_queue_.clear();
         return;
     }
@@ -199,6 +243,37 @@ void Session::on_write(beast::error_code ec, std::size_t /*bytes*/)
     write_queue_.pop_front();
     if (!write_queue_.empty()) {
         do_write();
+    } else if (state_ == State::closing) {
+        do_close();
+    }
+}
+
+// stops taking messages; the close frame goes out now, or after the last queued write
+void Session::begin_close(websocket::close_code code)
+{
+    if (state_ != State::open) {
+        return;
+    }
+    state_ = State::closing;
+    close_code_ = code;
+    if (write_queue_.empty()) {
+        do_close();
+    }
+}
+
+// sends the close frame
+void Session::do_close()
+{
+    ws_.async_close(close_code_, [self = shared_from_this()](beast::error_code ec) {
+        self->on_close(ec);
+    });
+}
+
+// close frame exchanged: nothing is left to do, so the session ends
+void Session::on_close(beast::error_code ec)
+{
+    if (ec && !is_own_cancellation(ec)) {
+        std::cerr << "websocket close failed: " << ec.message() << "\n";
     }
 }
 
@@ -208,6 +283,7 @@ Listener::Listener(net::io_context& ioc, tcp::endpoint endpoint, std::string tok
     : acceptor_{ioc, endpoint, /*reuse_addr=*/false}
     , token_{std::move(token)}
     , handler_{std::move(handler)}
+    , grace_timer_{ioc}
 {
     // an empty token would let in any client that sends "Bearer "
     if (token_.empty()) {
@@ -227,6 +303,43 @@ unsigned short Listener::port() const
     return acceptor_.local_endpoint().port();
 }
 
+// closes the acceptor and every session; on_stopped runs when the last session has ended
+void Listener::stop(std::chrono::steady_clock::duration grace, std::function<void()> on_stopped)
+{
+    net::post(acceptor_.get_executor(),
+        [self = shared_from_this(), grace, on_stopped = std::move(on_stopped)]() mutable {
+            beast::error_code ignored;
+            self->acceptor_.close(ignored);
+
+            // the deleter runs when the last copy is released: by this function, then by each
+            // session as it ends; with no sessions that is the end of this function
+            const std::shared_ptr<void> done_token{
+                nullptr, [self, on_stopped = std::move(on_stopped)](void*) {
+                    self->grace_timer_.cancel();
+                    on_stopped();
+                }};
+
+            for (const auto& weak : self->sessions_) {
+                if (const auto session = weak.lock()) {
+                    session->close(done_token);
+                }
+            }
+
+            // a client that never answers the close frame would hold the engine open forever
+            self->grace_timer_.expires_after(grace);
+            self->grace_timer_.async_wait([self](beast::error_code ec) {
+                if (ec) {
+                    return;
+                }
+                for (const auto& weak : self->sessions_) {
+                    if (const auto session = weak.lock()) {
+                        session->abort();
+                    }
+                }
+            });
+        });
+}
+
 // starts waiting for the next client
 void Listener::do_accept()
 {
@@ -238,13 +351,17 @@ void Listener::do_accept()
 // client connected: start a session for it, then accept again
 void Listener::on_accept(beast::error_code ec, tcp::socket socket)
 {
-    if (ec == net::error::operation_aborted) {
+    // a closed acceptor means stop() ran; a client accepted just before is dropped with the socket
+    if (ec == net::error::operation_aborted || !acceptor_.is_open()) {
         return;
     }
     if (ec) {
         std::cerr << "accept failed: " << ec.message() << "\n";
     } else {
-        std::make_shared<Session>(std::move(socket), token_, handler_)->run();
+        std::erase_if(sessions_, [](const std::weak_ptr<Session>& weak) { return weak.expired(); });
+        auto session = std::make_shared<Session>(std::move(socket), token_, handler_);
+        sessions_.push_back(session);
+        session->run();
     }
     do_accept();
 }

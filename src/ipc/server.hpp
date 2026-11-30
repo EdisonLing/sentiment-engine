@@ -4,6 +4,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
@@ -16,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sentiment::ipc {
 
@@ -42,10 +44,27 @@ public:
     // starts reading the client's handshake, with a deadline
     void run();
 
-    // queues a message to the client (replies and engine event pushes); safe to call from any thread
+    // queues a message to the client (replies and engine event pushes); dropped once the session
+    // is closing; safe to call from any thread
     void send(std::string message);
 
+    // finishes sending queued messages, then closes with "going away"; done_token is held until
+    // the session ends, so the caller can tell when every closed session is gone; safe to call
+    // from any thread
+    void close(std::shared_ptr<void> done_token = nullptr);
+
+    // drops the connection at once without a close handshake, for clients that stop responding;
+    // safe to call from any thread
+    void abort();
+
 private:
+    // where the session is in its life; decides what close() and send() may do
+    enum class State {
+        handshake, // reading or answering the http handshake, no websocket yet
+        open,      // websocket accepted, messages flowing
+        closing,   // no new messages; close frame sent once the write queue is empty
+    };
+
     // handshake request arrived: check it, then accept the websocket or reject the client
     void on_read_handshake(boost::beast::error_code ec);
 
@@ -65,14 +84,21 @@ private:
     // the connection, since every message is text
     void on_read(boost::beast::error_code ec, std::size_t bytes);
 
-    // close frame exchanged: nothing is left to do, so the session ends
-    void on_close(boost::beast::error_code ec);
-
     // starts writing the front of the queue
     void do_write();
 
-    // write finished: drop it from the queue and write the next one if any
+    // write finished: drop it from the queue and write the next one, or the close frame if closing
     void on_write(boost::beast::error_code ec, std::size_t bytes);
+
+    // stops taking messages and closes with code once queued writes are sent; only one write
+    // may be in flight, so the close frame waits for the queue
+    void begin_close(boost::beast::websocket::close_code code);
+
+    // sends the close frame
+    void do_close();
+
+    // close frame exchanged: nothing is left to do, so the session ends
+    void on_close(boost::beast::error_code ec);
 
     boost::beast::websocket::stream<boost::beast::tcp_stream> ws_;
     std::string token_;
@@ -85,6 +111,9 @@ private:
     boost::beast::flat_buffer buffer_;
     std::deque<std::string> write_queue_;
     MessageHandler handler_;
+    State state_ = State::handshake;
+    boost::beast::websocket::close_code close_code_ = boost::beast::websocket::close_code::normal;
+    std::shared_ptr<void> done_token_;
 };
 
 // accepts clients and starts a session for each
@@ -101,6 +130,10 @@ public:
     // port actually bound (useful after binding port 0)
     unsigned short port() const;
 
+    // stops accepting and closes every session; sessions still open after grace are dropped;
+    // on_stopped runs once every session has ended; safe to call from any thread, once
+    void stop(std::chrono::steady_clock::duration grace, std::function<void()> on_stopped);
+
 private:
     // starts waiting for the next client
     void do_accept();
@@ -111,6 +144,10 @@ private:
     boost::asio::ip::tcp::acceptor acceptor_;
     std::string token_;
     MessageHandler handler_;
+    // weak, so a session that ends is freed; expired entries are pruned on each accept
+    std::vector<std::weak_ptr<Session>> sessions_;
+    // drops sessions still open when the stop grace period runs out
+    boost::asio::steady_timer grace_timer_;
 };
 
 } // namespace sentiment::ipc
