@@ -4,8 +4,8 @@ libobs-based capture/encode engine for Sentiment (IPC control plane)
 See [BUILDING.md](BUILDING.md) for setup and build instructions, and [docs/](docs/README.md) for the protocol and internals.
 
 ### Roadmap:
-- create component for websocket: will act as the server and listen for requests from the client/app. IPC will be two-way
-  - before moving to libobs specific impl, check that ping/auth to server works. optionally also create a set of tests that will do the same thing (ping with no engine functionality just to confirm connection)
+- ~~create component for websocket: will act as the server and listen for requests from the client/app. IPC will be two-way~~ (done)
+  - ~~before moving to libobs specific impl, check that ping/auth to server works. optionally also create a set of tests that will do the same thing (ping with no engine functionality just to confirm connection)~~ (done: JSON-RPC 2.0 server with token auth, discovery file, graceful shutdown, `sentiment-ctl`, test suite)
 - define the Engine Interface Layer (EIL): the level of abstraction we want to expose to the websocket and application (facade design pattern). generic primitive Sentiment engine functions (ie. ArmBuffer, SaveClip, etc.), no libobs types
 - read libobs spec and plan what capabilities are needed: implement the Engine Abstraction Layer (EAL) on libobs behind the EIL primitives. Will help avoid issues if backend switches off libobs, or we want fallback engine options (and for debugging and testing).
 - hook up the IPC translator so socket requests call the EIL, and engine events get pushed back to the client
