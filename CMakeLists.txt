@@ -30,6 +30,7 @@ target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32)
 
 add_library(sentiment-ipc STATIC
     src/ipc/discovery.cpp
+    src/ipc/handshake.cpp
     src/ipc/server.cpp
     src/ipc/translator.cpp
 )
@@ -48,7 +49,7 @@ add_executable(sentiment-engine
     src/main.cpp
 )
 
-target_link_libraries(sentiment-engine PRIVATE sentiment-ipc)
+target_link_libraries(sentiment-engine PRIVATE sentiment-ipc sentiment-platform)
 
 if(SENTIMENT_BUILD_TESTS)
     enable_testing()

@@ -3,17 +3,20 @@
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
 
 namespace beast = boost::beast;
+namespace http = beast::http;
 namespace websocket = beast::websocket;
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
@@ -34,15 +37,22 @@ protected:
     // starts the session with the given handler and completes the client handshake
     void start(MessageHandler handler)
     {
+        serve(std::move(handler));
+        client_.handshake();
+    }
+
+    // starts the session and connects the client, leaving the handshake to the test
+    void serve(MessageHandler handler,
+               std::chrono::steady_clock::duration handshake_timeout = sentiment::ipc::kHandshakeTimeout)
+    {
         tcp::acceptor acceptor{server_ioc_, {net::ip::make_address("127.0.0.1"), 0}, /*reuse_addr=*/false};
         client_.connect(acceptor.local_endpoint().port());
 
-        auto session = std::make_shared<Session>(acceptor.accept(), std::move(handler));
+        auto session = std::make_shared<Session>(acceptor.accept(), std::string{sentiment::test::kTestToken},
+                                                 std::move(handler), handshake_timeout);
         session_ = session;
         session->run();
         server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
-
-        client_.handshake();
     }
 
     // stops the server loop so the server thread can be joined
@@ -68,6 +78,62 @@ protected:
 };
 
 } // namespace
+
+TEST_F(SessionTest, AcceptsHandshakeWithToken)
+{
+    serve(echo);
+    EXPECT_EQ(client_.try_handshake(sentiment::test::kTestToken), http::status::switching_protocols);
+}
+
+// guards against: any local program talking to the engine without reading the discovery file
+// expected: a handshake without a token gets 401 and the session is freed
+// how: send the handshake with no Authorization header
+TEST_F(SessionTest, RejectsHandshakeWithoutToken)
+{
+    serve(echo);
+    EXPECT_EQ(client_.try_handshake(std::nullopt), http::status::unauthorized);
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+TEST_F(SessionTest, RejectsHandshakeWithWrongToken)
+{
+    serve(echo);
+    EXPECT_EQ(client_.try_handshake("wrong-token"), http::status::unauthorized);
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+// guards against: a web page in the user's browser driving the engine (browsers send Origin)
+// expected: a handshake with an Origin header gets 403 even with the right token
+// how: send the correct token together with an Origin header
+TEST_F(SessionTest, RejectsHandshakeFromBrowser)
+{
+    serve(echo);
+    EXPECT_EQ(client_.try_handshake(sentiment::test::kTestToken, "https://example.com"),
+              http::status::forbidden);
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+// guards against: a client exhausting engine memory with an endless handshake header
+// expected: a handshake over kMaxHandshakeBytes is refused and the session is freed
+// how: send a token bigger than the limit
+// note: Beast's own default limit is also 8 KiB, so this also passes without our header_limit
+// call; the call stays to make the limit explicit and keep it if Beast's default ever changes
+TEST_F(SessionTest, RejectsOversizedHandshake)
+{
+    serve(echo);
+    const std::string huge_token(sentiment::ipc::kMaxHandshakeBytes + 1, 'x');
+    EXPECT_NE(client_.try_handshake(huge_token), http::status::switching_protocols);
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+// guards against: a program that connects and never sends a handshake holding a session forever
+// expected: the session is dropped when the handshake deadline passes
+// how: use a short deadline, connect without sending anything, wait for the session to end
+TEST_F(SessionTest, EndsWhenClientNeverSendsHandshake)
+{
+    serve(echo, std::chrono::milliseconds{100});
+    EXPECT_TRUE(wait_for_session_end());
+}
 
 TEST_F(SessionTest, RepliesWithHandlerResult)
 {

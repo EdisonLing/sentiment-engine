@@ -1,13 +1,19 @@
 #pragma once
 
+#include "ipc/handshake.hpp"
+
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -19,20 +25,37 @@ using MessageHandler = std::function<std::string(std::string_view message)>;
 // commands are small; anything bigger is a broken or hostile client
 inline constexpr std::size_t kMaxMessageBytes = 64 * 1024;
 
-// one connected client: reads messages and queues replies/pushes
+// a handshake is a few hundred bytes; anything bigger is a broken or hostile client
+inline constexpr std::uint32_t kMaxHandshakeBytes = 8 * 1024;
+
+// how long a client gets to send its handshake before the connection is dropped
+inline constexpr std::chrono::seconds kHandshakeTimeout{30};
+
+// one connected client: checks its handshake, then reads messages and queues replies/pushes
 class Session : public std::enable_shared_from_this<Session> {
 public:
-    // takes ownership of an accepted socket; handler turns each message into a reply
-    Session(boost::asio::ip::tcp::socket socket, MessageHandler handler);
+    // takes ownership of an accepted socket; only clients presenting token are accepted, and
+    // handler turns each message into a reply
+    Session(boost::asio::ip::tcp::socket socket, std::string token, MessageHandler handler,
+            std::chrono::steady_clock::duration handshake_timeout = kHandshakeTimeout);
 
-    // sets timeouts and limits, then starts the websocket handshake
+    // starts reading the client's handshake, with a deadline
     void run();
 
     // queues a message to the client (replies and engine event pushes); safe to call from any thread
     void send(std::string message);
 
 private:
-    // handshake finished: start the read loop, or drop the client on failure
+    // handshake request arrived: check it, then accept the websocket or reject the client
+    void on_read_handshake(boost::beast::error_code ec);
+
+    // sends an http error explaining the verdict
+    void reject(HandshakeVerdict verdict);
+
+    // rejection sent: close the connection, which ends the session
+    void on_reject(boost::beast::error_code ec);
+
+    // websocket accepted: start the read loop, or drop the client on failure
     void on_accept(boost::beast::error_code ec);
 
     // starts waiting for the next message
@@ -48,6 +71,13 @@ private:
     void on_write(boost::beast::error_code ec, std::size_t bytes);
 
     boost::beast::websocket::stream<boost::beast::tcp_stream> ws_;
+    std::string token_;
+    std::chrono::steady_clock::duration handshake_timeout_;
+    // separate from buffer_ so leftover handshake bytes can never mix into the first message
+    boost::beast::flat_buffer handshake_buffer_;
+    std::optional<boost::beast::http::request_parser<boost::beast::http::empty_body>> parser_;
+    // must stay alive until the rejection's async write finishes
+    boost::beast::http::response<boost::beast::http::string_body> rejection_;
     boost::beast::flat_buffer buffer_;
     std::deque<std::string> write_queue_;
     MessageHandler handler_;
@@ -57,9 +87,9 @@ private:
 class Listener : public std::enable_shared_from_this<Listener> {
 public:
     // binds to endpoint without address reuse (port 0 lets the OS pick a free port); throws if
-    // the address can't be bound; handler is given to every session
+    // the address can't be bound or token is empty; token and handler are given to every session
     Listener(boost::asio::io_context& ioc, boost::asio::ip::tcp::endpoint endpoint,
-             MessageHandler handler);
+             std::string token, MessageHandler handler);
 
     // starts accepting clients
     void run();
@@ -75,6 +105,7 @@ private:
     void on_accept(boost::beast::error_code ec, boost::asio::ip::tcp::socket socket);
 
     boost::asio::ip::tcp::acceptor acceptor_;
+    std::string token_;
     MessageHandler handler_;
 };
 

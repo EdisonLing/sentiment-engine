@@ -1,26 +1,75 @@
 #include "ipc/server.hpp"
 
 #include <iostream>
+#include <stdexcept>
 #include <utility>
 
 namespace beast = boost::beast;
+namespace http = beast::http;
 namespace websocket = beast::websocket;
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
 
 namespace sentiment::ipc {
 
+namespace {
+
+// http status a rejected client gets for each verdict
+http::status rejection_status(HandshakeVerdict verdict)
+{
+    switch (verdict) {
+    case HandshakeVerdict::browser_origin:
+        return http::status::forbidden;
+    case HandshakeVerdict::missing_token:
+    case HandshakeVerdict::wrong_token:
+        return http::status::unauthorized;
+    default:
+        return http::status::bad_request;
+    }
+}
+
+} // namespace
+
 // takes ownership of an accepted socket
-Session::Session(tcp::socket socket, MessageHandler handler)
+Session::Session(tcp::socket socket, std::string token, MessageHandler handler,
+                 std::chrono::steady_clock::duration handshake_timeout)
     : ws_{std::move(socket)}
+    , token_{std::move(token)}
+    , handshake_timeout_{handshake_timeout}
     , handler_{std::move(handler)}
 {
 }
 
-// sets timeouts and limits, then starts the websocket handshake
+// reads the handshake ourselves instead of letting the websocket accept it, so it can be checked
 void Session::run()
 {
-    // the websocket stream has its own timeouts, so turn off the tcp_stream one
+    // a client that connects and never finishes its handshake is dropped at this deadline
+    beast::get_lowest_layer(ws_).expires_after(handshake_timeout_);
+
+    parser_.emplace();
+    parser_->header_limit(kMaxHandshakeBytes);
+    http::async_read(ws_.next_layer(), handshake_buffer_, *parser_,
+        [self = shared_from_this()](beast::error_code ec, std::size_t /*bytes*/) {
+            self->on_read_handshake(ec);
+        });
+}
+
+// handshake request arrived: check it, then accept the websocket or reject the client
+void Session::on_read_handshake(beast::error_code ec)
+{
+    if (ec) {
+        std::cerr << "websocket handshake failed: " << ec.message() << "\n";
+        return;
+    }
+
+    const HandshakeRequest request = parser_->release();
+    const HandshakeVerdict verdict = check_handshake(request, token_);
+    if (verdict != HandshakeVerdict::accepted) {
+        reject(verdict);
+        return;
+    }
+
+    // the websocket stream has its own timeouts from here on, so turn off the tcp_stream one
     beast::get_lowest_layer(ws_).expires_never();
 
     auto timeouts = websocket::stream_base::timeout::suggested(beast::role_type::server);
@@ -28,12 +77,43 @@ void Session::run()
     ws_.set_option(timeouts);
     ws_.read_message_max(kMaxMessageBytes);
 
-    ws_.async_accept([self = shared_from_this()](beast::error_code ec) {
+    ws_.async_accept(request, [self = shared_from_this()](beast::error_code ec) {
         self->on_accept(ec);
     });
 }
 
-// handshake finished: start the read loop, or drop the client on failure
+// sends an http error explaining the verdict; the handshake deadline still covers this write
+void Session::reject(HandshakeVerdict verdict)
+{
+    // logs only the verdict, never the token or what the client sent
+    std::cerr << "websocket handshake rejected: " << describe(verdict) << "\n";
+
+    rejection_.result(rejection_status(verdict));
+    if (rejection_.result() == http::status::unauthorized) {
+        rejection_.set(http::field::www_authenticate, "Bearer");
+    }
+    rejection_.set(http::field::content_type, "text/plain");
+    rejection_.keep_alive(false);
+    rejection_.body() = describe(verdict);
+    rejection_.prepare_payload();
+
+    http::async_write(ws_.next_layer(), rejection_,
+        [self = shared_from_this()](beast::error_code ec, std::size_t /*bytes*/) {
+            self->on_reject(ec);
+        });
+}
+
+// rejection sent: close the connection, which ends the session
+void Session::on_reject(beast::error_code ec)
+{
+    if (ec) {
+        std::cerr << "websocket rejection failed: " << ec.message() << "\n";
+    }
+    beast::error_code ignored;
+    beast::get_lowest_layer(ws_).socket().shutdown(tcp::socket::shutdown_send, ignored);
+}
+
+// websocket accepted: start the read loop, or drop the client on failure
 void Session::on_accept(beast::error_code ec)
 {
     if (ec) {
@@ -108,10 +188,16 @@ void Session::on_write(beast::error_code ec, std::size_t /*bytes*/)
 }
 
 // binds to endpoint without address reuse, so no other program can share the address
-Listener::Listener(net::io_context& ioc, tcp::endpoint endpoint, MessageHandler handler)
+Listener::Listener(net::io_context& ioc, tcp::endpoint endpoint, std::string token,
+                   MessageHandler handler)
     : acceptor_{ioc, endpoint, /*reuse_addr=*/false}
+    , token_{std::move(token)}
     , handler_{std::move(handler)}
 {
+    // an empty token would let in any client that sends "Bearer "
+    if (token_.empty()) {
+        throw std::invalid_argument{"Listener: token must not be empty"};
+    }
 }
 
 // starts accepting clients
@@ -143,7 +229,7 @@ void Listener::on_accept(beast::error_code ec, tcp::socket socket)
     if (ec) {
         std::cerr << "accept failed: " << ec.message() << "\n";
     } else {
-        std::make_shared<Session>(std::move(socket), handler_)->run();
+        std::make_shared<Session>(std::move(socket), token_, handler_)->run();
     }
     do_accept();
 }

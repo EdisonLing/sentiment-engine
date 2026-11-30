@@ -1,5 +1,7 @@
+#include "ipc/discovery.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
+#include "temp_directory.hpp"
 #include "test_client.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -7,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -23,6 +26,7 @@ protected:
     {
         listener_ = std::make_shared<sentiment::ipc::Listener>(
             server_ioc_, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
+            std::string{sentiment::test::kTestToken},
             [this](std::string_view message) { return translator_.handle(message); });
         listener_->run();
         server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
@@ -56,4 +60,22 @@ TEST_F(IpcIntegrationTest, UnknownCommandOverWebsocketReturnsError)
     client.open(listener_->port());
     client.send("hello");
     EXPECT_EQ(client.read(), "error: unknown command");
+}
+
+// guards against: the discovery file and the server disagreeing, leaving clients unable to connect
+// expected: a client that knows only the discovery file's contents can connect and talk
+// how: publish the running listener's port and token, read them back, connect with what was read
+TEST_F(IpcIntegrationTest, ClientConnectsUsingDiscoveryFile)
+{
+    const sentiment::test::TempDirectory temp;
+    const sentiment::ipc::DiscoveryFile file{
+        temp.path() / "engine.json",
+        {.port = listener_->port(), .token = std::string{sentiment::test::kTestToken}, .pid = 1,
+         .protocol = 1}};
+
+    const auto info = sentiment::ipc::read_discovery_file(file.path());
+    sentiment::test::TestClient client;
+    client.open(info.port, info.token);
+    client.send("ping");
+    EXPECT_EQ(client.read(), "pong");
 }

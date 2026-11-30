@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -27,6 +28,7 @@ protected:
     {
         listener_ = std::make_shared<Listener>(
             server_ioc_, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
+            std::string{sentiment::test::kTestToken},
             [](std::string_view message) { return std::string{message}; });
         listener_->run();
         server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
@@ -84,8 +86,20 @@ TEST_F(ListenerTest, RefusesPortAlreadyInUse)
 {
     net::io_context ioc;
     const tcp::endpoint taken{net::ip::make_address("127.0.0.1"), listener_->port()};
-    EXPECT_THROW(Listener(ioc, taken, [](std::string_view) { return std::string{}; }),
+    EXPECT_THROW(Listener(ioc, taken, std::string{sentiment::test::kTestToken},
+                          [](std::string_view) { return std::string{}; }),
                  beast::system_error);
+}
+
+// guards against: an engine started with an empty token accepting anyone who sends "Bearer "
+// expected: constructing a listener with an empty token throws
+// how: pass an empty token
+TEST_F(ListenerTest, RefusesEmptyToken)
+{
+    net::io_context ioc;
+    EXPECT_THROW(Listener(ioc, {net::ip::make_address("127.0.0.1"), 0}, "",
+                          [](std::string_view) { return std::string{}; }),
+                 std::invalid_argument);
 }
 
 // guards against: another program sharing our address with SO_REUSEADDR and receiving our clients

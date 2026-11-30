@@ -3,6 +3,7 @@ find_package(GTest CONFIG REQUIRED)
 add_executable(sentiment-tests
     discovery_test.cpp
     filesystem_test.cpp
+    handshake_test.cpp
     instance_lock_test.cpp
     ipc_integration_test.cpp
     listener_test.cpp
