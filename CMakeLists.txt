@@ -14,7 +14,9 @@ option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 find_package(boost_beast CONFIG REQUIRED)
 
 add_library(sentiment-platform STATIC
+    src/platform/filesystem_windows.cpp
     src/platform/instance_lock_windows.cpp
+    src/platform/secure_random_windows.cpp
 )
 
 target_include_directories(sentiment-platform PUBLIC src)
@@ -22,6 +24,8 @@ target_include_directories(sentiment-platform PUBLIC src)
 target_compile_features(sentiment-platform PUBLIC cxx_std_20)
 
 target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32)
 
 add_library(sentiment-ipc STATIC
     src/ipc/server.cpp
