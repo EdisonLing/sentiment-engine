@@ -312,11 +312,15 @@ void Listener::stop(std::chrono::steady_clock::duration grace, std::function<voi
             self->acceptor_.close(ignored);
 
             // the deleter runs when the last copy is released: by this function, then by each
-            // session as it ends; with no sessions that is the end of this function
+            // session as it ends; with no sessions that is the end of this function. it posts
+            // instead of calling, because the last session may end inside a destructor, possibly
+            // while the event loop is being torn down; a posted handler then never runs
             const std::shared_ptr<void> done_token{
                 nullptr, [self, on_stopped = std::move(on_stopped)](void*) {
-                    self->grace_timer_.cancel();
-                    on_stopped();
+                    net::post(self->acceptor_.get_executor(), [self, on_stopped] {
+                        self->grace_timer_.cancel();
+                        on_stopped();
+                    });
                 }};
 
             for (const auto& weak : self->sessions_) {

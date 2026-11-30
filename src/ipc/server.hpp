@@ -131,7 +131,8 @@ public:
     unsigned short port() const;
 
     // stops accepting and closes every session; sessions still open after grace are dropped;
-    // on_stopped runs once every session has ended; safe to call from any thread, once
+    // on_stopped runs on the event loop once every session has ended, and never runs if the
+    // event loop is stopped first; safe to call from any thread, once
     void stop(std::chrono::steady_clock::duration grace, std::function<void()> on_stopped);
 
 private:

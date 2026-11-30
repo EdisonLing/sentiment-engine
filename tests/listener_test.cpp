@@ -216,3 +216,31 @@ TEST_F(ListenerTest, StopDropsClientThatNeverAnswersClose)
     EXPECT_TRUE(wait_for(stopped));
     EXPECT_TRUE(wait_for(loop_finished_));
 }
+
+// guards against: the stop callback running during event loop teardown, after the objects it
+// touches (like main's signal_set) are already destroyed
+// expected: if the loop is stopped before the sessions finish closing, on_stopped never runs
+// how: stop with a long grace period while a client never answers the close, then stop the
+// loop and destroy everything; the sessions end inside the io_context's destructor
+TEST(ListenerTeardown, StopCallbackNeverRunsAfterLoopIsStopped)
+{
+    std::atomic<bool> stopped = false;
+    {
+        net::io_context ioc;
+        auto listener = std::make_shared<Listener>(
+            ioc, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
+            std::string{sentiment::test::kTestToken},
+            [](std::string_view message) { return std::string{message}; });
+        listener->run();
+        std::jthread loop{[&ioc] { ioc.run(); }};
+
+        sentiment::test::TestClient client;
+        client.open(listener->port());
+        listener->stop(std::chrono::seconds{30}, [&stopped] { stopped = true; });
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+
+        ioc.stop();
+        loop.join();
+    }
+    EXPECT_FALSE(stopped);
+}
