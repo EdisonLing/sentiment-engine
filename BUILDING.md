@@ -38,6 +38,8 @@ build\Debug\sentiment-engine.exe
 ctest --preset debug
 ```
 
+See [TESTING.md](TESTING.md) for more.
+
 ## Visual Studio
 
 Open the repository folder with File > Open > Folder. Visual Studio reads `CMakePresets.json`; select the "Default (vcpkg)" configuration, choose `sentiment-engine.exe` as the startup item, and press F5.

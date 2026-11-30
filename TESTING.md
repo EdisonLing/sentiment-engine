@@ -1,0 +1,34 @@
+# Testing sentiment-engine
+GoogleTest + CTest. build first (see [BUILDING.md](BUILDING.md)), run from the repo root in Developer PowerShell for VS
+
+### Run all tests
+```
+ctest --preset debug
+```
+
+### Run some tests
+by name (regex): `ctest --preset debug -R PingServer`
+
+or with a GoogleTest filter: `build\tests\Debug\sentiment-tests.exe --gtest_filter=HandleMessage.*`
+
+Visual Studio: Test > Test Explorer
+
+### Adding tests
+tests live in `tests/`, add the `.cpp` to `sentiment-tests` in `tests/CMakeLists.txt`. each `TEST` is picked up by CTest automatically
+
+---
+
+## Appendix: Testing Methodology
+testing pyramid: mostly fast unit tests, fewer integration tests, a handful of end-to-end. each engine layer adds its own tests as it gets built
+
+| Type | Checks | Here |
+|---|---|---|
+| Unit | one function/class on its own | `handle_message`, later config parsing, clip naming, JSON translation |
+| Integration | several real pieces together | websocket round trip, later listener + discovery file |
+| Mock/contract | one layer against a fake of the next | IPC translator vs GoogleMock EIL, one suite run against every EAL backend |
+| End-to-end | real exe driven by a real client | launch engine, connect, save a clip, check the file |
+| Regression | test added with each bug fix | from the first bug on |
+| Performance | speed/memory, fails on regressions | SaveClip latency, encode throughput (Google Benchmark) |
+| Fuzz | random/malformed input against parsers | JSON command parser (every message is untrusted) |
+
+planned alongside: AddressSanitizer, static analysis (clang-tidy, MSVC `/analyze`), CI running everything on every push

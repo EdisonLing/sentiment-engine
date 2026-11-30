@@ -56,4 +56,4 @@ OS specific helpers/operations. Windows as current priority, implementation shou
 ---
 
 ## Tests
-tdb
+See [TESTING.md](TESTING.md) for running tests and the testing methodology.
