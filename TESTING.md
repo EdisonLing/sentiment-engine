@@ -9,12 +9,27 @@ ctest --preset debug
 ### Run some tests
 by name (regex): `ctest --preset debug -R ListenerTest`
 
-or with a GoogleTest filter: `build\tests\Debug\sentiment-tests.exe --gtest_filter=Translator.*`
+or with a GoogleTest filter: `build\tests\Debug\sentiment-tests.exe --gtest_filter=TranslatorTest.*`
 
 Visual Studio: Test > Test Explorer
 
 ### Adding tests
 tests live in `tests/`, add the `.cpp` to `sentiment-tests` in `tests/CMakeLists.txt`. each `TEST` is picked up by CTest automatically
+
+how the suite is put together and why: [docs/development/testing.md](docs/development/testing.md)
+
+### Test helpers
+in `tests/`, header-only:
+- `TestClient` (`test_client.hpp`): blocking websocket client; sends `kTestToken` unless told otherwise, `try_handshake` returns the HTTP status instead of throwing
+- `TempDirectory` (`temp_directory.hpp`): empty folder per test, deleted afterwards
+- `BlockingReader` (`blocking_reader.hpp`): holds a file open without delete sharing, like a careless reader
+
+### Conventions
+- tests never touch the real `%LOCALAPPDATA%\Sentiment`; use `TempDirectory`
+- servers bind port 0 and run their `io_context` on a `std::jthread`; `TearDown` stops it
+- wait on async results with a bounded poll (e.g. `wait_for_session_end`, 5 s), never a fixed sleep
+- critical tests get a `guards against / expected / how` comment
+- a test for a fix should fail with the fix reverted (mutation check); if it can't, say why in its comment
 
 ---
 
