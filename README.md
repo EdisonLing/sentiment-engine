@@ -9,13 +9,14 @@ See [BUILDING.md](BUILDING.md) for setup and build instructions.
 - define the Engine Interface Layer (EIL): the level of abstraction we want to expose to the websocket and application (facade design pattern). generic primitive Sentiment engine functions (ie. ArmBuffer, SaveClip, etc.), no libobs types
 - read libobs spec and plan what capabilities are needed: implement the Engine Abstraction Layer (EAL) on libobs behind the EIL primitives. Will help avoid issues if backend switches off libobs, or we want fallback engine options (and for debugging and testing).
 - hook up the IPC translator so socket requests call the EIL, and engine events get pushed back to the client
+- headless clipping: config load/save, auto-arm buffer on startup, hotkey that calls SaveClip, save notification
 
 ---
 
 ## Architecture
 
 ### Process / Entrypoint
-`main`, engine startup/shutdown, config load, logging
+`main`, engine startup/shutdown, config load, logging, single-instance guard, auto-arm buffer from config
 
 ### IPC Server
 websocket listen, auth/token, JSON request/response, event push to the app
@@ -26,19 +27,22 @@ after engine is fully functional, optional plan to add OS-native transfer paths 
 - Retrieve info from socket and translate directly to interface function calls
 - Turn engine events back into JSON pushes to the client
 
+### Input / Hotkey Component
+user-configurable clip hotkey, calls SaveClip on the EIL directly so clipping works without the client
+
 ---
 
 ### Engine Core
 
 #### Engine Interface Layer
-Sentiment client primitives the socket calls: ie. arm buffer, save clip, start/stop record, get status, apply settings. No libobs types in the layer
+Sentiment client primitives the socket calls: ie. arm buffer, save clip, start/stop record, get status, list clips, apply settings (persisted to engine config). No libobs types in the layer
 Layer should be thin: headers + a small abstract type (pure virtual / interface) that names Sentiment primitives(ie. SaveClip, ArmBuffer, etc.)
 
 #### Engine Abstraction Layer
 Implements facade/primitives from EIL (leaving room for different paths). Primary path and initial implementation will be using libobs (sources, scenes, replay buffer, encoders, file output). Should be able to plug in different recording engines later on.
 
 #### Media / Output Component
-Where clips land on disk, naming, basic output metadata returned to the app via websocket
+Where clips land on disk, naming, basic output metadata returned to the app via websocket, save notification (sound/toast)
 
 ---
 
