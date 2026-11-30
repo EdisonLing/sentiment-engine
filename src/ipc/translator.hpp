@@ -1,9 +1,12 @@
 #pragma once
 
-#include <functional>
+#include "ipc/json_rpc.hpp"
+
+#include <boost/json/value.hpp>
+
+#include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 namespace sentiment::ipc {
 
@@ -14,21 +17,21 @@ inline constexpr int kProtocolVersion = 1;
 // turns client messages into engine calls and replies
 class Translator {
 public:
-    // registers every command name with its handler
+    // registers every engine command with the dispatcher
     Translator();
 
     // handlers capture this, so copying would leave them pointing at the original
     Translator(const Translator&) = delete;
     Translator& operator=(const Translator&) = delete;
 
-    // reply for one client message
-    std::string handle(std::string_view message);
+    // reply for one client message, or nullopt if it gets none (a notification)
+    std::optional<std::string> handle(std::string_view message) const;
 
 private:
-    // health check, answers without touching the engine
-    std::string handle_ping();
+    // engine.ping: health check, answers without touching the engine
+    boost::json::value handle_ping(const boost::json::value& params);
 
-    std::unordered_map<std::string, std::function<std::string()>> commands_;
+    JsonRpcDispatcher dispatcher_;
 };
 
 } // namespace sentiment::ipc

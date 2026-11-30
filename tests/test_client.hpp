@@ -50,10 +50,10 @@ public:
     }
 
     // sends one text message
-    void send(const std::string& message)
+    void send(std::string_view message)
     {
         ws_.text(true);
-        ws_.write(boost::asio::buffer(message));
+        ws_.write(boost::asio::buffer(message.data(), message.size()));
     }
 
     // reads one message

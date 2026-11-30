@@ -168,9 +168,9 @@ TEST_F(SessionTest, DeliversPushedMessages)
 }
 
 // guards against: binary data being passed to the handler as if it were a text command
-// expected: binary frames get an error reply and the handler is never called
-// how: send a binary frame and record whether the handler ran
-TEST_F(SessionTest, RejectsBinaryMessages)
+// expected: a binary frame closes the connection with "unsupported data" and the handler never runs
+// how: send a binary frame, read the close reason, record whether the handler ran
+TEST_F(SessionTest, ClosesOnBinaryMessage)
 {
     std::atomic<bool> handler_called = false;
     start([&handler_called](std::string_view message) {
@@ -180,8 +180,32 @@ TEST_F(SessionTest, RejectsBinaryMessages)
 
     client_.stream().binary(true);
     client_.stream().write(net::buffer(std::string{"abc"}));
-    EXPECT_EQ(client_.read(), "error: expected a text message");
+
+    beast::error_code ec;
+    beast::flat_buffer buffer;
+    client_.stream().read(buffer, ec);
+    EXPECT_EQ(ec, websocket::error::closed);
+    EXPECT_EQ(client_.stream().reason().code, websocket::close_code::unknown_data);
     EXPECT_FALSE(handler_called);
+    EXPECT_TRUE(wait_for_session_end());
+}
+
+// guards against: an empty message being sent for messages that need no reply (notifications)
+// expected: nothing is sent when the handler returns nullopt
+// how: send a message the handler ignores, then one it answers; the first thing read must be
+// the second reply
+TEST_F(SessionTest, SendsNothingWhenHandlerReturnsNothing)
+{
+    start([](std::string_view message) -> std::optional<std::string> {
+        if (message == "ignored") {
+            return std::nullopt;
+        }
+        return std::string{message};
+    });
+
+    client_.send("ignored");
+    client_.send("answered");
+    EXPECT_EQ(client_.read(), "answered");
 }
 
 // guards against: an off-by-one in the size limit rejecting valid messages

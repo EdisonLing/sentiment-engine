@@ -6,6 +6,7 @@ add_executable(sentiment-tests
     handshake_test.cpp
     instance_lock_test.cpp
     ipc_integration_test.cpp
+    json_rpc_test.cpp
     listener_test.cpp
     process_test.cpp
     secure_random_test.cpp

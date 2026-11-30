@@ -2,24 +2,22 @@
 
 namespace sentiment::ipc {
 
-// registers every command name with its handler
+// registers every engine command with the dispatcher
 Translator::Translator()
 {
-    commands_.emplace("ping", [this] { return handle_ping(); });
+    dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
+        return handle_ping(params);
+    });
 }
 
-// looks up the command and runs its handler; unknown commands get an error
-std::string Translator::handle(std::string_view message)
+// the dispatcher handles parsing, validation and errors
+std::optional<std::string> Translator::handle(std::string_view message) const
 {
-    const auto it = commands_.find(std::string{message});
-    if (it == commands_.end()) {
-        return "error: unknown command";
-    }
-    return it->second();
+    return dispatcher_.handle(message);
 }
 
-// health check, answers without touching the engine
-std::string Translator::handle_ping()
+// health check, answers without touching the engine; takes no params
+boost::json::value Translator::handle_ping(const boost::json::value& /*params*/)
 {
     return "pong";
 }

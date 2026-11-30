@@ -19,7 +19,7 @@ See [BUILDING.md](BUILDING.md) for setup and build instructions.
 `main`, engine startup/shutdown, config load, logging, single-instance guard, auto-arm buffer from config
 
 ### IPC Server
-websocket listen, auth/token, JSON request/response, event push to the app
+websocket listen, auth/token, JSON-RPC 2.0 request/response, event push to the app ([protocol](docs/protocol.md))
 
 binds port 0 (OS picks a free port) and writes the port + token to a per-user discovery file the client reads (%LOCALAPPDATA%\Sentiment\engine.json, engine-dev.json for dev builds)
 

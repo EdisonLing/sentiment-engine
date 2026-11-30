@@ -142,13 +142,28 @@ void Session::on_read(beast::error_code ec, std::size_t /*bytes*/)
         return;
     }
 
-    std::string reply = ws_.got_text()
-        ? handler_(beast::buffers_to_string(buffer_.data()))
-        : "error: expected a text message";
+    // closing here keeps the transport independent of the message format above it
+    if (!ws_.got_text()) {
+        ws_.async_close(websocket::close_code::unknown_data,
+            [self = shared_from_this()](beast::error_code ec) { self->on_close(ec); });
+        return;
+    }
+
+    std::optional<std::string> reply = handler_(beast::buffers_to_string(buffer_.data()));
     buffer_.consume(buffer_.size());
 
-    send(std::move(reply));
+    if (reply) {
+        send(std::move(*reply));
+    }
     do_read();
+}
+
+// close frame exchanged: nothing is left to do, so the session ends
+void Session::on_close(beast::error_code ec)
+{
+    if (ec) {
+        std::cerr << "websocket close failed: " << ec.message() << "\n";
+    }
 }
 
 // queues a message to the client; safe to call from any thread

@@ -1,4 +1,5 @@
 #include "ipc/discovery.hpp"
+#include "ipc/json_rpc.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
 #include "temp_directory.hpp"
@@ -6,6 +7,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/json.hpp>
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -13,10 +15,14 @@
 #include <string_view>
 #include <thread>
 
+namespace json = boost::json;
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
 
 namespace {
+
+constexpr std::string_view kPingRequest = R"({"jsonrpc": "2.0", "id": 1, "method": "engine.ping"})";
+constexpr std::string_view kPongResponse = R"({"jsonrpc": "2.0", "id": 1, "result": "pong"})";
 
 // runs the server wired to the real translator, the way the engine does
 class IpcIntegrationTest : public ::testing::Test {
@@ -50,16 +56,28 @@ TEST_F(IpcIntegrationTest, PingOverWebsocketReturnsPong)
 {
     sentiment::test::TestClient client;
     client.open(listener_->port());
-    client.send("ping");
-    EXPECT_EQ(client.read(), "pong");
+    client.send(kPingRequest);
+    EXPECT_EQ(json::parse(client.read()), json::parse(kPongResponse));
 }
 
-TEST_F(IpcIntegrationTest, UnknownCommandOverWebsocketReturnsError)
+TEST_F(IpcIntegrationTest, UnknownMethodOverWebsocketReturnsError)
 {
     sentiment::test::TestClient client;
     client.open(listener_->port());
-    client.send("hello");
-    EXPECT_EQ(client.read(), "error: unknown command");
+    client.send(R"({"jsonrpc": "2.0", "id": 2, "method": "engine.missing"})");
+    EXPECT_EQ(json::parse(client.read()).at("error").at("code"), sentiment::ipc::kMethodNotFound);
+}
+
+// guards against: replies to notifications reaching the client and being mistaken for other replies
+// expected: a notification over the websocket gets no reply at all
+// how: send a ping notification, then a ping request; the first message read must be the request's reply
+TEST_F(IpcIntegrationTest, NotificationOverWebsocketGetsNoReply)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send(R"({"jsonrpc": "2.0", "method": "engine.ping"})");
+    client.send(kPingRequest);
+    EXPECT_EQ(json::parse(client.read()), json::parse(kPongResponse));
 }
 
 // guards against: the discovery file and the server disagreeing, leaving clients unable to connect
@@ -76,6 +94,6 @@ TEST_F(IpcIntegrationTest, ClientConnectsUsingDiscoveryFile)
     const auto info = sentiment::ipc::read_discovery_file(file.path());
     sentiment::test::TestClient client;
     client.open(info.port, info.token);
-    client.send("ping");
-    EXPECT_EQ(client.read(), "pong");
+    client.send(kPingRequest);
+    EXPECT_EQ(json::parse(client.read()), json::parse(kPongResponse));
 }

@@ -32,6 +32,7 @@ target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32)
 add_library(sentiment-ipc STATIC
     src/ipc/discovery.cpp
     src/ipc/handshake.cpp
+    src/ipc/json_rpc.cpp
     src/ipc/server.cpp
     src/ipc/translator.cpp
 )
@@ -40,7 +41,7 @@ target_include_directories(sentiment-ipc PUBLIC src)
 
 target_compile_features(sentiment-ipc PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-ipc PUBLIC Boost::beast PRIVATE Boost::json sentiment-platform)
+target_link_libraries(sentiment-ipc PUBLIC Boost::beast Boost::json PRIVATE sentiment-platform)
 
 if(WIN32)
     target_compile_definitions(sentiment-ipc PUBLIC _WIN32_WINNT=0x0A00)

@@ -19,8 +19,8 @@
 
 namespace sentiment::ipc {
 
-// turns one incoming message into its reply (the translator in the engine)
-using MessageHandler = std::function<std::string(std::string_view message)>;
+// turns one incoming message into its reply, or nullopt to send nothing (the translator in the engine)
+using MessageHandler = std::function<std::optional<std::string>(std::string_view message)>;
 
 // commands are small; anything bigger is a broken or hostile client
 inline constexpr std::size_t kMaxMessageBytes = 64 * 1024;
@@ -61,8 +61,12 @@ private:
     // starts waiting for the next message
     void do_read();
 
-    // message arrived: get the reply from the handler, queue it, read again
+    // message arrived: get the reply from the handler, queue it, read again; binary data closes
+    // the connection, since every message is text
     void on_read(boost::beast::error_code ec, std::size_t bytes);
+
+    // close frame exchanged: nothing is left to do, so the session ends
+    void on_close(boost::beast::error_code ec);
 
     // starts writing the front of the queue
     void do_write();
