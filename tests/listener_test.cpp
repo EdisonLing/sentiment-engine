@@ -1,0 +1,114 @@
+#include "ipc/server.hpp"
+#include "test_client.hpp"
+
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/beast/websocket.hpp>
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace beast = boost::beast;
+namespace websocket = beast::websocket;
+namespace net = boost::asio;
+using tcp = net::ip::tcp;
+using sentiment::ipc::Listener;
+
+namespace {
+
+// runs a Listener with an echo handler on a free port
+class ListenerTest : public ::testing::Test {
+protected:
+    // starts accepting clients on a background thread
+    void SetUp() override
+    {
+        listener_ = std::make_shared<Listener>(
+            server_ioc_, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
+            [](std::string_view message) { return std::string{message}; });
+        listener_->run();
+        server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
+    }
+
+    // stops the server loop so the server thread can be joined
+    void TearDown() override
+    {
+        server_ioc_.stop();
+    }
+
+    net::io_context server_ioc_;
+    std::shared_ptr<Listener> listener_;
+    std::jthread server_thread_;
+};
+
+} // namespace
+
+TEST_F(ListenerTest, ReportsBoundPort)
+{
+    EXPECT_NE(listener_->port(), 0);
+}
+
+TEST_F(ListenerTest, ServesConnectedClient)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send("hello");
+    EXPECT_EQ(client.read(), "hello");
+}
+
+TEST_F(ListenerTest, AcceptsAfterClientDisconnects)
+{
+    {
+        sentiment::test::TestClient first;
+        first.open(listener_->port());
+        first.send("first");
+        EXPECT_EQ(first.read(), "first");
+        first.stream().close(websocket::close_code::normal);
+    }
+
+    sentiment::test::TestClient second;
+    second.open(listener_->port());
+    second.send("second");
+    EXPECT_EQ(second.read(), "second");
+}
+
+TEST_F(ListenerTest, RefusesPortAlreadyInUse)
+{
+    net::io_context ioc;
+    const tcp::endpoint taken{net::ip::make_address("127.0.0.1"), listener_->port()};
+    EXPECT_THROW(Listener(ioc, taken, [](std::string_view) { return std::string{}; }),
+                 beast::system_error);
+}
+
+TEST_F(ListenerTest, RefusesSharedBindOnSameAddress)
+{
+    net::io_context ioc;
+    tcp::acceptor intruder{ioc};
+    intruder.open(tcp::v4());
+    intruder.set_option(net::socket_base::reuse_address{true});
+
+    beast::error_code ec;
+    intruder.bind({net::ip::make_address("127.0.0.1"), listener_->port()}, ec);
+    EXPECT_TRUE(ec) << "another program could bind our address with SO_REUSEADDR";
+}
+
+TEST_F(ListenerTest, KeepsClientsWhenPortIsBoundOnAnyAddress)
+{
+    net::io_context ioc;
+    tcp::acceptor intruder{ioc};
+    intruder.open(tcp::v4());
+    intruder.set_option(net::socket_base::reuse_address{true});
+
+    beast::error_code ec;
+    intruder.bind({net::ip::address_v4::any(), listener_->port()}, ec);
+    if (!ec) {
+        intruder.listen();
+    }
+
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send("still ours");
+    EXPECT_EQ(client.read(), "still ours");
+}
