@@ -1,7 +1,7 @@
 # sentiment-engine
 libobs-based capture/encode engine for Sentiment (IPC control plane)
 
-See [BUILDING.md](BUILDING.md) for setup and build instructions.
+See [BUILDING.md](BUILDING.md) for setup and build instructions, and [docs/](docs/README.md) for the protocol and internals.
 
 ### Roadmap:
 - create component for websocket: will act as the server and listen for requests from the client/app. IPC will be two-way
