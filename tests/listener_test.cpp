@@ -58,6 +58,9 @@ TEST_F(ListenerTest, ServesConnectedClient)
     EXPECT_EQ(client.read(), "hello");
 }
 
+// guards against: the accept loop stopping after its first client
+// expected: a new client is served after the previous one disconnected
+// how: connect, talk and close one client, then connect a second one
 TEST_F(ListenerTest, AcceptsAfterClientDisconnects)
 {
     {
@@ -74,6 +77,9 @@ TEST_F(ListenerTest, AcceptsAfterClientDisconnects)
     EXPECT_EQ(second.read(), "second");
 }
 
+// guards against: a second listener silently starting on an address that's already ours
+// expected: binding an address in use throws
+// how: create a second Listener on the first one's exact address and port
 TEST_F(ListenerTest, RefusesPortAlreadyInUse)
 {
     net::io_context ioc;
@@ -82,6 +88,9 @@ TEST_F(ListenerTest, RefusesPortAlreadyInUse)
                  beast::system_error);
 }
 
+// guards against: another program sharing our address with SO_REUSEADDR and receiving our clients
+// expected: the bind fails; this holds as long as the listener itself doesn't enable address reuse
+// how: an "intruder" socket with SO_REUSEADDR tries to bind our exact address and port
 TEST_F(ListenerTest, RefusesSharedBindOnSameAddress)
 {
     net::io_context ioc;
@@ -94,6 +103,10 @@ TEST_F(ListenerTest, RefusesSharedBindOnSameAddress)
     EXPECT_TRUE(ec) << "another program could bind our address with SO_REUSEADDR";
 }
 
+// guards against: a program listening on 0.0.0.0 with our port stealing our clients
+// expected: Windows allows that bind, but connections to 127.0.0.1 still reach us (most specific
+// address wins)
+// how: an intruder binds and listens on 0.0.0.0 with our port; a client must still get our reply
 TEST_F(ListenerTest, KeepsClientsWhenPortIsBoundOnAnyAddress)
 {
     net::io_context ioc;

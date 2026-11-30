@@ -76,6 +76,9 @@ TEST_F(SessionTest, RepliesWithHandlerResult)
     EXPECT_EQ(client_.read(), "reply:abc");
 }
 
+// guards against: lost or reordered replies when writes overlap (only one async_write may run at a time)
+// expected: every message is answered, in the order it was sent
+// how: send 100 messages before reading any reply, so replies pile up in the write queue
 TEST_F(SessionTest, PreservesMessageOrder)
 {
     start(echo);
@@ -88,6 +91,9 @@ TEST_F(SessionTest, PreservesMessageOrder)
     }
 }
 
+// guards against: engine events never reaching the client, or racing the server thread
+// expected: send() from a non-server thread delivers a message with no request
+// how: call send() from the test thread while the session runs on its own thread
 TEST_F(SessionTest, DeliversPushedMessages)
 {
     start(echo);
@@ -95,6 +101,9 @@ TEST_F(SessionTest, DeliversPushedMessages)
     EXPECT_EQ(client_.read(), "event");
 }
 
+// guards against: binary data being passed to the handler as if it were a text command
+// expected: binary frames get an error reply and the handler is never called
+// how: send a binary frame and record whether the handler ran
 TEST_F(SessionTest, RejectsBinaryMessages)
 {
     std::atomic<bool> handler_called = false;
@@ -109,6 +118,9 @@ TEST_F(SessionTest, RejectsBinaryMessages)
     EXPECT_FALSE(handler_called);
 }
 
+// guards against: an off-by-one in the size limit rejecting valid messages
+// expected: a message of exactly kMaxMessageBytes is accepted
+// how: send exactly the limit and check the handler saw the whole message
 TEST_F(SessionTest, AcceptsMessageAtSizeLimit)
 {
     start([](std::string_view message) { return std::to_string(message.size()); });
@@ -116,6 +128,9 @@ TEST_F(SessionTest, AcceptsMessageAtSizeLimit)
     EXPECT_EQ(client_.read(), std::to_string(sentiment::ipc::kMaxMessageBytes));
 }
 
+// guards against: a client exhausting engine memory with one huge message
+// expected: one byte over the limit closes the connection with "too big" and frees the session
+// how: send kMaxMessageBytes + 1, read the close reason, wait for the session to be destroyed
 TEST_F(SessionTest, ClosesOnOversizedMessage)
 {
     start(echo);
@@ -137,6 +152,9 @@ TEST_F(SessionTest, EndsWhenClientCloses)
     EXPECT_TRUE(wait_for_session_end());
 }
 
+// guards against: sessions leaking when the client app crashes instead of closing
+// expected: an abrupt disconnect (no close frame) still ends and frees the session
+// how: close the raw TCP socket under the websocket, then wait for the session to be destroyed
 TEST_F(SessionTest, EndsWhenClientDropsWithoutClosing)
 {
     start(echo);
