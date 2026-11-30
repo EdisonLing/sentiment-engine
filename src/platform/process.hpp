@@ -19,8 +19,12 @@ public:
     // closes the handle; the process itself keeps running
     ~ProcessHandle();
 
+    // takes the handle, leaving other empty
     ProcessHandle(ProcessHandle&& other) noexcept;
+
+    // closes this handle and takes other's
     ProcessHandle& operator=(ProcessHandle&& other) noexcept;
+
     ProcessHandle(const ProcessHandle&) = delete;
     ProcessHandle& operator=(const ProcessHandle&) = delete;
 
