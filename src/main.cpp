@@ -1,7 +1,6 @@
 #include "ipc/discovery.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
-#include "platform/filesystem.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/process.hpp"
 #include "platform/secure_random.hpp"
@@ -27,10 +26,8 @@ namespace {
 // dev and release builds use separate names, so a dev engine never collides with an installed one
 #ifdef SENTIMENT_DEV_BUILD
 constexpr std::string_view kInstanceLockName = "Sentiment.Engine.Dev";
-constexpr std::string_view kDiscoveryFileName = "engine-dev.json";
 #else
 constexpr std::string_view kInstanceLockName = "Sentiment.Engine";
-constexpr std::string_view kDiscoveryFileName = "engine.json";
 #endif
 
 // 32 random bytes can't be guessed
@@ -94,7 +91,7 @@ int main()
 
         // written only once the server is listening, so clients never find a dead port
         const sentiment::ipc::DiscoveryFile discovery{
-            sentiment::platform::local_app_data_dir() / "Sentiment" / kDiscoveryFileName,
+            sentiment::ipc::default_discovery_path(),
             {.port = listener->port(),
              .token = token,
              .pid = sentiment::platform::current_process_id(),
@@ -103,7 +100,8 @@ int main()
         // the token is never printed; clients read it from the discovery file. flushed so the
         // message shows up right away even when output is redirected to a file
         std::cout << "sentiment-engine listening on ws://127.0.0.1:" << listener->port() << "\n"
-                  << "discovery file: %LOCALAPPDATA%\\Sentiment\\" << kDiscoveryFileName << std::endl;
+                  << "discovery file: %LOCALAPPDATA%\\Sentiment\\" << discovery.path().filename().string()
+                  << std::endl;
         ioc.run();
     } catch (const std::exception& e) {
         std::cerr << "fatal: " << e.what() << "\n";

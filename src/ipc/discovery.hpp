@@ -16,6 +16,10 @@ struct DiscoveryInfo {
     bool operator==(const DiscoveryInfo&) const = default;
 };
 
+// where this build's engine publishes its discovery file: %LOCALAPPDATA%\Sentiment\engine-dev.json
+// for dev builds, engine.json otherwise; the engine and sentiment-ctl both use it
+std::filesystem::path default_discovery_path();
+
 // reads a discovery file; throws a std::exception if it is missing, malformed or out of range
 DiscoveryInfo read_discovery_file(const std::filesystem::path& path);
 

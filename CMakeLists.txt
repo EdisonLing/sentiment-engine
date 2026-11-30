@@ -31,6 +31,7 @@ target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32)
 
 add_library(sentiment-ipc STATIC
     src/ipc/discovery.cpp
+    src/ipc/engine_client.cpp
     src/ipc/handshake.cpp
     src/ipc/json_rpc.cpp
     src/ipc/server.cpp
@@ -43,6 +44,8 @@ target_compile_features(sentiment-ipc PUBLIC cxx_std_20)
 
 target_link_libraries(sentiment-ipc PUBLIC Boost::beast Boost::json PRIVATE sentiment-platform)
 
+target_compile_definitions(sentiment-ipc PUBLIC $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
+
 if(WIN32)
     target_compile_definitions(sentiment-ipc PUBLIC _WIN32_WINNT=0x0A00)
 endif()
@@ -52,8 +55,6 @@ add_executable(sentiment-engine
 )
 
 target_link_libraries(sentiment-engine PRIVATE sentiment-ipc sentiment-platform)
-
-target_compile_definitions(sentiment-engine PRIVATE $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
 
 if(SENTIMENT_BUILD_TESTS)
     enable_testing()

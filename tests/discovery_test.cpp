@@ -1,4 +1,5 @@
 #include "ipc/discovery.hpp"
+#include "platform/filesystem.hpp"
 #include "blocking_reader.hpp"
 #include "temp_directory.hpp"
 
@@ -135,4 +136,19 @@ TEST(ReadDiscoveryFile, RejectsOutOfRangePort)
     write_text(temp.path() / "engine.json",
                R"({"port": 70000, "token": "abc", "pid": 2, "protocol": 1})");
     EXPECT_THROW(read_discovery_file(temp.path() / "engine.json"), std::exception);
+}
+
+// guards against: the engine and sentiment-ctl looking in different places, or a dev engine
+// overwriting an installed engine's file
+// expected: the file sits in %LOCALAPPDATA%\Sentiment, named for this build type
+// how: compare against the folder and the name each build type must use
+TEST(DefaultDiscoveryPath, IsInLocalAppDataNamedForBuildType)
+{
+    const auto path = sentiment::ipc::default_discovery_path();
+    EXPECT_EQ(path.parent_path(), sentiment::platform::local_app_data_dir() / "Sentiment");
+#ifdef SENTIMENT_DEV_BUILD
+    EXPECT_EQ(path.filename(), "engine-dev.json");
+#else
+    EXPECT_EQ(path.filename(), "engine.json");
+#endif
 }

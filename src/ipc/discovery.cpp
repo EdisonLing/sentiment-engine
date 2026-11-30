@@ -54,6 +54,17 @@ void write_text(const std::filesystem::path& path, const std::string& text)
 
 } // namespace
 
+// dev and release engines use separate files, so a dev engine never hides an installed one
+std::filesystem::path default_discovery_path()
+{
+#ifdef SENTIMENT_DEV_BUILD
+    constexpr const char* kFileName = "engine-dev.json";
+#else
+    constexpr const char* kFileName = "engine.json";
+#endif
+    return platform::local_app_data_dir() / "Sentiment" / kFileName;
+}
+
 // parses the whole file as json, then maps it onto DiscoveryInfo
 DiscoveryInfo read_discovery_file(const std::filesystem::path& path)
 {
