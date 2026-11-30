@@ -24,7 +24,7 @@ testing pyramid: mostly fast unit tests, fewer integration tests, a handful of e
 | Type | Checks | Here |
 |---|---|---|
 | Unit | one function/class on its own | `Translator`, later config parsing, clip naming, JSON translation |
-| Integration | several real pieces together | websocket round trip, later listener + discovery file |
+| Integration | several real pieces together | websocket round trip, client connecting via the discovery file |
 | Mock/contract | one layer against a fake of the next | IPC translator vs GoogleMock EIL, one suite run against every EAL backend |
 | End-to-end | real exe driven by a real client | launch engine, connect, save a clip, check the file |
 | Regression | test added with each bug fix | from the first bug on |

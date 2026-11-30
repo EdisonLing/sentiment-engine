@@ -7,6 +7,7 @@ add_executable(sentiment-tests
     instance_lock_test.cpp
     ipc_integration_test.cpp
     listener_test.cpp
+    process_test.cpp
     secure_random_test.cpp
     session_test.cpp
     translator_test.cpp

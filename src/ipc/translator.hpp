@@ -7,6 +7,10 @@
 
 namespace sentiment::ipc {
 
+// version of the command protocol, published in the discovery file; bumped on any change that
+// would break existing clients
+inline constexpr int kProtocolVersion = 1;
+
 // turns client messages into engine calls and replies
 class Translator {
 public:

@@ -17,6 +17,7 @@ find_package(boost_json CONFIG REQUIRED)
 add_library(sentiment-platform STATIC
     src/platform/filesystem_windows.cpp
     src/platform/instance_lock_windows.cpp
+    src/platform/process_windows.cpp
     src/platform/secure_random_windows.cpp
 )
 
@@ -50,6 +51,8 @@ add_executable(sentiment-engine
 )
 
 target_link_libraries(sentiment-engine PRIVATE sentiment-ipc sentiment-platform)
+
+target_compile_definitions(sentiment-engine PRIVATE $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
 
 if(SENTIMENT_BUILD_TESTS)
     enable_testing()
