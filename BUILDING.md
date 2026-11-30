@@ -6,7 +6,7 @@ Windows is the only supported platform for now (Linux and macOS planned).
 
 - Windows 10/11 x64
 - Visual Studio 2022 or newer with the "Desktop development with C++" workload (Community is fine)
-- CMake 3.28+: `winget install Kitware.CMake`
+- CMake 3.28+: included with the Visual Studio C++ workload (on PATH in Developer PowerShell)
 - Git: `winget install Git.Git`
 - vcpkg, with the `VCPKG_ROOT` environment variable pointing to it:
   ```
