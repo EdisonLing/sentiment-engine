@@ -17,7 +17,7 @@ Windows is the only supported platform for now (Linux and macOS planned).
 
 ## Build
 
-From the repository root:
+From the repository root, in "Developer PowerShell for VS" (Start menu; the Ninja generator needs its compiler environment):
 
 ```
 cmake --preset default
@@ -32,6 +32,12 @@ Use `--preset release` for an optimized build. The first configure takes a few m
 build\Debug\sentiment-engine.exe
 ```
 
+## Test
+
+```
+ctest --preset debug
+```
+
 ## Visual Studio
 
 Open the repository folder with File > Open > Folder. Visual Studio reads `CMakePresets.json`; select the "Default (vcpkg)" configuration, choose `sentiment-engine.exe` as the startup item, and press F5.
@@ -41,3 +47,4 @@ Open the repository folder with File > Open > Folder. Visual Studio reads `CMake
 Managed by vcpkg in manifest mode (`vcpkg.json`) and installed automatically on configure. Versions are pinned by the baseline in `vcpkg-configuration.json`.
 
 - Boost.Beast: WebSocket server for the IPC control plane
+- GoogleTest: test framework
