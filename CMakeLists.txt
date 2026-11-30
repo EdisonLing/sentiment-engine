@@ -10,7 +10,6 @@ option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 find_package(boost_beast CONFIG REQUIRED)
 
 add_library(sentiment-ipc STATIC
-    src/ipc/ping_server.cpp
     src/ipc/server.cpp
     src/ipc/translator.cpp
 )

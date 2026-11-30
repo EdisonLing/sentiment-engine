@@ -1,8 +1,8 @@
 find_package(GTest CONFIG REQUIRED)
 
 add_executable(sentiment-tests
+    ipc_integration_test.cpp
     listener_test.cpp
-    ping_test.cpp
     session_test.cpp
     translator_test.cpp
 )
