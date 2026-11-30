@@ -12,6 +12,7 @@ endif()
 option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 
 find_package(boost_beast CONFIG REQUIRED)
+find_package(boost_json CONFIG REQUIRED)
 
 add_library(sentiment-platform STATIC
     src/platform/filesystem_windows.cpp
@@ -28,6 +29,7 @@ target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINM
 target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32)
 
 add_library(sentiment-ipc STATIC
+    src/ipc/discovery.cpp
     src/ipc/server.cpp
     src/ipc/translator.cpp
 )
@@ -36,7 +38,7 @@ target_include_directories(sentiment-ipc PUBLIC src)
 
 target_compile_features(sentiment-ipc PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-ipc PUBLIC Boost::beast)
+target_link_libraries(sentiment-ipc PUBLIC Boost::beast PRIVATE Boost::json sentiment-platform)
 
 if(WIN32)
     target_compile_definitions(sentiment-ipc PUBLIC _WIN32_WINNT=0x0A00)

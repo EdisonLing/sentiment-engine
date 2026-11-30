@@ -49,4 +49,5 @@ Open the repository folder with File > Open > Folder. Visual Studio reads `CMake
 Managed by vcpkg in manifest mode (`vcpkg.json`) and installed automatically on configure. Versions are pinned by the baseline in `vcpkg-configuration.json`.
 
 - Boost.Beast: WebSocket server for the IPC control plane
+- Boost.JSON: discovery file and IPC messages
 - GoogleTest: test framework

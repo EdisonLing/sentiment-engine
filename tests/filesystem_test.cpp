@@ -1,9 +1,8 @@
 #include "platform/filesystem.hpp"
+#include "blocking_reader.hpp"
 #include "temp_directory.hpp"
 
 #include <gtest/gtest.h>
-
-#include <windows.h>
 
 #include <chrono>
 #include <filesystem>
@@ -15,6 +14,7 @@
 
 using sentiment::platform::local_app_data_dir;
 using sentiment::platform::replace_file;
+using sentiment::test::BlockingReader;
 using sentiment::test::TempDirectory;
 
 namespace {
@@ -30,13 +30,6 @@ std::string read_text(const std::filesystem::path& path)
 {
     std::ifstream file{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{file}, {}};
-}
-
-// opens a file the way a careless reader would: without delete sharing, which blocks replacing it
-HANDLE open_blocking_reader(const std::filesystem::path& path)
-{
-    return ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                         FILE_ATTRIBUTE_NORMAL, nullptr);
 }
 
 } // namespace
@@ -78,11 +71,11 @@ TEST(FileReplacement, WaitsForBriefReaderToClose)
     write_text(temp.path() / "to", "old");
     write_text(temp.path() / "from", "new");
 
-    const HANDLE reader = open_blocking_reader(temp.path() / "to");
-    ASSERT_NE(reader, INVALID_HANDLE_VALUE);
-    std::jthread closer{[reader] {
+    BlockingReader reader{temp.path() / "to"};
+    ASSERT_TRUE(reader.is_open());
+    std::jthread closer{[&reader] {
         std::this_thread::sleep_for(std::chrono::milliseconds{50});
-        ::CloseHandle(reader);
+        reader.close();
     }};
 
     EXPECT_NO_THROW(replace_file(temp.path() / "from", temp.path() / "to"));
@@ -99,10 +92,9 @@ TEST(FileReplacement, GivesUpWhileReaderStaysOpen)
     write_text(temp.path() / "to", "old");
     write_text(temp.path() / "from", "new");
 
-    const HANDLE reader = open_blocking_reader(temp.path() / "to");
-    ASSERT_NE(reader, INVALID_HANDLE_VALUE);
+    const BlockingReader reader{temp.path() / "to"};
+    ASSERT_TRUE(reader.is_open());
     EXPECT_THROW(replace_file(temp.path() / "from", temp.path() / "to"), std::system_error);
-    ::CloseHandle(reader);
 }
 
 TEST(FileReplacement, ThrowsWhenSourceIsMissing)
