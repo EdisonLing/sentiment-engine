@@ -24,7 +24,7 @@ protected:
             return params;
         });
         dispatcher_.add("test.fail", [](const json::value&) -> json::value {
-            throw CommandError{1001, "engine is busy"};
+            throw CommandError{10001, "engine is busy"};
         });
         dispatcher_.add("test.crash", [this](const json::value&) -> json::value {
             ++calls_;
@@ -195,7 +195,7 @@ TEST_F(JsonRpcTest, ReturnsMethodNotFound)
 TEST_F(JsonRpcTest, ReturnsCommandErrorCodeAndMessage)
 {
     const auto reply = reply_to(R"({"jsonrpc": "2.0", "id": 1, "method": "test.fail"})");
-    EXPECT_EQ(reply.at("error"), json::parse(R"({"code": 1001, "message": "engine is busy"})"));
+    EXPECT_EQ(reply.at("error"), json::parse(R"({"code": 10001, "message": "engine is busy"})"));
 }
 
 // guards against: exception text (paths, internals) leaking to the client

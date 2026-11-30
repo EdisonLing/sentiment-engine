@@ -55,11 +55,11 @@ handshake must arrive within 30 s and be under 8 KiB
 | `-32602` | invalid params |
 | `-32603` | internal error: the command failed unexpectedly (details stay in the engine log) |
 
--32768 to -32000 is reserved by JSON-RPC; engine-specific errors use codes outside that range:
+-32768 to -32000 is reserved by JSON-RPC. engine-specific errors start at 10000, clear of HTTP statuses (100-599) and websocket close codes (1000-4999), in blocks of 1000 per method area: `engine.*` uses 10000-10999, the next area 11000-11999, and so on
 
 | Code | Meaning |
 |---|---|
-| `1001` | busy: the engine is doing work it won't drop (e.g. recording) |
+| `10001` | busy: the engine is doing work it won't drop (e.g. recording) |
 
 ### Versioning
 `protocol` in the discovery file changes whenever a change would break existing clients (a command removed or renamed, a param or result changed incompatibly). adding commands, events, optional params or result fields doesn't change it
@@ -83,7 +83,7 @@ stops the engine gracefully: the reply is sent first, then every client is close
 
 - params: none
 - result: `null`
-- errors: `1001` busy, the engine refused because it is doing work it won't drop. not returned yet, but clients must handle it
+- errors: `10001` busy, the engine refused because it is doing work it won't drop. not returned yet, but clients must handle it
 
 ## Events
 none yet

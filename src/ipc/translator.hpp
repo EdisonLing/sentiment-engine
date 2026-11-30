@@ -15,9 +15,12 @@ namespace sentiment::ipc {
 // would break existing clients
 inline constexpr int kProtocolVersion = 1;
 
-// engine error: the engine is doing work it won't drop (e.g. recording); reserved in the
-// protocol now so clients handle it before any command returns it
-inline constexpr int kEngineBusy = 1001;
+// engine error codes start at 10000 (clear of JSON-RPC, HTTP and websocket close codes), one
+// block of 1000 per method area; engine.* uses 10000-10999. see docs/protocol.md
+
+// engine is doing work it won't drop (e.g. recording); reserved in the protocol now so clients
+// handle it before any command returns it
+inline constexpr int kEngineBusy = 10001;
 
 // turns client messages into engine calls and replies
 class Translator {
