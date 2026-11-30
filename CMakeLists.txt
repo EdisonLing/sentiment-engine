@@ -5,9 +5,23 @@ project(sentiment-engine
     LANGUAGES CXX
 )
 
+if(NOT WIN32)
+    message(FATAL_ERROR "sentiment-engine currently supports Windows only")
+endif()
+
 option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 
 find_package(boost_beast CONFIG REQUIRED)
+
+add_library(sentiment-platform STATIC
+    src/platform/instance_lock_windows.cpp
+)
+
+target_include_directories(sentiment-platform PUBLIC src)
+
+target_compile_features(sentiment-platform PUBLIC cxx_std_20)
+
+target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 add_library(sentiment-ipc STATIC
     src/ipc/server.cpp
