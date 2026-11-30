@@ -56,6 +56,18 @@ add_executable(sentiment-engine
 
 target_link_libraries(sentiment-engine PRIVATE sentiment-ipc sentiment-platform)
 
+add_library(sentiment-control STATIC
+    src/ctl/control.cpp
+)
+
+target_link_libraries(sentiment-control PUBLIC sentiment-ipc PRIVATE sentiment-platform)
+
+add_executable(sentiment-ctl
+    src/ctl/main.cpp
+)
+
+target_link_libraries(sentiment-ctl PRIVATE sentiment-control)
+
 if(SENTIMENT_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)

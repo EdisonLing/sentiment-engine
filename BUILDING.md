@@ -32,6 +32,8 @@ Use `--preset release` for an optimized build. The first configure takes a few m
 build\Debug\sentiment-engine.exe
 ```
 
+Stop it with Ctrl+C, or from another terminal with `build\Debug\sentiment-ctl.exe stop`. If a build fails to link because `sentiment-engine.exe` is in use, run that command first. `sentiment-ctl ping` checks that the engine is responding.
+
 ## Test
 
 ```
