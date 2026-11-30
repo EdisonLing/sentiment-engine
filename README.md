@@ -21,6 +21,8 @@ See [BUILDING.md](BUILDING.md) for setup and build instructions.
 ### IPC Server
 websocket listen, auth/token, JSON request/response, event push to the app
 
+binds port 0 (OS picks a free port) and writes the port + token to a per-user discovery file the client reads (%LOCALAPPDATA%\Sentiment\engine.json, engine-dev.json for dev builds)
+
 after engine is fully functional, optional plan to add OS-native transfer paths for lower latency (although only file paths and commands are sent, not files so it may not be worth the effort; named pipes, unix sockets).
 
 ### IPC Translator Component: IPC <-> Interface Layer
