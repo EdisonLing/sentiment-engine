@@ -7,7 +7,7 @@ ctest --preset debug
 ```
 
 ### Run some tests
-by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`)
+by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`). `-L` is a regex, so labels never contain one another; `-L "^ipc$"` matches exactly
 
 several layers (regex): `ctest --preset debug -L "platform|ipc|ctl"`. while working on a layer, run it and the layers above it (platform <- ipc <- ctl; core <- ipc once the translator calls the engine); run everything before committing
 
@@ -44,7 +44,7 @@ testing pyramid: mostly fast unit tests, fewer integration tests, a handful of e
 |---|---|---|
 | Unit | one function/class on its own | JSON-RPC dispatcher, `Translator`, handshake checks, later config parsing, clip naming |
 | Integration | several real pieces together | websocket round trip, client connecting via the discovery file |
-| Mock/contract | one layer against a fake of the next | IPC translator vs GoogleMock EIL, one suite run against every EAL backend |
+| Mock/contract | one layer against a fake of the next | IPC translator vs `FakeEngine`, one suite run against every EAL backend |
 | End-to-end | real exe driven by a real client | launch engine, connect, save a clip, check the file |
 | Regression | test added with each bug fix | from the first bug on |
 | Performance | speed/memory, fails on regressions | SaveClip latency, encode throughput (Google Benchmark) |

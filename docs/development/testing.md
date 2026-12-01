@@ -23,8 +23,11 @@ tests mirror the engine's layers, lowest first:
 
 labels name only the test's own layer, not the layers it builds on: those are listed by hand when running (`-L "ipc|ctl"`), since nothing derives them from the build graph
 
+### Layer boundaries
+every library exports all of `src/`, so the compiler alone would let a layer include one above it. the `LayerIncludes` test (`tests/check_layer_includes.cmake`, labeled with every layer) reads each `#include` in `src/` and fails on any edge outside its rules: core and platform include only themselves, ipc may use platform and core, ctl may use ipc and platform, and `src/main.cpp` may use anything since it wires the layers together. a new folder in `src/` fails until it gets a rule. this is the same idea as Chromium's `checkdeps`
+
 ### Real pieces, not fakes
-network tests run the real `Session`/`Listener` over loopback (`127.0.0.1`, port 0) instead of mocking sockets: the bugs worth catching live in the real async code (ordering, lifetimes, timeouts). nothing is mocked yet; GoogleMock comes in with the Engine Interface Layer, where the IPC translator is tested against a fake engine
+network tests run the real `Session`/`Listener` over loopback (`127.0.0.1`, port 0) instead of mocking sockets: the bugs worth catching live in the real async code (ordering, lifetimes, timeouts). nothing is faked yet; the IPC translator will be tested against `FakeEngine`, a hand-written engine that fires listener events from its own thread like a real backend (GoogleMock's call expectations fit that async behavior poorly)
 
 ### Threads
 the server side is async (an `io_context` on a background `std::jthread`); the test thread drives it with blocking clients (`TestClient`, `EngineClient`) and checks results. `TearDown` calls `stop()` on the `io_context` so the thread ends and joins before the fixture is destroyed

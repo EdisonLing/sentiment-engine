@@ -13,9 +13,11 @@ namespace sentiment::core {
 // refused or failed calls throw EngineError
 class Engine {
 public:
+    // backends set up capture in their own constructors
     Engine() = default;
 
-    // stops every output and waits for a clip save in progress, so no accepted clip is lost
+    // stops every output and waits, bounded by the stop timeouts, until recordings are finalized
+    // and a clip save in progress finishes, so no accepted clip or recording is lost or unplayable
     virtual ~Engine() = default;
 
     // an engine owns capture resources, so it can't be copied
@@ -39,7 +41,7 @@ public:
     // stop in progress first. throws already_recording, or start_failed with the backend's reason
     virtual RecordingInfo start_recording() = 0;
 
-    // async: stops the recording, ending with on_recording_stopped once the file is complete.
+    // async: stops the recording, ending with on_recording_stopped once the file is closed.
     // throws not_recording if no recording is active
     virtual void stop_recording() = 0;
 

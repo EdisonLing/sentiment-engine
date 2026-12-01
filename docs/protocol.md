@@ -100,6 +100,7 @@ designed but not callable yet: each entry moves up to [Commands](#commands) or [
 - arming or starting while a stop is still finishing waits for it instead of failing
 - `engine.shutdown` will return `10001` busy while recording, and waits for a clip save in progress before exiting
 - events are JSON-RPC notifications sent to every client: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`
+- a command's reply always arrives before any event it causes (e.g. `recording.start`'s reply before a `recording.stopped` from a failure right after starting)
 - `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
 ### Errors
@@ -145,11 +146,11 @@ saves the buffered footage as a clip, ending with `clip.saved` or `clip.save_fai
 starts a recording
 
 - params: none
-- result: `{"path": "C:\...\recording.mp4"}`, the file being written
+- result: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
 - errors: `12001`, `12003`
 
 #### `recording.stop`
-stops the recording, ending with `recording.stopped` once the file is complete
+stops the recording, ending with `recording.stopped` once the file is closed
 
 - params: none
 - result: `null`
@@ -166,14 +167,14 @@ the replay buffer stopped, after `buffer.disarm` or on its own
 #### `clip.saved`
 a clip from `buffer.save` was written
 
-- params: `{"path": "C:\...\clip.mp4", "duration_ms": 30000}`
+- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is not final: libobs doesn't report a clip's length, so it stays only if the engine can measure it
 
 #### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists
 
-- params: `{"reason": "disk_full"}`, one of `disk_full`, `write_failed`, `timed_out`
+- params: `{"reason": "write_failed"}`, one of `disk_full`, `write_failed`, `timed_out`; `disk_full` is not final: libobs only logs save failures, so it stays only if the engine can tell a full disk apart
 
 #### `recording.stopped`
-a recording stopped and its file is complete, after `recording.stop` or on its own
+a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing
 
-- params: `{"path": "C:\...\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`
+- params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`

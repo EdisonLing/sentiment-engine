@@ -6,6 +6,10 @@ include(GoogleTest)
 # every test is labeled with the layer, so ctest -L <layer> runs it
 function(sentiment_add_layer_tests layer)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR
+            "sentiment_add_layer_tests(${layer}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+    endif()
     set(target sentiment-${layer}-tests)
 
     add_executable(${target} ${arg_SOURCES})
@@ -55,3 +59,13 @@ sentiment_add_layer_tests(ctl
     LIBRARIES
         sentiment-control
 )
+
+# every layer includes only the layers it may depend on; it guards all of them and takes
+# milliseconds, so every layer label runs it
+add_test(NAME LayerIncludes
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_layer_includes.cmake
+)
+
+set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl")

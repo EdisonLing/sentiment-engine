@@ -24,6 +24,7 @@ struct EngineStatus {
 // a replay clip written to disk
 struct ClipInfo {
     std::filesystem::path path;
+    // not final: libobs doesn't report a clip's length, so this stays only if it can be measured
     std::chrono::milliseconds duration{0};
 };
 
@@ -49,6 +50,8 @@ enum class StopReason {
 
 // why an accepted clip save produced no clip
 enum class SaveFailure {
+    // not final: libobs only logs save failures, so this stays only if a full disk can be told
+    // apart
     disk_full,
     // the clip file couldn't be created or written
     write_failed,

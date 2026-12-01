@@ -21,7 +21,8 @@ public:
     // the replay buffer stopped, after disarm_buffer or on its own (e.g. encoder failure)
     virtual void on_buffer_stopped(StopReason /*reason*/) {}
 
-    // a recording stopped and its file is complete, after stop_recording or on its own
+    // a recording stopped and its file is closed, after stop_recording or on its own; the file is
+    // complete when reason is requested, and may be partial or missing on a failure
     virtual void on_recording_stopped(const RecordingInfo& /*recording*/, StopReason /*reason*/) {}
 };
 
