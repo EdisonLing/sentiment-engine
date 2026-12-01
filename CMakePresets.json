@@ -12,6 +12,7 @@
       },
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "SENTIMENT_LIBOBS_DIR": "$env{SENTIMENT_LIBOBS_DIR}",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     }

@@ -4,12 +4,16 @@
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 
 namespace sentiment::platform {
 
 // id the OS gave this process; lets clients check whether the engine in a discovery file is alive
 std::uint32_t current_process_id();
+
+// full path of this process's executable; files shipped next to it are found from here
+std::filesystem::path executable_path();
 
 // open handle to a process, for waiting until it exits; while the handle is open the OS can't
 // give the pid to another process, so open it before asking the process to exit

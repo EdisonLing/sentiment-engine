@@ -20,11 +20,14 @@ tests mirror the engine's layers, lowest first:
 | platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem`, `process` |
 | ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
 | ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic) |
+| obs | `sentiment-obs` | `sentiment-obs-live-tests` | `obs_context` (libobs startup, required plugins, clean shutdown) |
 
 labels name only the test's own layer, not the layers it builds on: those are listed by hand when running (`-L "ipc|ctl"`), since nothing derives them from the build graph
 
+tests that start libobs are also labeled `live`: they need a GPU, a display and capture devices, so machines without them (CI runners) skip them with `-LE live`. they live in their own executable, built into the libobs runtime folder (`build/rundir/<config>/bin/64bit`, see [BUILDING.md](../../BUILDING.md#dependencies)) since Windows looks for DLLs next to the exe. CTest lists their tests when it runs (`DISCOVERY_MODE PRE_TEST`) instead of right after linking, so a build never depends on loading libobs. they run one at a time (`RUN_SERIAL`): libobs is one per process, and parallel tests would compete for the GPU's encoder sessions. each takes about a second, mostly libobs starting
+
 ### Layer boundaries
-every library exports all of `src/`, so the compiler alone would let a layer include one above it. the `LayerIncludes` test (`tests/check_layer_includes.cmake`, labeled with every layer) reads each `#include` in `src/` and fails on any edge outside its rules: core and platform include only themselves, ipc may use platform and core, ctl may use ipc and platform, and `src/main.cpp` may use anything since it wires the layers together. a new folder in `src/` fails until it gets a rule. this is the same idea as Chromium's `checkdeps`
+every library exports all of `src/`, so the compiler alone would let a layer include one above it. the `LayerIncludes` test (`tests/check_layer_includes.cmake`, labeled with every layer) reads each `#include` in `src/` and fails on any edge outside its rules: core and platform include only themselves, ipc may use platform and core, ctl may use ipc and platform, obs may use core and platform, and `src/main.cpp` may use anything since it wires the layers together. a new folder in `src/` fails until it gets a rule. this is the same idea as Chromium's `checkdeps`
 
 ### Real pieces, not fakes
 network tests run the real `Session`/`Listener` over loopback (`127.0.0.1`, port 0) instead of mocking sockets: the bugs worth catching live in the real async code (ordering, lifetimes, timeouts). nothing is faked yet; the IPC translator will be tested against `FakeEngine`, a hand-written engine that fires listener events from its own thread like a real backend (GoogleMock's call expectations fit that async behavior poorly)

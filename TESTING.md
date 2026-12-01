@@ -7,13 +7,17 @@ ctest --preset debug
 ```
 
 ### Run some tests
-by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`). `-L` is a regex, so labels never contain one another; `-L "^ipc$"` matches exactly
+by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`, `obs`). `-L` is a regex, so labels never contain one another; `-L "^ipc$"` matches exactly
 
-several layers (regex): `ctest --preset debug -L "platform|ipc|ctl"`. while working on a layer, run it and the layers above it (platform <- ipc <- ctl; core <- ipc once the translator calls the engine); run everything before committing
+tests that need a GPU, a display and capture devices are also labeled `live`; skip them with `-LE live` (e.g. on a machine without a GPU)
+
+several layers (regex): `ctest --preset debug -L "platform|ipc|ctl"`. while working on a layer, run it and the layers above it (platform <- ipc <- ctl; platform <- obs; core <- ipc once the translator calls the engine, core <- obs once `ObsEngine` implements it); run everything before committing
 
 by name (regex): `ctest --preset debug -R ListenerTest`
 
-or with a GoogleTest filter: `build\tests\Debug\sentiment-ipc-tests.exe --gtest_filter=TranslatorTest.*`
+or with a GoogleTest filter: `build\tests\Debug\sentiment-ipc-tests.exe --gtest_filter=TranslatorTest.*` (tests that load libobs are in `build\rundir\Debug\bin\64bit\`)
+
+every run ends with the time per label (`Label Time Summary`), to see which layers are slow
 
 Visual Studio: Test > Test Explorer
 

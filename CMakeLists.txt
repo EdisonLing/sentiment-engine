@@ -16,6 +16,48 @@ option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 find_package(boost_beast CONFIG REQUIRED)
 find_package(boost_json CONFIG REQUIRED)
 
+# libobs, built and installed by scripts/build-libobs.ps1 (see BUILDING.md); the default preset
+# passes the SENTIMENT_LIBOBS_DIR environment variable on every configure
+set(SENTIMENT_LIBOBS_DIR "" CACHE PATH "libobs install made by scripts/build-libobs.ps1")
+if(NOT EXISTS "${SENTIMENT_LIBOBS_DIR}/cmake/libobsConfig.cmake")
+    message(FATAL_ERROR
+        "libobs not found at '${SENTIMENT_LIBOBS_DIR}': run scripts/build-libobs.ps1 and set "
+        "SENTIMENT_LIBOBS_DIR to its install folder (see BUILDING.md)")
+endif()
+list(APPEND CMAKE_PREFIX_PATH "${SENTIMENT_LIBOBS_DIR}")
+find_package(libobs CONFIG REQUIRED)
+
+# libobs is built once, as RelWithDebInfo; every config of ours uses that build. it's a C API, so
+# a Debug engine can use it safely
+foreach(obs_target IN ITEMS OBS::libobs OBS::w32-pthreads)
+    set_target_properties(${obs_target} PROPERTIES
+        MAP_IMPORTED_CONFIG_DEBUG RelWithDebInfo
+        MAP_IMPORTED_CONFIG_RELEASE RelWithDebInfo
+        MAP_IMPORTED_CONFIG_MINSIZEREL RelWithDebInfo
+    )
+endforeach()
+
+# libobs finds its data and plugins relative to the working directory (../../data, ../../core),
+# so executables that load it run from bin/64bit inside a copy of its install layout. the copy is
+# per build config, and only changed files are copied again
+set(SENTIMENT_OBS_RUNDIR "${CMAKE_BINARY_DIR}/rundir/$<CONFIG>")
+add_custom_target(sentiment-obs-runtime
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${SENTIMENT_LIBOBS_DIR}/bin/64bit" "${SENTIMENT_OBS_RUNDIR}/bin/64bit"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${SENTIMENT_LIBOBS_DIR}/data" "${SENTIMENT_OBS_RUNDIR}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${SENTIMENT_LIBOBS_DIR}/core" "${SENTIMENT_OBS_RUNDIR}/core"
+    COMMENT "Copying the libobs runtime"
+    VERBATIM
+)
+
+# builds target into the libobs runtime folder, next to the DLLs it loads
+function(sentiment_use_obs_runtime target)
+    set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${SENTIMENT_OBS_RUNDIR}/bin/64bit")
+    add_dependencies(${target} sentiment-obs-runtime)
+endfunction()
+
 add_library(sentiment-core INTERFACE)
 
 target_include_directories(sentiment-core INTERFACE src)
@@ -57,6 +99,16 @@ target_compile_definitions(sentiment-ipc PUBLIC $<$<CONFIG:Debug>:SENTIMENT_DEV_
 if(WIN32)
     target_compile_definitions(sentiment-ipc PUBLIC _WIN32_WINNT=0x0A00)
 endif()
+
+add_library(sentiment-obs STATIC
+    src/obs/obs_context.cpp
+)
+
+target_include_directories(sentiment-obs PUBLIC src)
+
+target_compile_features(sentiment-obs PUBLIC cxx_std_20)
+
+target_link_libraries(sentiment-obs PRIVATE OBS::libobs sentiment-platform)
 
 add_executable(sentiment-engine
     src/main.cpp

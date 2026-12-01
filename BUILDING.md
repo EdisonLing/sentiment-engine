@@ -14,6 +14,12 @@ Windows is the only supported platform for now (Linux and macOS planned).
   C:\dev\vcpkg\bootstrap-vcpkg.bat -disableMetrics
   ```
   Then set `VCPKG_ROOT` to `C:\dev\vcpkg` (any location works) and restart your terminal.
+- libobs, built from source by `scripts\build-libobs.ps1` (in Developer PowerShell for VS, from the repository root):
+  ```
+  powershell -ExecutionPolicy Bypass -File scripts\build-libobs.ps1
+  setx SENTIMENT_LIBOBS_DIR C:\dev\obs-studio\install_sentiment
+  ```
+  The script clones OBS Studio at the pinned release into `C:\dev\obs-studio` (`-SourceDir` to change it), builds libobs and its plugins without the OBS interface, and installs them with the DLLs they need. The first build takes a while; restart your terminal and Visual Studio after `setx`. Rerun the script after it changes (e.g. a new OBS release).
 
 ## Build
 
@@ -53,3 +59,5 @@ Managed by vcpkg in manifest mode (`vcpkg.json`) and installed automatically on 
 - Boost.Beast: WebSocket server for the IPC control plane
 - Boost.JSON: discovery file and IPC messages
 - GoogleTest: test framework
+
+libobs (GPL-2.0-or-later) is pinned by `scripts\build-libobs.ps1`. The build copies its runtime (DLLs, data, plugins) into `build\rundir\<config>\`, and everything that loads libobs runs from `bin\64bit` there. The runtime includes OBS's prebuilt FFmpeg (GPL-3.0-or-later), x264 (GPL-2.0-or-later), libcurl (curl), librist (BSD-2-Clause), SRT (MPL-2.0) and zlib (zlib); libobs's CMake package also uses SIMDe's headers (MIT).

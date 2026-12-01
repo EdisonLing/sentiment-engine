@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -17,6 +19,25 @@ namespace sentiment::platform {
 std::uint32_t current_process_id()
 {
     return static_cast<std::uint32_t>(::GetCurrentProcessId());
+}
+
+// GetModuleFileNameW truncates silently when the buffer is too small, so grow it until the path
+// fits; long paths can exceed MAX_PATH
+std::filesystem::path executable_path()
+{
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD length = ::GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0) {
+            throw std::system_error{static_cast<int>(::GetLastError()), std::system_category(),
+                                    "GetModuleFileNameW"};
+        }
+        if (length < path.size()) {
+            path.resize(length);
+            return path;
+        }
+        path.resize(path.size() * 2);
+    }
 }
 
 // SYNCHRONIZE is the only right needed to wait on a process

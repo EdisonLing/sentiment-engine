@@ -7,14 +7,28 @@
 #include <windows.h>
 
 #include <chrono>
+#include <filesystem>
 #include <string>
 
 using sentiment::platform::current_process_id;
+using sentiment::platform::executable_path;
 using sentiment::platform::ProcessHandle;
 
 TEST(CurrentProcessId, MatchesOsProcessId)
 {
     EXPECT_EQ(current_process_id(), ::GetCurrentProcessId());
+}
+
+// guards against: libobs failing to find its data and plugins because the engine looked next to
+// the wrong file
+// expected: the path is absolute and names this test executable, which exists
+// how: compare against the known name of the platform test executable
+TEST(ExecutablePath, NamesThisExecutable)
+{
+    const std::filesystem::path path = executable_path();
+    EXPECT_TRUE(path.is_absolute());
+    EXPECT_EQ(path.filename(), "sentiment-platform-tests.exe");
+    EXPECT_TRUE(std::filesystem::is_regular_file(path));
 }
 
 TEST(ProcessHandle, CannotOpenInvalidPid)

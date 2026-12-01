@@ -5,14 +5,23 @@ find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
 # one test executable per engine layer, linking only that layer and what its tests call directly;
-# every test is labeled with the layer, so ctest -L <layer> runs it
+# every test is labeled with the layer, so ctest -L <layer> runs it. options:
+#   NAME        executable is sentiment-<NAME>-tests instead of sentiment-<layer>-tests, for a
+#               layer split over several executables
+#   LABELS      labels added to the layer's, e.g. live for tests that need real capture hardware
+#   PROPERTIES  test properties as key value pairs, overriding the defaults (TIMEOUT 30)
+#   OBS_RUNTIME builds into the libobs runtime folder; tests are listed when ctest runs instead
+#               of after linking, since listing them loads libobs
 function(sentiment_add_layer_tests layer)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "OBS_RUNTIME" "NAME" "SOURCES;LIBRARIES;LABELS;PROPERTIES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR
             "sentiment_add_layer_tests(${layer}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
-    set(target sentiment-${layer}-tests)
+    if(NOT arg_NAME)
+        set(arg_NAME ${layer})
+    endif()
+    set(target sentiment-${arg_NAME}-tests)
 
     add_executable(${target} ${arg_SOURCES})
 
@@ -20,7 +29,19 @@ function(sentiment_add_layer_tests layer)
 
     target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-    gtest_discover_tests(${target} PROPERTIES TIMEOUT 30 LABELS ${layer})
+    set(discovery_mode POST_BUILD)
+    if(arg_OBS_RUNTIME)
+        sentiment_use_obs_runtime(${target})
+        set(discovery_mode PRE_TEST)
+    endif()
+
+    # a list inside PROPERTIES would split into separate key value pairs, so escape it
+    set(labels ${layer} ${arg_LABELS})
+    string(REPLACE ";" "\;" labels "${labels}")
+    gtest_discover_tests(${target}
+        DISCOVERY_MODE ${discovery_mode}
+        PROPERTIES TIMEOUT 30 LABELS "${labels}" ${arg_PROPERTIES}
+    )
 endfunction()
 
 sentiment_add_layer_tests(core
@@ -62,6 +83,21 @@ sentiment_add_layer_tests(ctl
         sentiment-control
 )
 
+sentiment_add_layer_tests(obs
+    NAME obs-live
+    OBS_RUNTIME
+    SOURCES
+        obs_context_test.cpp
+    LIBRARIES
+        sentiment-obs
+        sentiment-platform
+        OBS::libobs
+    LABELS live
+    # libobs is one per process and the tests share the GPU and capture devices, so they run
+    # one at a time
+    PROPERTIES RUN_SERIAL TRUE
+)
+
 # every layer includes only the layers it may depend on; it guards all of them and takes
 # milliseconds, so every layer label runs it
 add_test(NAME LayerIncludes
@@ -70,4 +106,4 @@ add_test(NAME LayerIncludes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_layer_includes.cmake
 )
 
-set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl")
+set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs")
