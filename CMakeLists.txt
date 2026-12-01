@@ -14,6 +14,12 @@ option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 find_package(boost_beast CONFIG REQUIRED)
 find_package(boost_json CONFIG REQUIRED)
 
+add_library(sentiment-core INTERFACE)
+
+target_include_directories(sentiment-core INTERFACE src)
+
+target_compile_features(sentiment-core INTERFACE cxx_std_20)
+
 add_library(sentiment-platform STATIC
     src/platform/filesystem_windows.cpp
     src/platform/instance_lock_windows.cpp

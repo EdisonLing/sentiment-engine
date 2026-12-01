@@ -1,0 +1,54 @@
+#pragma once
+
+#include "core/engine_error.hpp"
+#include "core/engine_listener.hpp"
+#include "core/engine_types.hpp"
+
+namespace sentiment::core {
+
+// the Sentiment primitives every capture backend provides (engine interface layer); IPC and
+// hotkeys call this, never a backend directly, and no backend types appear here. every method is
+// safe to call from any thread. methods marked async return once the request is accepted and
+// always end in exactly one listener event, within a bounded time even if the backend stalls.
+// refused or failed calls throw EngineError
+class Engine {
+public:
+    Engine() = default;
+
+    // stops every output and waits for a clip save in progress, so no accepted clip is lost
+    virtual ~Engine() = default;
+
+    // an engine owns capture resources, so it can't be copied
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    // starts the replay buffer; may block while encoders start. waits for a stop in progress
+    // first. throws already_armed, or start_failed with the backend's reason
+    virtual void arm_buffer() = 0;
+
+    // async: stops the replay buffer, ending with on_buffer_stopped; a clip save in progress
+    // still finishes. throws not_armed if the buffer is stopped or already stopping
+    virtual void disarm_buffer() = 0;
+
+    // async: saves the buffered footage up to this moment as a clip, ending with on_clip_saved or
+    // on_clip_save_failed. never blocks, so hotkeys stay instant. throws not_armed, or
+    // save_in_progress while an earlier save hasn't finished
+    virtual void save_clip() = 0;
+
+    // starts a recording and returns its file path; may block while encoders start. waits for a
+    // stop in progress first. throws already_recording, or start_failed with the backend's reason
+    virtual RecordingInfo start_recording() = 0;
+
+    // async: stops the recording, ending with on_recording_stopped once the file is complete.
+    // throws not_recording if no recording is active
+    virtual void stop_recording() = 0;
+
+    // what the engine is doing right now; never blocks
+    virtual EngineStatus status() const = 0;
+
+    // replaces the event listener, nullptr for none. returns once no callback to the old listener
+    // is running, so it may be destroyed after; never call it from inside a callback
+    virtual void set_listener(EngineListener* listener) = 0;
+};
+
+} // namespace sentiment::core

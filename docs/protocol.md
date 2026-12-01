@@ -87,3 +87,93 @@ stops the engine gracefully: the reply is sent first, then every client is close
 
 ## Events
 none yet
+
+---
+
+## Planned
+designed but not callable yet: each entry moves up to [Commands](#commands) or [Events](#events) once the engine serves it. names, params and codes are final unless noted
+
+### Behavior
+- `buffer.disarm`, `buffer.save` and `recording.stop` reply as soon as the request is accepted; the outcome arrives later as an event. every accepted request ends in exactly one event, even if capture stalls
+- a clip ends at the moment `buffer.save` arrives
+- disarming never loses a clip: a save in progress still finishes and sends its event
+- arming or starting while a stop is still finishing waits for it instead of failing
+- `engine.shutdown` will return `10001` busy while recording, and waits for a clip save in progress before exiting
+- events are JSON-RPC notifications sent to every client: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`
+- `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
+
+### Errors
+| Code | Meaning |
+|---|---|
+| `11001` | the replay buffer is already armed |
+| `11002` | the replay buffer isn't armed (or is already stopping) |
+| `11003` | the replay buffer failed to start; the message says why |
+| `11004` | a clip save is already running |
+| `12001` | a recording is already running |
+| `12002` | no recording is running (or it is already stopping) |
+| `12003` | the recording failed to start; the message says why |
+
+### Commands
+#### `engine.status`
+what the engine is doing right now
+
+- params: none
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`
+
+#### `buffer.arm`
+starts the replay buffer
+
+- params: none
+- result: `null`
+- errors: `11001`, `11003`
+
+#### `buffer.disarm`
+stops the replay buffer, ending with `buffer.stopped`
+
+- params: none
+- result: `null`
+- errors: `11002`
+
+#### `buffer.save`
+saves the buffered footage as a clip, ending with `clip.saved` or `clip.save_failed`
+
+- params: none
+- result: `null`
+- errors: `11002`, `11004`
+
+#### `recording.start`
+starts a recording
+
+- params: none
+- result: `{"path": "C:\...\recording.mp4"}`, the file being written
+- errors: `12001`, `12003`
+
+#### `recording.stop`
+stops the recording, ending with `recording.stopped` once the file is complete
+
+- params: none
+- result: `null`
+- errors: `12002`
+
+### Events
+#### `buffer.stopped`
+the replay buffer stopped, after `buffer.disarm` or on its own
+
+- params: `{"reason": "requested"}`
+
+`reason` is one of `requested`, `bad_path` (output folder missing or not writable), `disk_full`, `encoder_failed`, `unsupported` (format or encoder not supported on this machine), `unknown`
+
+#### `clip.saved`
+a clip from `buffer.save` was written
+
+- params: `{"path": "C:\...\clip.mp4", "duration_ms": 30000}`
+
+#### `clip.save_failed`
+a clip from `buffer.save` couldn't be written; no file exists
+
+- params: `{"reason": "disk_full"}`, one of `disk_full`, `write_failed`, `timed_out`
+
+#### `recording.stopped`
+a recording stopped and its file is complete, after `recording.stop` or on its own
+
+- params: `{"path": "C:\...\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`

@@ -1,0 +1,28 @@
+#pragma once
+
+#include "core/engine_types.hpp"
+
+namespace sentiment::core {
+
+// receives engine events; every callback has an empty default, so a listener overrides only the
+// events it needs. callbacks run on engine threads (e.g. libobs threads), so they must be
+// thread-safe and return quickly, handing real work to the listener's own thread
+class EngineListener {
+public:
+    // listeners are destroyed through this base
+    virtual ~EngineListener() = default;
+
+    // a clip accepted by save_clip was written
+    virtual void on_clip_saved(const ClipInfo& /*clip*/) {}
+
+    // a clip accepted by save_clip couldn't be written; no clip file exists
+    virtual void on_clip_save_failed(SaveFailure /*failure*/) {}
+
+    // the replay buffer stopped, after disarm_buffer or on its own (e.g. encoder failure)
+    virtual void on_buffer_stopped(StopReason /*reason*/) {}
+
+    // a recording stopped and its file is complete, after stop_recording or on its own
+    virtual void on_recording_stopped(const RecordingInfo& /*recording*/, StopReason /*reason*/) {}
+};
+
+} // namespace sentiment::core

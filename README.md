@@ -6,7 +6,7 @@ See [BUILDING.md](BUILDING.md) for setup and build instructions, and [docs/](doc
 ### Roadmap:
 - ~~create component for websocket: will act as the server and listen for requests from the client/app. IPC will be two-way~~ (done)
   - ~~before moving to libobs specific impl, check that ping/auth to server works. optionally also create a set of tests that will do the same thing (ping with no engine functionality just to confirm connection)~~ (done: JSON-RPC 2.0 server with token auth, discovery file, graceful shutdown, `sentiment-ctl`, test suite)
-- define the Engine Interface Layer (EIL): the level of abstraction we want to expose to the websocket and application (facade design pattern). generic primitive Sentiment engine functions (ie. ArmBuffer, SaveClip, etc.), no libobs types
+- ~~define the Engine Interface Layer (EIL): the level of abstraction we want to expose to the websocket and application (facade design pattern). generic primitive Sentiment engine functions (ie. ArmBuffer, SaveClip, etc.), no libobs types~~ (done: `core::Engine` and its events in `src/core/`, protocol names in the Planned section of [protocol.md](docs/protocol.md))
 - read libobs spec and plan what capabilities are needed: implement the Engine Abstraction Layer (EAL) on libobs behind the EIL primitives. Will help avoid issues if backend switches off libobs, or we want fallback engine options (and for debugging and testing).
 - hook up the IPC translator so socket requests call the EIL, and engine events get pushed back to the client
 - headless clipping: config load/save, auto-arm buffer on startup, hotkey that calls SaveClip, save notification
@@ -39,8 +39,9 @@ user-configurable clip hotkey, calls SaveClip on the EIL directly so clipping wo
 ### Engine Core
 
 #### Engine Interface Layer
-Sentiment client primitives the socket calls: ie. arm buffer, save clip, start/stop record, get status, list clips, apply settings (persisted to engine config). No libobs types in the layer
-Layer should be thin: headers + a small abstract type (pure virtual / interface) that names Sentiment primitives(ie. SaveClip, ArmBuffer, etc.)
+`core::Engine` in `src/core/`: the abstract facade the socket and hotkeys call, headers only, no libobs types. primitives: arm/disarm buffer, save clip, start/stop recording, status; events go to an `EngineListener`
+
+stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. list clips and apply settings come with the Media and config steps
 
 #### Engine Abstraction Layer
 Implements facade/primitives from EIL (leaving room for different paths). Primary path and initial implementation will be using libobs (sources, scenes, replay buffer, encoders, file output). Should be able to plug in different recording engines later on.

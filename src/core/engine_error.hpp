@@ -1,0 +1,37 @@
+#pragma once
+
+#include <stdexcept>
+#include <string>
+
+namespace sentiment::core {
+
+// why an engine call was refused or failed
+enum class EngineErrc {
+    already_armed,
+    not_armed,
+    // a clip save is already running; libobs would silently merge the two
+    save_in_progress,
+    already_recording,
+    not_recording,
+    // the backend couldn't start an output (e.g. the encoder isn't available)
+    start_failed,
+};
+
+// thrown by Engine calls; what() is a message safe to show the user
+class EngineError : public std::runtime_error {
+public:
+    // message explains the failure to the user, e.g. the backend's reason for start_failed
+    EngineError(EngineErrc code, const std::string& message)
+        : std::runtime_error{message}
+        , code_{code}
+    {
+    }
+
+    // which failure this is, for callers that react to it (e.g. mapping to a protocol code)
+    EngineErrc code() const noexcept { return code_; }
+
+private:
+    EngineErrc code_;
+};
+
+} // namespace sentiment::core
