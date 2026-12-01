@@ -41,6 +41,7 @@ handshake must arrive within 30 s and be under 8 KiB
 ```
 
 - `id` is a string, number or null and comes back unchanged; use it to match responses to requests, since events can arrive in between
+- replies can arrive in a different order than their requests (a slow command answers after a quick one sent later); match them by `id`
 - a request without `id` is a notification: it runs but never gets a reply, not even an error
 - `params` is optional, and an object or array when present
 - batch requests (arrays) are not supported and get an invalid request error

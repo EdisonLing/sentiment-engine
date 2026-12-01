@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
@@ -86,7 +87,9 @@ int main()
 
         listener = std::make_shared<sentiment::ipc::Listener>(
             ioc, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0}, token,
-            [&translator](std::string_view message) { return translator.handle(message); });
+            [&translator](std::string_view message, sentiment::ipc::ReplySender reply) {
+                translator.handle(message, std::move(reply));
+            });
         listener->run();
 
         // written only once the server is listening, so clients never find a dead port

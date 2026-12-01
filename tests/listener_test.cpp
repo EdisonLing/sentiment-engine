@@ -19,6 +19,7 @@ namespace websocket = beast::websocket;
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
 using sentiment::ipc::Listener;
+using sentiment::ipc::ReplySender;
 
 namespace {
 
@@ -31,7 +32,7 @@ protected:
         listener_ = std::make_shared<Listener>(
             server_ioc_, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
             std::string{sentiment::test::kTestToken},
-            [](std::string_view message) { return std::string{message}; });
+            [](std::string_view message, const ReplySender& reply) { reply(std::string{message}); });
         listener_->run();
         server_thread_ = std::jthread{[this] {
             server_ioc_.run();
@@ -116,7 +117,7 @@ TEST_F(ListenerTest, RefusesPortAlreadyInUse)
     net::io_context ioc;
     const tcp::endpoint taken{net::ip::make_address("127.0.0.1"), listener_->port()};
     EXPECT_THROW(Listener(ioc, taken, std::string{sentiment::test::kTestToken},
-                          [](std::string_view) { return std::string{}; }),
+                          [](std::string_view, const ReplySender&) {}),
                  beast::system_error);
 }
 
@@ -127,7 +128,7 @@ TEST_F(ListenerTest, RefusesEmptyToken)
 {
     net::io_context ioc;
     EXPECT_THROW(Listener(ioc, {net::ip::make_address("127.0.0.1"), 0}, "",
-                          [](std::string_view) { return std::string{}; }),
+                          [](std::string_view, const ReplySender&) {}),
                  std::invalid_argument);
 }
 
@@ -230,7 +231,7 @@ TEST(ListenerTeardown, StopCallbackNeverRunsAfterLoopIsStopped)
         auto listener = std::make_shared<Listener>(
             ioc, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
             std::string{sentiment::test::kTestToken},
-            [](std::string_view message) { return std::string{message}; });
+            [](std::string_view message, const ReplySender& reply) { reply(std::string{message}); });
         listener->run();
         std::jthread loop{[&ioc] { ioc.run(); }};
 

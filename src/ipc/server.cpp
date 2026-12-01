@@ -171,12 +171,15 @@ void Session::on_read(beast::error_code ec, std::size_t /*bytes*/)
         return;
     }
 
-    std::optional<std::string> reply = handler_(beast::buffers_to_string(buffer_.data()));
+    // the reply may come later from another thread; the sender holds only a weak pointer, so a
+    // late reply to a closed session is dropped instead of keeping the session alive
+    const std::string message = beast::buffers_to_string(buffer_.data());
     buffer_.consume(buffer_.size());
-
-    if (reply) {
-        send(std::move(*reply));
-    }
+    handler_(message, [weak = weak_from_this()](std::string reply) {
+        if (const auto self = weak.lock()) {
+            self->send(std::move(reply));
+        }
+    });
     do_read();
 }
 

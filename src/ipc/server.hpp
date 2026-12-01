@@ -21,8 +21,13 @@
 
 namespace sentiment::ipc {
 
-// turns one incoming message into its reply, or nullopt to send nothing (the translator in the engine)
-using MessageHandler = std::function<std::optional<std::string>(std::string_view message)>;
+// sends a reply to the client a message came from; safe to call from any thread, and dropped if
+// that client is gone by then
+using ReplySender = std::function<void(std::string reply)>;
+
+// handles one incoming message (the translator in the engine); calls reply at most once, before
+// returning or later from any thread, and not at all for a message that needs no reply
+using MessageHandler = std::function<void(std::string_view message, ReplySender reply)>;
 
 // commands are small; anything bigger is a broken or hostile client
 inline constexpr std::size_t kMaxMessageBytes = 64 * 1024;
@@ -37,7 +42,7 @@ inline constexpr std::chrono::seconds kHandshakeTimeout{30};
 class Session : public std::enable_shared_from_this<Session> {
 public:
     // takes ownership of an accepted socket; only clients presenting token are accepted, and
-    // handler turns each message into a reply
+    // handler answers each message
     Session(boost::asio::ip::tcp::socket socket, std::string token, MessageHandler handler,
             std::chrono::steady_clock::duration handshake_timeout = kHandshakeTimeout);
 

@@ -45,12 +45,12 @@ protected:
             }
             auto session = std::make_shared<sentiment::ipc::Session>(
                 std::move(socket), std::string{sentiment::test::kTestToken},
-                [this](std::string_view message) -> std::optional<std::string> {
+                [this](std::string_view message, sentiment::ipc::ReplySender reply) {
                     // stands in for an engine that hangs mid-command
                     if (message.find("test.never_replies") != std::string_view::npos) {
-                        return std::nullopt;
+                        return;
                     }
-                    return dispatcher_.handle(message);
+                    dispatcher_.handle(message, std::move(reply));
                 });
             session_ = session;
             session->run();

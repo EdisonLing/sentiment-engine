@@ -5,7 +5,6 @@
 #include <boost/json/value.hpp>
 
 #include <functional>
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -33,8 +32,9 @@ public:
     Translator(const Translator&) = delete;
     Translator& operator=(const Translator&) = delete;
 
-    // reply for one client message, or nullopt if it gets none (a notification)
-    std::optional<std::string> handle(std::string_view message) const;
+    // handles one client message; reply gets its answer, now or later, at most once, and never
+    // for a notification
+    void handle(std::string_view message, std::function<void(std::string)> reply) const;
 
 private:
     // engine.ping: health check, answers without touching the engine

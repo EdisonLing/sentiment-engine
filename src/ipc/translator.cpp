@@ -17,9 +17,9 @@ Translator::Translator(std::function<void()> request_shutdown)
 }
 
 // the dispatcher handles parsing, validation and errors
-std::optional<std::string> Translator::handle(std::string_view message) const
+void Translator::handle(std::string_view message, std::function<void(std::string)> reply) const
 {
-    return dispatcher_.handle(message);
+    dispatcher_.handle(message, std::move(reply));
 }
 
 // health check, answers without touching the engine; takes no params

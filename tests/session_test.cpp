@@ -9,8 +9,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -21,14 +21,15 @@ namespace websocket = beast::websocket;
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
 using sentiment::ipc::MessageHandler;
+using sentiment::ipc::ReplySender;
 using sentiment::ipc::Session;
 
 namespace {
 
 // handler that replies with the message itself
-std::string echo(std::string_view message)
+void echo(std::string_view message, const ReplySender& reply)
 {
-    return std::string{message};
+    reply(std::string{message});
 }
 
 // runs one Session on a free port with a websocket client connected to it
@@ -137,7 +138,9 @@ TEST_F(SessionTest, EndsWhenClientNeverSendsHandshake)
 
 TEST_F(SessionTest, RepliesWithHandlerResult)
 {
-    start([](std::string_view message) { return "reply:" + std::string{message}; });
+    start([](std::string_view message, const ReplySender& reply) {
+        reply("reply:" + std::string{message});
+    });
     client_.send("abc");
     EXPECT_EQ(client_.read(), "reply:abc");
 }
@@ -167,15 +170,44 @@ TEST_F(SessionTest, DeliversPushedMessages)
     EXPECT_EQ(client_.read(), "event");
 }
 
+// guards against: replies from slow commands (run on a worker thread) never reaching the client
+// expected: a reply sent from another thread after the handler returned is delivered
+// how: the handler hands its sender to the test thread, which replies from there
+TEST_F(SessionTest, DeliversReplySentFromAnotherThread)
+{
+    std::promise<ReplySender> handed_over;
+    start([&handed_over](std::string_view, ReplySender reply) { handed_over.set_value(std::move(reply)); });
+    client_.send("slow");
+    handed_over.get_future().get()("done");
+    EXPECT_EQ(client_.read(), "done");
+}
+
+// guards against: a pending reply keeping a closed session (and its socket) alive, or a late
+// reply touching a freed session
+// expected: the session is freed while its reply sender is still held, and replying then does
+// nothing
+// how: keep the sender, close the client, wait for the session to end, then reply
+TEST_F(SessionTest, LateReplyAfterCloseIsDropped)
+{
+    std::promise<ReplySender> handed_over;
+    start([&handed_over](std::string_view, ReplySender reply) { handed_over.set_value(std::move(reply)); });
+    client_.send("slow");
+    const ReplySender reply = handed_over.get_future().get();
+
+    client_.stream().close(websocket::close_code::normal);
+    EXPECT_TRUE(wait_for_session_end());
+    reply("too late");
+}
+
 // guards against: binary data being passed to the handler as if it were a text command
 // expected: a binary frame closes the connection with "unsupported data" and the handler never runs
 // how: send a binary frame, read the close reason, record whether the handler ran
 TEST_F(SessionTest, ClosesOnBinaryMessage)
 {
     std::atomic<bool> handler_called = false;
-    start([&handler_called](std::string_view message) {
+    start([&handler_called](std::string_view message, const ReplySender& reply) {
         handler_called = true;
-        return std::string{message};
+        reply(std::string{message});
     });
 
     client_.stream().binary(true);
@@ -191,16 +223,15 @@ TEST_F(SessionTest, ClosesOnBinaryMessage)
 }
 
 // guards against: an empty message being sent for messages that need no reply (notifications)
-// expected: nothing is sent when the handler returns nullopt
+// expected: nothing is sent when the handler never calls its reply sender
 // how: send a message the handler ignores, then one it answers; the first thing read must be
 // the second reply
-TEST_F(SessionTest, SendsNothingWhenHandlerReturnsNothing)
+TEST_F(SessionTest, SendsNothingWhenHandlerDoesNotReply)
 {
-    start([](std::string_view message) -> std::optional<std::string> {
-        if (message == "ignored") {
-            return std::nullopt;
+    start([](std::string_view message, const ReplySender& reply) {
+        if (message != "ignored") {
+            reply(std::string{message});
         }
-        return std::string{message};
     });
 
     client_.send("ignored");
@@ -213,7 +244,7 @@ TEST_F(SessionTest, SendsNothingWhenHandlerReturnsNothing)
 // how: send exactly the limit and check the handler saw the whole message
 TEST_F(SessionTest, AcceptsMessageAtSizeLimit)
 {
-    start([](std::string_view message) { return std::to_string(message.size()); });
+    start([](std::string_view message, const ReplySender& reply) { reply(std::to_string(message.size())); });
     client_.send(std::string(sentiment::ipc::kMaxMessageBytes, 'x'));
     EXPECT_EQ(client_.read(), std::to_string(sentiment::ipc::kMaxMessageBytes));
 }

@@ -34,7 +34,9 @@ protected:
         listener_ = std::make_shared<sentiment::ipc::Listener>(
             server_ioc_, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0},
             std::string{sentiment::test::kTestToken},
-            [this](std::string_view message) { return translator_.handle(message); });
+            [this](std::string_view message, sentiment::ipc::ReplySender reply) {
+                translator_.handle(message, std::move(reply));
+            });
         listener_->run();
         server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
     }
