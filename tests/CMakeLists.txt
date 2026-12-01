@@ -1,25 +1,57 @@
 find_package(GTest CONFIG REQUIRED)
 
-add_executable(sentiment-tests
-    control_test.cpp
-    discovery_test.cpp
-    engine_client_test.cpp
-    engine_interface_test.cpp
-    filesystem_test.cpp
-    handshake_test.cpp
-    instance_lock_test.cpp
-    ipc_integration_test.cpp
-    json_rpc_test.cpp
-    listener_test.cpp
-    process_test.cpp
-    secure_random_test.cpp
-    session_test.cpp
-    translator_test.cpp
+include(GoogleTest)
+
+# one test executable per engine layer, linking only that layer and what its tests call directly;
+# every test is labeled with the layer, so ctest -L <layer> runs it
+function(sentiment_add_layer_tests layer)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    set(target sentiment-${layer}-tests)
+
+    add_executable(${target} ${arg_SOURCES})
+
+    target_link_libraries(${target} PRIVATE ${arg_LIBRARIES} GTest::gtest_main)
+
+    target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+    gtest_discover_tests(${target} PROPERTIES TIMEOUT 30 LABELS ${layer})
+endfunction()
+
+sentiment_add_layer_tests(core
+    SOURCES
+        engine_interface_test.cpp
+    LIBRARIES
+        sentiment-core
 )
 
-target_link_libraries(sentiment-tests PRIVATE sentiment-control sentiment-core sentiment-ipc sentiment-platform GTest::gtest_main)
+sentiment_add_layer_tests(platform
+    SOURCES
+        filesystem_test.cpp
+        instance_lock_test.cpp
+        process_test.cpp
+        secure_random_test.cpp
+    LIBRARIES
+        sentiment-platform
+)
 
-target_compile_definitions(sentiment-tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+sentiment_add_layer_tests(ipc
+    SOURCES
+        discovery_test.cpp
+        engine_client_test.cpp
+        handshake_test.cpp
+        ipc_integration_test.cpp
+        json_rpc_test.cpp
+        listener_test.cpp
+        session_test.cpp
+        translator_test.cpp
+    LIBRARIES
+        sentiment-ipc
+        sentiment-platform
+)
 
-include(GoogleTest)
-gtest_discover_tests(sentiment-tests PROPERTIES TIMEOUT 30)
+sentiment_add_layer_tests(ctl
+    SOURCES
+        control_test.cpp
+    LIBRARIES
+        sentiment-control
+)

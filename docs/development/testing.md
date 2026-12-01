@@ -2,7 +2,7 @@
 how the tests are built and why. for running and adding tests see [TESTING.md](../../TESTING.md)
 
 ### Layout
-one GoogleTest executable, `sentiment-tests`, linking the same libraries the engine and tools use. CTest discovers every test in it (`gtest_discover_tests`), each with a 30 s timeout so a hang fails instead of blocking
+one GoogleTest executable per layer, `sentiment-<layer>-tests`, linking only that layer's library and what its tests call directly, so each layer is proven to build without the layers above it. CTest discovers every test (`gtest_discover_tests`), labels it with its layer for `ctest -L`, and gives it a 30 s timeout so a hang fails instead of blocking
 
 ```
 tests/
@@ -14,12 +14,14 @@ tests/
 
 tests mirror the engine's layers, lowest first:
 
-| Layer | Library | Tests |
-|---|---|---|
-| platform | `sentiment-platform` | `instance_lock`, `secure_random`, `filesystem`, `process` |
-| ipc | `sentiment-ipc` | `handshake`, `json_rpc`, `translator`, `discovery`, `session`, `listener`, `engine_client` |
-| tools | `sentiment-control` | `control` (sentiment-ctl's logic) |
-| across layers | | `ipc_integration` (server + real translator + discovery file) |
+| Layer (label) | Library | Executable | Tests |
+|---|---|---|---|
+| core | `sentiment-core` | `sentiment-core-tests` | `engine_interface` |
+| platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem`, `process` |
+| ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
+| ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic) |
+
+labels name only the test's own layer, not the layers it builds on: those are listed by hand when running (`-L "ipc|ctl"`), since nothing derives them from the build graph
 
 ### Real pieces, not fakes
 network tests run the real `Session`/`Listener` over loopback (`127.0.0.1`, port 0) instead of mocking sockets: the bugs worth catching live in the real async code (ordering, lifetimes, timeouts). nothing is mocked yet; GoogleMock comes in with the Engine Interface Layer, where the IPC translator is tested against a fake engine

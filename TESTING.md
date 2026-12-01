@@ -7,14 +7,18 @@ ctest --preset debug
 ```
 
 ### Run some tests
+by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`)
+
+several layers (regex): `ctest --preset debug -L "platform|ipc|ctl"`. while working on a layer, run it and the layers above it (platform <- ipc <- ctl; core <- ipc once the translator calls the engine); run everything before committing
+
 by name (regex): `ctest --preset debug -R ListenerTest`
 
-or with a GoogleTest filter: `build\tests\Debug\sentiment-tests.exe --gtest_filter=TranslatorTest.*`
+or with a GoogleTest filter: `build\tests\Debug\sentiment-ipc-tests.exe --gtest_filter=TranslatorTest.*`
 
 Visual Studio: Test > Test Explorer
 
 ### Adding tests
-tests live in `tests/`, add the `.cpp` to `sentiment-tests` in `tests/CMakeLists.txt`. each `TEST` is picked up by CTest automatically
+tests live in `tests/`, add the `.cpp` to its layer's `sentiment_add_layer_tests` in `tests/CMakeLists.txt`. each `TEST` is picked up by CTest automatically and labeled with the layer
 
 how the suite is put together and why: [docs/development/testing.md](docs/development/testing.md)
 
