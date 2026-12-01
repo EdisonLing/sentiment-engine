@@ -101,14 +101,16 @@ if(WIN32)
 endif()
 
 add_library(sentiment-obs STATIC
+    src/obs/encoder_choice.cpp
     src/obs/obs_context.cpp
+    src/obs/stop_reason.cpp
 )
 
 target_include_directories(sentiment-obs PUBLIC src)
 
 target_compile_features(sentiment-obs PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-obs PRIVATE OBS::libobs sentiment-platform)
+target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs sentiment-platform)
 
 add_executable(sentiment-engine
     src/main.cpp

@@ -83,6 +83,16 @@ sentiment_add_layer_tests(ctl
         sentiment-control
 )
 
+# fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
+sentiment_add_layer_tests(obs
+    SOURCES
+        encoder_choice_test.cpp
+        stop_reason_test.cpp
+    LIBRARIES
+        sentiment-obs
+        OBS::libobs
+)
+
 sentiment_add_layer_tests(obs
     NAME obs-live
     OBS_RUNTIME
