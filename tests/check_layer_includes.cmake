@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 # fails when a file in src/ includes a header from a layer its own layer may not depend on, so a
 # layer can't quietly start using one above it. run by ctest as LayerIncludes:
 #   cmake -DSOURCE_DIR=<repo>/src -P check_layer_includes.cmake

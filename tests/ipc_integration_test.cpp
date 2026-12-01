@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 #include "ipc/discovery.hpp"
 #include "ipc/json_rpc.hpp"
 #include "ipc/server.hpp"

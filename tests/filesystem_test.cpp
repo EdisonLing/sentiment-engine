@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 #include "platform/filesystem.hpp"
 #include "blocking_reader.hpp"
 #include "temp_directory.hpp"

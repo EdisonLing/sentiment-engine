@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 #include "ipc/handshake.hpp"
 
 #include <boost/beast/http.hpp>

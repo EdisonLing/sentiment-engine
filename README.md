@@ -60,3 +60,8 @@ OS specific helpers/operations. Windows as current priority, implementation shou
 
 ## Tests
 See [TESTING.md](TESTING.md) for running tests and the testing methodology.
+
+---
+
+## License
+GPL-2.0-or-later, see [LICENSE](LICENSE). Builds that bundle libobs's FFmpeg are distributed under GPL-3.0-or-later as a whole

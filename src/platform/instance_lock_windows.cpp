@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
 #include "platform/instance_lock.hpp"
 
 #include <windows.h>
