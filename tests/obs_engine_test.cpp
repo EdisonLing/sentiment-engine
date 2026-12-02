@@ -296,7 +296,7 @@ TEST_F(ObsEngineTest, ArmWaitsForTheOldOutputToBeDestroyed)
 
 // guards against: an output that never answers a stop keeping the engine stuck as stopping, and
 // against that output's late answer, when it finally comes, stopping the next run
-// expected: at the stop timeout the engine reports the stop with reason unknown and can arm again;
+// expected: at the stop timeout the engine reports the stop with reason timed_out and can arm again;
 // a stop signal from the abandoned run is ignored by the new one
 // how: stall the output, disarm, wait for the report, arm again, then deliver the old run's signal
 TEST_F(ObsEngineTest, GivesUpOnAStopThatNeverFinishesAndIgnoresItsLateSignal)
@@ -307,7 +307,7 @@ TEST_F(ObsEngineTest, GivesUpOnAStopThatNeverFinishesAndIgnoresItsLateSignal)
     engine_->disarm_buffer();
 
     ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
-    EXPECT_EQ(listener_.buffer_stops(), std::vector{StopReason::unknown});
+    EXPECT_EQ(listener_.buffer_stops(), std::vector{StopReason::timed_out});
     EXPECT_EQ(engine_->status().buffer, OutputState::stopped);
 
     control_->stall = false;
@@ -510,7 +510,7 @@ TEST_F(ObsEngineTest, StartRecordingWaitsForTheOldOutputToBeDestroyed)
 
 // guards against: a recording stop that never finishes keeping the engine stuck as stopping, or its
 // late signal ending the next recording
-// expected: at the stop timeout the recording is reported as stopped with reason unknown, a new
+// expected: at the stop timeout the recording is reported as stopped with reason timed_out, a new
 // one can start, and the old run's signal is ignored
 // how: stall the output, stop, wait for the report, start again, then deliver the old run's signal
 TEST_F(ObsEngineTest, GivesUpOnARecordingStopThatNeverFinishes)
@@ -521,7 +521,7 @@ TEST_F(ObsEngineTest, GivesUpOnARecordingStopThatNeverFinishes)
     engine_->stop_recording();
 
     ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
-    EXPECT_EQ(listener_.recordings()[0].second, StopReason::unknown);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::timed_out);
     EXPECT_EQ(engine_->status().recording, OutputState::stopped);
 
     recording_->stall = false;

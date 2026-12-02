@@ -47,6 +47,8 @@ enum class StopReason {
     encoder_failed,
     // the format or encoder settings aren't supported on this machine
     unsupported,
+    // a requested stop that never finished, so the output may not be closed yet
+    timed_out,
     unknown,
 };
 

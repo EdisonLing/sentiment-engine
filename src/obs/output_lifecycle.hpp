@@ -55,7 +55,7 @@ public:
     std::optional<core::StopReason> on_stopped(std::uint64_t generation, core::StopReason reason);
 
     // the watchdog: when a requested stop is still not done at its deadline, forces the output to
-    // stopped and returns unknown as the reason to report; empty otherwise
+    // stopped and returns timed_out as the reason to report; empty otherwise
     std::optional<core::StopReason> expire(Clock::time_point now);
 
     // when the watchdog must run next, if a stop is in progress

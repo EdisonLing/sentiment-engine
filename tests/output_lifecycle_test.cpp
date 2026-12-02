@@ -143,7 +143,7 @@ TEST(OutputLifecycle, SignalFromAnEarlierRunIsIgnored)
     start(output);
     const auto first_run = output.generation();
     ASSERT_TRUE(output.request_stop(kStart + 5s));
-    ASSERT_EQ(output.expire(kStart + 5s), StopReason::unknown);
+    ASSERT_EQ(output.expire(kStart + 5s), StopReason::timed_out);
 
     start(output);
     ASSERT_NE(output.generation(), first_run);
@@ -154,7 +154,7 @@ TEST(OutputLifecycle, SignalFromAnEarlierRunIsIgnored)
 
 // guards against: a stop that never finishes leaving the listener without its stop event, or
 // giving it two. the engine promises exactly one event within a bounded time
-// expected: nothing before the deadline, unknown at it, and nothing after
+// expected: nothing before the deadline, timed_out at it, and nothing after
 // how: expires the output just before and at its deadline, then delivers the late libobs signal
 TEST(OutputLifecycle, WatchdogEndsAStalledStopOnce)
 {
@@ -166,7 +166,7 @@ TEST(OutputLifecycle, WatchdogEndsAStalledStopOnce)
     EXPECT_FALSE(output.expire(kStart + 5s - 1ms));
     EXPECT_EQ(output.state(), OutputState::stopping);
 
-    EXPECT_EQ(output.expire(kStart + 5s), StopReason::unknown);
+    EXPECT_EQ(output.expire(kStart + 5s), StopReason::timed_out);
     EXPECT_EQ(output.state(), OutputState::stopped);
     EXPECT_FALSE(output.deadline());
 

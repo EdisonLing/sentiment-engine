@@ -163,7 +163,7 @@ the replay buffer stopped, after `buffer.disarm` or on its own
 
 - params: `{"reason": "requested"}`
 
-`reason` is one of `requested`, `bad_path` (output folder missing or not writable), `disk_full`, `encoder_failed`, `unsupported` (format or encoder not supported on this machine), `unknown`
+`reason` is one of `requested`, `bad_path` (output folder missing or not writable), `disk_full`, `encoder_failed`, `unsupported` (format or encoder not supported on this machine), `timed_out` (a requested stop never finished, so a recording file may not be complete), `unknown`
 
 #### `clip.saved`
 a clip from `buffer.save` was written

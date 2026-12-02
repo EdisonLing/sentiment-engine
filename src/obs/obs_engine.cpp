@@ -403,7 +403,7 @@ void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
 }
 
 // the stuck output is destroyed after the report, so the report isn't held up by it; the file may
-// not be closed yet, which the reason (unknown) says
+// not be closed yet, which the reason (timed_out) says
 void ObsEngine::on_recording_stop_timeout()
 {
     std::unique_lock lock{mutex_};

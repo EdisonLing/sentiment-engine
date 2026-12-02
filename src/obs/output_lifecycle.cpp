@@ -98,7 +98,7 @@ std::optional<core::StopReason> OutputLifecycle::expire(Clock::time_point now)
     }
     phase_ = Phase::stopped;
     deadline_.reset();
-    return core::StopReason::unknown;
+    return core::StopReason::timed_out;
 }
 
 // when the watchdog runs next

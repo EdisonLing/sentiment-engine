@@ -20,7 +20,7 @@ namespace sentiment::obs {
 
 // how the engine behaves around libobs
 struct ObsEngineSettings {
-    // a requested stop that hasn't finished by then is reported as stopped (reason unknown)
+    // a requested stop that hasn't finished by then is reported as stopped (reason timed_out)
     std::chrono::milliseconds stop_timeout{10000};
     // a clip save that hasn't finished by then is abandoned and reported as timed out
     std::chrono::milliseconds save_timeout{10000};
