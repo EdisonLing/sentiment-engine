@@ -3,6 +3,7 @@
 #include "obs/obs_engine.hpp"
 
 #include "fake_replay_output.hpp"
+#include "recording_listener.hpp"
 
 #include <gtest/gtest.h>
 
@@ -20,7 +21,6 @@
 namespace {
 
 using namespace std::chrono_literals;
-using sentiment::core::ClipInfo;
 using sentiment::core::EngineErrc;
 using sentiment::core::EngineError;
 using sentiment::core::EngineListener;
@@ -31,6 +31,7 @@ using sentiment::obs::Clock;
 using sentiment::obs::ObsEngine;
 using sentiment::obs::ObsEngineSettings;
 using sentiment::test::FakeReplayControl;
+using sentiment::test::RecordingListener;
 using sentiment::test::make_fake_replay_output_factory;
 
 // waits for the condition, polling every 10 ms and giving up after 5 s
@@ -46,52 +47,6 @@ bool wait_for(Condition condition)
     }
     return true;
 }
-
-// keeps every event the engine reports
-class RecordingListener : public EngineListener {
-public:
-    void on_clip_saved(const ClipInfo& clip) override
-    {
-        const std::lock_guard lock{mutex_};
-        clips_.push_back(clip);
-    }
-
-    void on_clip_save_failed(SaveFailure failure) override
-    {
-        const std::lock_guard lock{mutex_};
-        save_failures_.push_back(failure);
-    }
-
-    void on_buffer_stopped(StopReason reason) override
-    {
-        const std::lock_guard lock{mutex_};
-        buffer_stops_.push_back(reason);
-    }
-
-    std::vector<ClipInfo> clips() const
-    {
-        const std::lock_guard lock{mutex_};
-        return clips_;
-    }
-
-    std::vector<SaveFailure> save_failures() const
-    {
-        const std::lock_guard lock{mutex_};
-        return save_failures_;
-    }
-
-    std::vector<StopReason> buffer_stops() const
-    {
-        const std::lock_guard lock{mutex_};
-        return buffer_stops_;
-    }
-
-private:
-    mutable std::mutex mutex_;
-    std::vector<ClipInfo> clips_;
-    std::vector<SaveFailure> save_failures_;
-    std::vector<StopReason> buffer_stops_;
-};
 
 // an engine on fake outputs, with a listener and short timeouts so stalls end quickly
 class ObsEngineTest : public ::testing::Test {

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "obs/capture_sources.hpp"
+#include "obs/encoder_set.hpp"
+#include "obs/replay_output.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+
+struct obs_output;
+struct calldata;
+
+namespace sentiment::obs {
+
+class ObsContext;
+
+// what the replay buffer captures, encodes and keeps
+struct LibobsReplaySettings {
+    CaptureSettings capture;
+    EncoderSettings encoder;
+    // where clips are written; created when the first one is saved
+    std::filesystem::path directory;
+    // how much footage the buffer keeps, and so how long a clip can be
+    std::chrono::seconds buffer_length{30};
+};
+
+// the sources and encoders every output of the engine shares, so the screen is captured and
+// encoded once however many outputs run. outputs must be destroyed before it
+struct CapturePipeline {
+    // captures and encodes with the settings; throws what CaptureSources and EncoderSet throw
+    CapturePipeline(const ObsContext& context, const LibobsReplaySettings& settings);
+
+    CaptureSources sources;
+    EncoderSet encoders;
+};
+
+// releases a libobs output
+struct OutputRelease {
+    void operator()(obs_output* output) const noexcept;
+};
+
+// the replay buffer on libobs: its replay_buffer output, fed by the pipeline's encoders
+class LibobsReplayOutput final : public ReplayOutput {
+public:
+    // creates the output, not started yet, reporting to the events; throws std::runtime_error if
+    // libobs can't create it. keeps the pipeline alive as long as it lives
+    LibobsReplayOutput(std::shared_ptr<CapturePipeline> pipeline, const LibobsReplaySettings& settings,
+                       ReplayOutputEvents events);
+
+    // stops listening to libobs first, so no event arrives for a destroyed output, then destroys the
+    // output, which stops it if it still runs
+    ~LibobsReplayOutput() override;
+
+    // see ReplayOutput
+    std::optional<std::string> start() override;
+    bool use_fallback_encoder() override;
+    void stop() override;
+    void save() override;
+
+private:
+    // the libobs signal handlers; data is the output they belong to
+    static void on_stop_signal(void* data, calldata* params);
+    static void on_saved_signal(void* data, calldata* params);
+
+    std::shared_ptr<CapturePipeline> pipeline_;
+    ReplayOutputEvents events_;
+    std::unique_ptr<obs_output, OutputRelease> output_;
+};
+
+// creates the capture pipeline, and returns the factory that makes the engine's replay outputs
+// from it. throws what CapturePipeline throws, e.g. when the monitor is missing and that is not
+// allowed
+ReplayOutputFactory make_libobs_replay_output_factory(const ObsContext& context, const LibobsReplaySettings& settings);
+
+} // namespace sentiment::obs

@@ -104,6 +104,7 @@ sentiment_add_layer_tests(obs
     SOURCES
         capture_encoder_test.cpp
         obs_context_test.cpp
+        obs_engine_live_test.cpp
     LIBRARIES
         sentiment-obs
         sentiment-platform
