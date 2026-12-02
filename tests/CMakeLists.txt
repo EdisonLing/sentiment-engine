@@ -86,7 +86,10 @@ sentiment_add_layer_tests(ctl
 # fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
 sentiment_add_layer_tests(obs
     SOURCES
+        clip_save_lifecycle_test.cpp
         encoder_choice_test.cpp
+        event_thread_test.cpp
+        output_lifecycle_test.cpp
         stop_reason_test.cpp
     LIBRARIES
         sentiment-obs
