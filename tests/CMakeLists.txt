@@ -89,6 +89,8 @@ sentiment_add_layer_tests(obs
         clip_save_lifecycle_test.cpp
         encoder_choice_test.cpp
         event_thread_test.cpp
+        fake_replay_output.cpp
+        obs_engine_test.cpp
         output_lifecycle_test.cpp
         stop_reason_test.cpp
     LIBRARIES
