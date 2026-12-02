@@ -380,7 +380,8 @@ void ObsEngine::on_save_timeout()
     notify([&](core::EngineListener& listener) { listener.on_clip_save_failed(*outcome->failure); });
 }
 
-// the recording is reported after the output is destroyed: that closes the file
+// XXX(mp4-output-stop-before-file-closed): libobs signals stop before it closes the file, so the
+// recording is reported only after the output is destroyed, which closes it
 void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
 {
     std::unique_lock lock{mutex_};

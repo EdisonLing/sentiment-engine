@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "log_capture.hpp"
-#include "obs/libobs_replay_output.hpp"
+#include "obs/libobs_output.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
 #include "recording_listener.hpp"
@@ -9,6 +9,9 @@
 #include <gtest/gtest.h>
 #include <util/bmem.h>
 
+#include <windows.h>
+
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -19,10 +22,11 @@ using namespace std::chrono_literals;
 using sentiment::core::OutputState;
 using sentiment::core::StopReason;
 using sentiment::obs::EncoderVendor;
-using sentiment::obs::LibobsReplaySettings;
-using sentiment::obs::make_libobs_replay_output_factory;
+using sentiment::obs::LibobsSettings;
+using sentiment::obs::make_libobs_output_factories;
 using sentiment::obs::ObsContext;
 using sentiment::obs::ObsEngine;
+using sentiment::obs::ObsEngineSettings;
 using sentiment::obs::OutputFactories;
 using sentiment::obs::VideoSettings;
 using sentiment::test::LogCapture;
@@ -71,12 +75,12 @@ bool looks_like_mp4(const std::filesystem::path& path)
 }
 
 // arms a real replay buffer, lets it record for a few seconds, saves a clip and disarms
-void record_and_save_a_clip(const LibobsReplaySettings& settings, ClipFolder& folder)
+void record_and_save_a_clip(const LibobsSettings& settings, ClipFolder& folder)
 {
     const ObsContext context{VideoSettings{}};
     RecordingListener listener;
     {
-        ObsEngine engine{OutputFactories{make_libobs_replay_output_factory(context, settings), {}}};
+        ObsEngine engine{make_libobs_output_factories(context, settings)};
         engine.set_listener(&listener);
 
         engine.arm_buffer();
@@ -100,6 +104,60 @@ void record_and_save_a_clip(const LibobsReplaySettings& settings, ClipFolder& fo
     }
 }
 
+// whether no other process or handle has the file open: opening it with no sharing succeeds only
+// then. a recording that is still being written fails this
+bool file_is_closed(const std::filesystem::path& path)
+{
+    const HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    ::CloseHandle(handle);
+    return true;
+}
+
+// records for the given time on a real recording output, stops it, and checks the file at the
+// moment the engine reports the stop
+void record_and_stop(const LibobsSettings& settings, ClipFolder& folder, std::chrono::seconds recorded)
+{
+    const ObsContext context{VideoSettings{}};
+    ObsEngineSettings engine_settings;
+    engine_settings.recordings_directory = folder.path();
+
+    // checks the file when the stop is reported, which is when a caller would start using it
+    class FileCheckingListener : public RecordingListener {
+    public:
+        void on_recording_stopped(const sentiment::core::RecordingInfo& recording,
+                                  StopReason reason) override
+        {
+            closed_at_report = file_is_closed(recording.path);
+            RecordingListener::on_recording_stopped(recording, reason);
+        }
+        std::atomic<bool> closed_at_report = false;
+    };
+    FileCheckingListener listener;
+
+    ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+    engine.set_listener(&listener);
+    const sentiment::core::RecordingInfo started = engine.start_recording();
+    EXPECT_EQ(engine.status().recording, OutputState::active);
+    EXPECT_EQ(started.path.parent_path().lexically_normal(), folder.path().lexically_normal());
+    std::this_thread::sleep_for(recorded);
+
+    engine.stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener.recordings().empty(); }));
+    ASSERT_EQ(listener.recordings().size(), 1u);
+    const auto [info, reason] = listener.recordings()[0];
+    EXPECT_EQ(reason, StopReason::requested);
+    EXPECT_EQ(info.path, started.path);
+    EXPECT_GE(info.duration, recorded);
+    EXPECT_TRUE(listener.closed_at_report);
+    EXPECT_GT(std::filesystem::file_size(info.path), 10'000u);
+    EXPECT_TRUE(looks_like_mp4(info.path));
+    EXPECT_EQ(engine.status().recording, OutputState::stopped);
+}
+
 } // namespace
 
 // guards against: the engine's pieces working alone but not together: no clip, an empty or broken
@@ -110,8 +168,8 @@ void record_and_save_a_clip(const LibobsReplaySettings& settings, ClipFolder& fo
 TEST(ObsEngineLiveTest, SavesARealClipAndStopsTheBuffer)
 {
     ClipFolder folder;
-    LibobsReplaySettings settings;
-    settings.directory = folder.path();
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
     record_and_save_a_clip(settings, folder);
 }
 
@@ -121,8 +179,8 @@ TEST(ObsEngineLiveTest, SavesARealClipAndStopsTheBuffer)
 TEST(ObsEngineLiveTest, SavesARealClipWithSoftwareEncoding)
 {
     ClipFolder folder;
-    LibobsReplaySettings settings;
-    settings.directory = folder.path();
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
     settings.encoder.disabled_vendors = {EncoderVendor::nvidia, EncoderVendor::amd, EncoderVendor::intel};
     record_and_save_a_clip(settings, folder);
 }
@@ -141,11 +199,11 @@ std::size_t files_in(const std::filesystem::path& folder)
 
 // records for the given time, saves a clip on a real replay buffer and disarms it after the gap,
 // then waits for the stop and for the outcome of the save
-void save_and_disarm(const LibobsReplaySettings& settings, std::chrono::seconds recorded,
+void save_and_disarm(const LibobsSettings& settings, std::chrono::seconds recorded,
                      std::chrono::milliseconds gap, RecordingListener& listener)
 {
     const ObsContext context{VideoSettings{}};
-    ObsEngine engine{OutputFactories{make_libobs_replay_output_factory(context, settings), {}}};
+    ObsEngine engine{make_libobs_output_factories(context, settings)};
     engine.set_listener(&listener);
     engine.arm_buffer();
     std::this_thread::sleep_for(recorded);
@@ -167,8 +225,8 @@ void save_and_disarm(const LibobsReplaySettings& settings, std::chrono::seconds 
 TEST(ObsEngineLiveTest, FinishesAClipThatIsBeingWrittenWhenDisarmed)
 {
     ClipFolder folder;
-    LibobsReplaySettings settings;
-    settings.directory = folder.path();
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
     RecordingListener listener;
     save_and_disarm(settings, 15s, 25ms, listener);
 
@@ -187,8 +245,8 @@ TEST(ObsEngineLiveTest, FinishesAClipThatIsBeingWrittenWhenDisarmed)
 TEST(ObsEngineLiveTest, ReportsASaveThatTheStopCutOff)
 {
     ClipFolder folder;
-    LibobsReplaySettings settings;
-    settings.directory = folder.path();
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
     RecordingListener listener;
     save_and_disarm(settings, 4s, 0ms, listener);
 
@@ -214,16 +272,110 @@ TEST(ObsEngineLiveTest, DestroyingAnArmedEngineLeavesNothingBehind)
     RecordingListener listener;
     {
         const ObsContext context{VideoSettings{}, log.handler()};
-        LibobsReplaySettings settings;
-        settings.directory = std::filesystem::temp_directory_path() / "sentiment-engine-clip-test-unused";
+        LibobsSettings settings;
+        settings.clip_directory = std::filesystem::temp_directory_path() / "sentiment-engine-clip-test-unused";
         {
-            ObsEngine engine{OutputFactories{make_libobs_replay_output_factory(context, settings), {}}};
+            ObsEngine engine{make_libobs_output_factories(context, settings)};
             engine.set_listener(&listener);
             engine.arm_buffer();
             std::this_thread::sleep_for(1s);
         }
     }
     EXPECT_EQ(listener.buffer_stops(), std::vector{StopReason::requested});
+    EXPECT_FALSE(log.contains("were remaining"));
+    EXPECT_EQ(bnum_allocs(), allocations_before);
+}
+
+// XXX(mp4-output-stop-before-file-closed): checks the workaround for the file still being open
+// guards against: a recording that isn't a playable file, or that is reported finished while the
+// file is still open (libobs finalizes the MP4, signals stop, and only then flushes and closes the
+// file), so a caller that moves or reads it gets a partial file
+// expected: after a stop the engine reports one stop with reason requested, a duration at least as
+// long as the recording, and the file is a non-empty MP4 that is closed at the moment of the report
+// how: run the real engine on the real capture and encoders, record 4 s, stop, and open the file with
+// no sharing from inside the listener
+TEST(ObsEngineLiveTest, SavesARealRecordingAndClosesTheFileBeforeReportingIt)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    record_and_stop(settings, folder, 4s);
+}
+
+// guards against: the software fallback not recording on a PC whose hardware encoders fail
+// expected: with every hardware vendor disabled, a real recording is a closed, valid MP4
+// how: the same run as above, with the three vendors turned off
+TEST(ObsEngineLiveTest, SavesARealRecordingWithSoftwareEncoding)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.encoder.disabled_vendors = {EncoderVendor::nvidia, EncoderVendor::amd, EncoderVendor::intel};
+    record_and_stop(settings, folder, 4s);
+}
+
+// guards against: the two outputs on one set of encoders interfering, so that recording stops the
+// buffer, spoils a clip, or the engine can't stop both cleanly
+// expected: a clip saves while a recording runs, both files are valid MP4s, and stopping the
+// recording leaves the buffer armed
+// how: arm the buffer and start a recording on the real engine, save a clip, stop the recording,
+// then disarm
+TEST(ObsEngineLiveTest, RecordsWhileTheReplayBufferIsArmed)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path() / "clips";
+    ObsEngineSettings engine_settings;
+    engine_settings.recordings_directory = folder.path() / "recordings";
+    const ObsContext context{VideoSettings{}};
+    RecordingListener listener;
+    {
+        ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+        engine.set_listener(&listener);
+        engine.arm_buffer();
+        engine.start_recording();
+        std::this_thread::sleep_for(4s);
+
+        engine.save_clip();
+        ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+        engine.stop_recording();
+        ASSERT_TRUE(wait_for([&] { return !listener.recordings().empty(); }));
+        EXPECT_EQ(engine.status().buffer, OutputState::active);
+        EXPECT_EQ(engine.status().recording, OutputState::stopped);
+
+        engine.disarm_buffer();
+        ASSERT_TRUE(wait_for([&] { return !listener.buffer_stops().empty(); }));
+    }
+    ASSERT_EQ(listener.clips().size(), 1u);
+    EXPECT_TRUE(looks_like_mp4(listener.clips()[0].path));
+    ASSERT_EQ(listener.recordings().size(), 1u);
+    EXPECT_TRUE(looks_like_mp4(listener.recordings()[0].first.path));
+    EXPECT_EQ(listener.recordings()[0].second, StopReason::requested);
+}
+
+// guards against: a recording outliving the engine, leaking past libobs's shutdown, or never being
+// reported when the engine is destroyed while recording
+// expected: destroying a recording engine reports one stop, and leaves no "were remaining" line and
+// no extra allocation in libobs
+// how: start a recording, destroy the engine without stopping it, then shut libobs down
+TEST(ObsEngineLiveTest, DestroyingARecordingEngineLeavesNothingBehind)
+{
+    ClipFolder folder;
+    const long allocations_before = bnum_allocs();
+    LogCapture log;
+    RecordingListener listener;
+    {
+        const ObsContext context{VideoSettings{}, log.handler()};
+        LibobsSettings settings;
+        ObsEngineSettings engine_settings;
+        engine_settings.recordings_directory = folder.path();
+        {
+            ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+            engine.set_listener(&listener);
+            engine.start_recording();
+            std::this_thread::sleep_for(1s);
+        }
+    }
+    ASSERT_EQ(listener.recordings().size(), 1u);
+    EXPECT_EQ(listener.recordings()[0].second, StopReason::requested);
     EXPECT_FALSE(log.contains("were remaining"));
     EXPECT_EQ(bnum_allocs(), allocations_before);
 }

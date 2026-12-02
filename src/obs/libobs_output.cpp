@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "obs/libobs_output.hpp"
+
+#include "obs/libobs_recording_output.hpp"
+#include "obs/libobs_replay_output.hpp"
+
+#include <obs.h>
+
+#include <stdexcept>
+#include <utility>
+
+namespace sentiment::obs {
+
+// the sources are created first, so a missing monitor fails before any encoder exists
+CapturePipeline::CapturePipeline(const ObsContext& context, const LibobsSettings& settings)
+    : sources{context, settings.capture}
+    , encoders{context, settings.encoder}
+{
+}
+
+// releases the data object
+void DataRelease::operator()(obs_data* data) const noexcept
+{
+    obs_data_release(data);
+}
+
+// the UTF-8 text of the path, which libobs reads whatever the system's code page is
+std::string to_utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string{reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+LibobsOutputHandle::LibobsOutputHandle(std::shared_ptr<CapturePipeline> pipeline, const char* type, const char* name,
+                                       obs_data* settings, std::function<void(int code)> on_stopped)
+    : pipeline_{std::move(pipeline)}
+    , name_{name}
+    , on_stopped_{std::move(on_stopped)}
+{
+    output_ = obs_output_create(type, name, settings, nullptr);
+    if (!output_) {
+        throw std::runtime_error{"libobs can't create the " + name_ + " output"};
+    }
+    signal_handler_connect(obs_output_get_signal_handler(output_), "stop", &LibobsOutputHandle::on_stop_signal, this);
+}
+
+// no handler can run after this: the output owns the signal handler
+LibobsOutputHandle::~LibobsOutputHandle()
+{
+    obs_output_release(output_);
+}
+
+// the encoders are set on every start, since stepping down replaces the video encoder. the mutex
+// makes starting one output and changing the encoder for another take turns
+std::optional<std::string> LibobsOutputHandle::start()
+{
+    const std::lock_guard lock{pipeline_->encoder_mutex};
+    obs_output_set_video_encoder(output_, pipeline_->encoders.video());
+    obs_output_set_audio_encoder(output_, pipeline_->encoders.audio(), 0);
+    if (obs_output_start(output_)) {
+        return std::nullopt;
+    }
+    const char* error = obs_output_get_last_error(output_);
+    return std::string{error && *error ? error : "libobs couldn't start the " + name_};
+}
+
+// the output lets go of the encoder first: the set may only replace one nothing uses
+bool LibobsOutputHandle::use_fallback_encoder()
+{
+    const std::lock_guard lock{pipeline_->encoder_mutex};
+    obs_output_set_video_encoder(output_, nullptr);
+    return pipeline_->encoders.use_next_video_encoder();
+}
+
+// asks libobs to stop; the stop signal follows
+void LibobsOutputHandle::stop()
+{
+    obs_output_stop(output_);
+}
+
+// the output of the handle
+obs_output* LibobsOutputHandle::get() const
+{
+    return output_;
+}
+
+// libobs holds its lock for this signal, so it only reports the code
+void LibobsOutputHandle::on_stop_signal(void* data, calldata_t* params)
+{
+    auto* self = static_cast<LibobsOutputHandle*>(data);
+    self->on_stopped_(static_cast<int>(calldata_int(params, "code")));
+}
+
+// the outputs share one pipeline
+OutputFactories make_libobs_output_factories(const ObsContext& context, const LibobsSettings& settings)
+{
+    auto pipeline = std::make_shared<CapturePipeline>(context, settings);
+    OutputFactories factories;
+    factories.replay = [pipeline, settings](ReplayOutputEvents events) {
+        return std::make_unique<LibobsReplayOutput>(pipeline, settings, std::move(events));
+    };
+    factories.recording = [pipeline](const std::filesystem::path& file, RecordingOutputEvents events) {
+        return std::make_unique<LibobsRecordingOutput>(pipeline, file, std::move(events));
+    };
+    return factories;
+}
+
+} // namespace sentiment::obs

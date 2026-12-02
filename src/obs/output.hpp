@@ -71,4 +71,10 @@ class RecordingOutput : public Output {};
 using RecordingOutputFactory =
     std::function<std::unique_ptr<RecordingOutput>(const std::filesystem::path& file, RecordingOutputEvents)>;
 
+// how the engine creates its outputs; an empty factory means that output isn't available
+struct OutputFactories {
+    ReplayOutputFactory replay;
+    RecordingOutputFactory recording;
+};
+
 } // namespace sentiment::obs

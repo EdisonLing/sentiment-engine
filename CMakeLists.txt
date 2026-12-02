@@ -107,6 +107,8 @@ add_library(sentiment-obs STATIC
     src/obs/encoder_set.cpp
     src/obs/event_thread.cpp
     src/obs/obs_context.cpp
+    src/obs/libobs_output.cpp
+    src/obs/libobs_recording_output.cpp
     src/obs/libobs_replay_output.cpp
     src/obs/obs_engine.cpp
     src/obs/output_lifecycle.cpp

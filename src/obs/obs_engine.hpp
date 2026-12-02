@@ -28,12 +28,6 @@ struct ObsEngineSettings {
     std::filesystem::path recordings_directory;
 };
 
-// how the engine creates its outputs; an empty factory means that output isn't available
-struct OutputFactories {
-    ReplayOutputFactory replay;
-    RecordingOutputFactory recording;
-};
-
 // the engine interface on libobs: the rules for the replay buffer, clip saves and recordings (see
 // OutputLifecycle and ClipSaveLifecycle), and the listener events they end in. the outputs
 // themselves come from the factories, so these rules don't depend on libobs
