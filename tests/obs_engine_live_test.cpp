@@ -23,6 +23,7 @@ using sentiment::obs::LibobsReplaySettings;
 using sentiment::obs::make_libobs_replay_output_factory;
 using sentiment::obs::ObsContext;
 using sentiment::obs::ObsEngine;
+using sentiment::obs::OutputFactories;
 using sentiment::obs::VideoSettings;
 using sentiment::test::LogCapture;
 using sentiment::test::RecordingListener;
@@ -75,7 +76,7 @@ void record_and_save_a_clip(const LibobsReplaySettings& settings, ClipFolder& fo
     const ObsContext context{VideoSettings{}};
     RecordingListener listener;
     {
-        ObsEngine engine{make_libobs_replay_output_factory(context, settings)};
+        ObsEngine engine{OutputFactories{make_libobs_replay_output_factory(context, settings), {}}};
         engine.set_listener(&listener);
 
         engine.arm_buffer();
@@ -144,7 +145,7 @@ void save_and_disarm(const LibobsReplaySettings& settings, std::chrono::seconds 
                      std::chrono::milliseconds gap, RecordingListener& listener)
 {
     const ObsContext context{VideoSettings{}};
-    ObsEngine engine{make_libobs_replay_output_factory(context, settings)};
+    ObsEngine engine{OutputFactories{make_libobs_replay_output_factory(context, settings), {}}};
     engine.set_listener(&listener);
     engine.arm_buffer();
     std::this_thread::sleep_for(recorded);
@@ -216,7 +217,7 @@ TEST(ObsEngineLiveTest, DestroyingAnArmedEngineLeavesNothingBehind)
         LibobsReplaySettings settings;
         settings.directory = std::filesystem::temp_directory_path() / "sentiment-engine-clip-test-unused";
         {
-            ObsEngine engine{make_libobs_replay_output_factory(context, settings)};
+            ObsEngine engine{OutputFactories{make_libobs_replay_output_factory(context, settings), {}}};
             engine.set_listener(&listener);
             engine.arm_buffer();
             std::this_thread::sleep_for(1s);

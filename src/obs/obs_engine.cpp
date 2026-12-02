@@ -2,10 +2,13 @@
 
 #include "obs/obs_engine.hpp"
 
+#include "obs/recording_path.hpp"
 #include "obs/stop_reason.hpp"
 
+#include <ctime>
 #include <exception>
-#include <string>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace sentiment::obs {
@@ -13,31 +16,43 @@ namespace sentiment::obs {
 using core::EngineErrc;
 using core::EngineError;
 
-// no output exists until the buffer is armed
-ObsEngine::ObsEngine(ReplayOutputFactory factory, const ObsEngineSettings& settings)
-    : factory_{std::move(factory)}
+namespace {
+
+// the local time now, for naming a recording
+std::tm local_time_now()
+{
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &now);
+    return local;
+}
+
+} // namespace
+
+// no output exists until one is started
+ObsEngine::ObsEngine(OutputFactories factories, const ObsEngineSettings& settings)
+    : factories_{std::move(factories)}
     , settings_{settings}
 {
 }
 
-// stops the output first, so nothing is left to post to the event thread when the members go. the
+// stops the outputs first, so nothing is left to post to the event thread when the members go. an
 // output is destroyed either way (when it stops or at the timeout), and that ends a save still
 // waiting, so every accepted save is reported before this returns
 ObsEngine::~ObsEngine()
 {
-    {
-        std::unique_lock lock{mutex_};
-        if (buffer_.request_stop(Clock::now() + settings_.stop_timeout)) {
-            stop_timer_ = events_.post_after(settings_.stop_timeout, [this] { on_stop_timeout(); });
-            output_->stop();
-        }
-        changed_.wait_until(lock, Clock::now() + settings_.stop_timeout,
-                            [this] { return buffer_.state() == core::OutputState::stopped && !save_.saving(); });
-    }
     std::unique_lock lock{mutex_};
-    std::unique_ptr<ReplayOutput> output = take_output();
+    begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout);
+    begin_stop(recording_, &ObsEngine::on_recording_stop_timeout);
+    changed_.wait_until(lock, Clock::now() + settings_.stop_timeout, [this] {
+        return buffer_.lifecycle.state() == core::OutputState::stopped &&
+               recording_.lifecycle.state() == core::OutputState::stopped && !save_.saving();
+    });
+    std::unique_ptr<ReplayOutput> buffer = take_output(buffer_);
+    std::unique_ptr<RecordingOutput> recording = take_output(recording_);
     lock.unlock();
-    retire(std::move(output));
+    retire(std::move(buffer), &ObsEngine::on_buffer_output_gone);
+    retire(std::move(recording), &ObsEngine::on_recording_output_gone);
 }
 
 // the lifecycle reserves the output while libobs starts it without the mutex, so a second arm
@@ -45,100 +60,124 @@ ObsEngine::~ObsEngine()
 void ObsEngine::arm_buffer()
 {
     std::unique_lock lock{mutex_};
-    OutputLifecycle::StartResult reserved;
-    for (;;) {
-        if (retiring_ > 0) {
-            changed_.wait(lock);
-        } else if ((reserved = buffer_.begin_start()) == OutputLifecycle::StartResult::stop_in_progress) {
-            changed_.wait(lock);
-        } else {
-            break;
-        }
-    }
-    if (reserved == OutputLifecycle::StartResult::already_running) {
+    if (reserve_start(buffer_, lock) == OutputLifecycle::StartResult::already_running) {
         throw EngineError{EngineErrc::already_armed, "the replay buffer is already armed"};
     }
-    const std::uint64_t generation = buffer_.generation();
+    const std::uint64_t generation = buffer_.lifecycle.generation();
     lock.unlock();
 
     std::unique_ptr<ReplayOutput> output;
-    std::optional<std::string> failure;
-    try {
-        output = factory_(ReplayOutputEvents{
+    std::optional<std::string> failure = start_output(buffer_, output, [&] {
+        if (!factories_.replay) {
+            throw std::runtime_error{"the replay buffer isn't available"};
+        }
+        return factories_.replay(ReplayOutputEvents{
             .stopped =
                 [this, generation](int code) {
-                    events_.post([this, generation, code] { on_output_stopped(generation, code); });
+                    events_.post([this, generation, code] { on_buffer_output_stopped(generation, code); });
                 },
             .saved =
                 [this](std::filesystem::path path) {
                     events_.post([this, path = std::move(path)] { on_output_saved(path); });
                 },
         });
-        failure = output->start();
-        while (failure && output->use_fallback_encoder()) {
-            failure = output->start();
-        }
-    } catch (const std::exception& error) {
-        failure = error.what();
-    }
+    });
 
     lock.lock();
+    failure = settle_start(buffer_, output, std::move(failure), "replay buffer");
     if (failure) {
-        buffer_.abort_start();
-    } else if (buffer_.finish_start()) {
-        failure = "the replay buffer stopped while starting";
-    } else {
-        output_ = std::move(output);
-        return;
+        lock.unlock();
+        output.reset();
+        throw EngineError{EngineErrc::start_failed, *failure};
     }
-    changed_.notify_all();
-    lock.unlock();
-    output.reset();
-    throw EngineError{EngineErrc::start_failed, *failure};
 }
 
 // libobs is called with the mutex held: stop and save only queue the request
 void ObsEngine::disarm_buffer()
 {
     std::lock_guard lock{mutex_};
-    if (!buffer_.request_stop(Clock::now() + settings_.stop_timeout)) {
+    if (!begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout)) {
         throw EngineError{EngineErrc::not_armed, "the replay buffer isn't armed"};
     }
-    stop_timer_ = events_.post_after(settings_.stop_timeout, [this] { on_stop_timeout(); });
-    output_->stop();
 }
 
 // accepts the save only while the buffer is active, and only one at a time
 void ObsEngine::save_clip()
 {
     std::lock_guard lock{mutex_};
-    if (buffer_.state() != core::OutputState::active) {
+    if (buffer_.lifecycle.state() != core::OutputState::active) {
         throw EngineError{EngineErrc::not_armed, "the replay buffer isn't armed"};
     }
     if (!save_.begin_save(Clock::now() + settings_.save_timeout)) {
         throw EngineError{EngineErrc::save_in_progress, "a clip is still being saved"};
     }
     save_timer_ = events_.post_after(settings_.save_timeout, [this] { on_save_timeout(); });
-    output_->save();
+    buffer_.output->save();
 }
 
-// recording comes with its own output; until then nothing can be started
+// the file is named after the time, in the recordings folder, before the output starts
 core::RecordingInfo ObsEngine::start_recording()
 {
-    throw EngineError{EngineErrc::start_failed, "recording isn't supported yet"};
+    std::unique_lock lock{mutex_};
+    if (!factories_.recording) {
+        throw EngineError{EngineErrc::start_failed, "recording isn't available"};
+    }
+    if (settings_.recordings_directory.empty()) {
+        throw EngineError{EngineErrc::start_failed, "no folder is set for recordings"};
+    }
+    if (reserve_start(recording_, lock) == OutputLifecycle::StartResult::already_running) {
+        throw EngineError{EngineErrc::already_recording, "a recording is already running"};
+    }
+    const std::uint64_t generation = recording_.lifecycle.generation();
+    lock.unlock();
+
+    std::filesystem::path path;
+    std::optional<std::string> failure;
+    try {
+        path = unique_recording_path(settings_.recordings_directory, local_time_now());
+    } catch (const std::filesystem::filesystem_error& error) {
+        failure = std::string{"can't use the recordings folder: "} + error.what();
+    }
+    std::unique_ptr<RecordingOutput> output;
+    if (!failure) {
+        failure = start_output(recording_, output, [&] {
+            return factories_.recording(path, RecordingOutputEvents{
+                                                  .stopped =
+                                                      [this, generation](int code) {
+                                                          events_.post([this, generation, code] {
+                                                              on_recording_output_stopped(generation, code);
+                                                          });
+                                                      },
+                                              });
+        });
+    }
+
+    lock.lock();
+    failure = settle_start(recording_, output, std::move(failure), "recording");
+    if (failure) {
+        lock.unlock();
+        output.reset();
+        throw EngineError{EngineErrc::start_failed, *failure};
+    }
+    recording_path_ = path;
+    recording_started_ = Clock::now();
+    return core::RecordingInfo{path};
 }
 
-// nothing can be recording yet
+// the stop is a request; the recording ends with the stopped event
 void ObsEngine::stop_recording()
 {
-    throw EngineError{EngineErrc::not_recording, "no recording is active"};
+    std::lock_guard lock{mutex_};
+    if (!begin_stop(recording_, &ObsEngine::on_recording_stop_timeout)) {
+        throw EngineError{EngineErrc::not_recording, "no recording is active"};
+    }
 }
 
 // a snapshot under the mutex
 core::EngineStatus ObsEngine::status() const
 {
     std::lock_guard lock{mutex_};
-    return core::EngineStatus{buffer_.state(), core::OutputState::stopped, save_.saving()};
+    return core::EngineStatus{buffer_.lifecycle.state(), recording_.lifecycle.state(), save_.saving()};
 }
 
 // takes the listener lock, so it waits for a callback that is running
@@ -148,24 +187,130 @@ void ObsEngine::set_listener(core::EngineListener* listener)
     listener_ = listener;
 }
 
+// a stop or an old output in the way is waited for, so a start never overlaps the output it follows
+template <typename OutputT>
+OutputLifecycle::StartResult ObsEngine::reserve_start(Slot<OutputT>& slot, std::unique_lock<std::mutex>& lock)
+{
+    for (;;) {
+        if (slot.retiring > 0) {
+            changed_.wait(lock);
+            continue;
+        }
+        const OutputLifecycle::StartResult result = slot.lifecycle.begin_start();
+        if (result == OutputLifecycle::StartResult::stop_in_progress) {
+            changed_.wait(lock);
+            continue;
+        }
+        slot.starting = result == OutputLifecycle::StartResult::reserved;
+        return result;
+    }
+}
+
+// the retry stops when the other output runs: the encoders are shared, so changing the video
+// encoder under it isn't possible
+template <typename OutputT, typename Make>
+std::optional<std::string> ObsEngine::start_output(Slot<OutputT>& slot, std::unique_ptr<OutputT>& output, Make make)
+{
+    try {
+        output = make();
+        std::optional<std::string> failure = output->start();
+        while (failure && other_output_idle(slot) && output->use_fallback_encoder()) {
+            failure = output->start();
+        }
+        return failure;
+    } catch (const std::exception& error) {
+        return std::string{error.what()};
+    }
+}
+
+// a stop during the start counts as a failed start: the caller reports that, with no stop event
+template <typename OutputT>
+std::optional<std::string> ObsEngine::settle_start(Slot<OutputT>& slot, std::unique_ptr<OutputT>& output,
+                                                   std::optional<std::string> failure, const char* name)
+{
+    slot.starting = false;
+    if (failure) {
+        slot.lifecycle.abort_start();
+    } else if (slot.lifecycle.finish_start()) {
+        failure = std::string{"the "} + name + " stopped while starting";
+    } else {
+        slot.output = std::move(output);
+        return std::nullopt;
+    }
+    changed_.notify_all();
+    return failure;
+}
+
+// the stop is a request to libobs; the stop timer ends it if libobs never answers
+template <typename OutputT>
+bool ObsEngine::begin_stop(Slot<OutputT>& slot, void (ObsEngine::*on_timeout)())
+{
+    if (!slot.lifecycle.request_stop(Clock::now() + settings_.stop_timeout)) {
+        return false;
+    }
+    slot.stop_timer = events_.post_after(settings_.stop_timeout, [this, on_timeout] { (this->*on_timeout)(); });
+    slot.output->stop();
+    return true;
+}
+
+// counts the output as retiring, so starting waits for it
+template <typename OutputT>
+std::unique_ptr<OutputT> ObsEngine::take_output(Slot<OutputT>& slot)
+{
+    if (slot.output) {
+        ++slot.retiring;
+    }
+    return std::move(slot.output);
+}
+
+// the stop is reported before the output is destroyed where a slow destroy mustn't hold the report
+// up, and after it where the report promises that the file is closed
+template <typename OutputT>
+void ObsEngine::retire(std::unique_ptr<OutputT> output, void (ObsEngine::*on_gone)())
+{
+    if (output) {
+        output.reset();
+        events_.post([this, on_gone] { (this->*on_gone)(); });
+    }
+}
+
+// an output counts until it is destroyed, not only while it runs
+template <typename OutputT>
+bool ObsEngine::busy(const Slot<OutputT>& slot)
+{
+    return slot.starting || slot.retiring > 0 || slot.lifecycle.state() != core::OutputState::stopped;
+}
+
+// checked under the lock, since the other output starts and stops on other threads
+template <typename OutputT>
+bool ObsEngine::other_output_idle(const Slot<OutputT>& /*slot*/) const
+{
+    std::lock_guard lock{mutex_};
+    if constexpr (std::is_same_v<OutputT, ReplayOutput>) {
+        return !busy(recording_);
+    } else {
+        return !busy(buffer_);
+    }
+}
+
 // the output is destroyed outside the mutex: libobs finishes a clip being written first
-void ObsEngine::on_output_stopped(std::uint64_t generation, int code)
+void ObsEngine::on_buffer_output_stopped(std::uint64_t generation, int code)
 {
     std::unique_lock lock{mutex_};
-    const auto reason = buffer_.on_stopped(generation, to_stop_reason(code));
+    const auto reason = buffer_.lifecycle.on_stopped(generation, to_stop_reason(code));
     if (!reason) {
         return;
     }
-    if (stop_timer_) {
-        events_.cancel(*stop_timer_);
-        stop_timer_.reset();
+    if (buffer_.stop_timer) {
+        events_.cancel(*buffer_.stop_timer);
+        buffer_.stop_timer.reset();
     }
-    std::unique_ptr<ReplayOutput> output = take_output();
+    std::unique_ptr<ReplayOutput> output = take_output(buffer_);
     changed_.notify_all();
     lock.unlock();
 
-    report_buffer_stopped(*reason);
-    retire(std::move(output));
+    notify([&](core::EngineListener& listener) { listener.on_buffer_stopped(*reason); });
+    retire(std::move(output), &ObsEngine::on_buffer_output_gone);
 }
 
 // ends the save and reports the clip
@@ -186,44 +331,27 @@ void ObsEngine::on_output_saved(const std::filesystem::path& path)
 }
 
 // the stuck output is destroyed after the report, so the report isn't held up by it
-void ObsEngine::on_stop_timeout()
+void ObsEngine::on_buffer_stop_timeout()
 {
     std::unique_lock lock{mutex_};
-    stop_timer_.reset();
-    const auto reason = buffer_.expire(Clock::now());
+    buffer_.stop_timer.reset();
+    const auto reason = buffer_.lifecycle.expire(Clock::now());
     if (!reason) {
         return;
     }
-    std::unique_ptr<ReplayOutput> output = take_output();
+    std::unique_ptr<ReplayOutput> output = take_output(buffer_);
     changed_.notify_all();
     lock.unlock();
 
-    report_buffer_stopped(*reason);
-    retire(std::move(output));
+    notify([&](core::EngineListener& listener) { listener.on_buffer_stopped(*reason); });
+    retire(std::move(output), &ObsEngine::on_buffer_output_gone);
 }
 
-// counts the output as retiring, so arming waits for it
-std::unique_ptr<ReplayOutput> ObsEngine::take_output()
-{
-    if (output_) {
-        ++retiring_;
-    }
-    return std::move(output_);
-}
-
-// the stop is reported before the output is destroyed, so a slow destroy can't hold the report up
-void ObsEngine::retire(std::unique_ptr<ReplayOutput> output)
-{
-    if (output) {
-        output.reset();
-        events_.post([this] { on_output_gone(); });
-    }
-}
-
-void ObsEngine::on_output_gone()
+// a save still waiting can't finish once the output is gone
+void ObsEngine::on_buffer_output_gone()
 {
     std::unique_lock lock{mutex_};
-    --retiring_;
+    --buffer_.retiring;
     const auto outcome = save_.on_failed(core::SaveFailure::write_failed);
     if (outcome && save_timer_) {
         events_.cancel(*save_timer_);
@@ -252,10 +380,52 @@ void ObsEngine::on_save_timeout()
     notify([&](core::EngineListener& listener) { listener.on_clip_save_failed(*outcome->failure); });
 }
 
-// tells the listener the buffer stopped
-void ObsEngine::report_buffer_stopped(core::StopReason reason)
+// the recording is reported after the output is destroyed: that closes the file
+void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
 {
-    notify([&](core::EngineListener& listener) { listener.on_buffer_stopped(reason); });
+    std::unique_lock lock{mutex_};
+    const auto reason = recording_.lifecycle.on_stopped(generation, to_stop_reason(code));
+    if (!reason) {
+        return;
+    }
+    if (recording_.stop_timer) {
+        events_.cancel(*recording_.stop_timer);
+        recording_.stop_timer.reset();
+    }
+    const core::RecordingInfo info{recording_path_,
+                                   std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - recording_started_)};
+    std::unique_ptr<RecordingOutput> output = take_output(recording_);
+    lock.unlock();
+
+    retire(std::move(output), &ObsEngine::on_recording_output_gone);
+    notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, *reason); });
+}
+
+// the stuck output is destroyed after the report, so the report isn't held up by it; the file may
+// not be closed yet, which the reason (unknown) says
+void ObsEngine::on_recording_stop_timeout()
+{
+    std::unique_lock lock{mutex_};
+    recording_.stop_timer.reset();
+    const auto reason = recording_.lifecycle.expire(Clock::now());
+    if (!reason) {
+        return;
+    }
+    const core::RecordingInfo info{recording_path_,
+                                   std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - recording_started_)};
+    std::unique_ptr<RecordingOutput> output = take_output(recording_);
+    lock.unlock();
+
+    notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, *reason); });
+    retire(std::move(output), &ObsEngine::on_recording_output_gone);
+}
+
+// lets a waiting start go on
+void ObsEngine::on_recording_output_gone()
+{
+    std::lock_guard lock{mutex_};
+    --recording_.retiring;
+    changed_.notify_all();
 }
 
 // calls the listener, if there is one, with the listener lock held

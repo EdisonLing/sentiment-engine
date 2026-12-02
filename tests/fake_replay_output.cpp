@@ -14,25 +14,25 @@ namespace sentiment::test {
 
 namespace {
 
-// follows the control's script
-class FakeReplayOutput final : public sentiment::obs::ReplayOutput {
+// the part every stand-in output shares: it follows the control's script
+template <typename Interface, typename Control>
+class FakeOutput : public Interface {
 public:
-    explicit FakeReplayOutput(std::shared_ptr<FakeReplayControl> control)
+    // counts the output as alive
+    explicit FakeOutput(std::shared_ptr<Control> control)
         : control_{std::move(control)}
     {
         ++control_->alive;
     }
 
-    // finishes a clip being written, as libobs does while destroying the output
-    ~FakeReplayOutput() override
+    // destroying takes the time the script says, and counts the output as gone only after it
+    ~FakeOutput() override
     {
-        if (save_pending_ && control_->finish_save_on_destroy) {
-            control_->report_saved("clip.mp4");
-        }
         std::this_thread::sleep_for(std::chrono::milliseconds{control_->destroy_delay_ms});
         --control_->alive;
     }
 
+    // fails as often as the script says
     std::optional<std::string> start() override
     {
         ++control_->starts;
@@ -43,6 +43,7 @@ public:
         return std::nullopt;
     }
 
+    // steps down as often as the script offers
     bool use_fallback_encoder() override
     {
         if (control_->fallbacks <= 0) {
@@ -53,6 +54,7 @@ public:
         return true;
     }
 
+    // reports the stop right away unless the script says libobs stalls or answers later
     void stop() override
     {
         ++control_->stops;
@@ -61,6 +63,24 @@ public:
         }
     }
 
+protected:
+    std::shared_ptr<Control> control_;
+};
+
+// the replay buffer stand-in
+class FakeReplayOutput final : public FakeOutput<sentiment::obs::ReplayOutput, FakeReplayControl> {
+public:
+    using FakeOutput::FakeOutput;
+
+    // finishes a clip being written, as libobs does while destroying the output
+    ~FakeReplayOutput() override
+    {
+        if (save_pending_ && control_->finish_save_on_destroy) {
+            control_->report_saved("clip.mp4");
+        }
+    }
+
+    // reports the clip right away unless the script says libobs stalls or answers later
     void save() override
     {
         ++control_->saves;
@@ -72,8 +92,13 @@ public:
     }
 
 private:
-    std::shared_ptr<FakeReplayControl> control_;
     bool save_pending_ = false;
+};
+
+// the recording stand-in
+class FakeRecordingOutput final : public FakeOutput<sentiment::obs::RecordingOutput, FakeRecordingControl> {
+public:
+    using FakeOutput::FakeOutput;
 };
 
 } // namespace
@@ -93,6 +118,7 @@ void FakeReplayControl::report_stopped(int code)
     copy->stopped(code);
 }
 
+// copies the events out the same way
 void FakeReplayControl::report_saved(const std::filesystem::path& path)
 {
     if (alive == 0) {
@@ -107,17 +133,52 @@ void FakeReplayControl::report_saved(const std::filesystem::path& path)
     copy->saved(path);
 }
 
-sentiment::obs::ReplayOutputFactory make_fake_replay_output_factory(std::shared_ptr<FakeReplayControl> control)
+// copies the events out the same way
+void FakeRecordingControl::report_stopped(int code)
 {
-    return [control](sentiment::obs::ReplayOutputEvents events) {
-        control->alive_at_last_create = control->alive.load();
-        ++control->created;
-        {
-            std::lock_guard lock{control->mutex};
-            control->events = std::move(events);
-        }
-        return std::make_unique<FakeReplayOutput>(control);
-    };
+    if (alive == 0) {
+        ADD_FAILURE() << "libobs can't report a stop from a destroyed output";
+        return;
+    }
+    std::optional<sentiment::obs::RecordingOutputEvents> copy;
+    {
+        std::lock_guard lock{mutex};
+        copy = events;
+    }
+    copy->stopped(code);
+}
+
+// each factory records the events and the file of the output it creates, and how many outputs
+// existed at that moment
+sentiment::obs::OutputFactories make_fake_output_factories(std::shared_ptr<FakeReplayControl> replay,
+                                                           std::shared_ptr<FakeRecordingControl> recording)
+{
+    sentiment::obs::OutputFactories factories;
+    if (replay) {
+        factories.replay = [replay](sentiment::obs::ReplayOutputEvents events) {
+            replay->alive_at_last_create = replay->alive.load();
+            ++replay->created;
+            {
+                std::lock_guard lock{replay->mutex};
+                replay->events = std::move(events);
+            }
+            return std::make_unique<FakeReplayOutput>(replay);
+        };
+    }
+    if (recording) {
+        factories.recording = [recording](const std::filesystem::path& file,
+                                          sentiment::obs::RecordingOutputEvents events) {
+            recording->alive_at_last_create = recording->alive.load();
+            ++recording->created;
+            {
+                std::lock_guard lock{recording->mutex};
+                recording->last_path = file;
+                recording->events = std::move(events);
+            }
+            return std::make_unique<FakeRecordingOutput>(recording);
+        };
+    }
+    return factories;
 }
 
 } // namespace sentiment::test

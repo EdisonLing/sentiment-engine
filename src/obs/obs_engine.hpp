@@ -5,8 +5,8 @@
 #include "core/engine.hpp"
 #include "obs/clip_save_lifecycle.hpp"
 #include "obs/event_thread.hpp"
-#include "obs/output_lifecycle.hpp"
 #include "obs/output.hpp"
+#include "obs/output_lifecycle.hpp"
 
 #include <chrono>
 #include <condition_variable>
@@ -14,26 +14,35 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 
 namespace sentiment::obs {
 
-// how long the engine waits before giving up on libobs
+// how the engine behaves around libobs
 struct ObsEngineSettings {
     // a requested stop that hasn't finished by then is reported as stopped (reason unknown)
     std::chrono::milliseconds stop_timeout{10000};
     // a clip save that hasn't finished by then is abandoned and reported as timed out
     std::chrono::milliseconds save_timeout{10000};
+    // where recordings are written; recording can't start while it is empty
+    std::filesystem::path recordings_directory;
 };
 
-// the engine interface on libobs: the rules for arming the replay buffer and saving clips (see
+// how the engine creates its outputs; an empty factory means that output isn't available
+struct OutputFactories {
+    ReplayOutputFactory replay;
+    RecordingOutputFactory recording;
+};
+
+// the engine interface on libobs: the rules for the replay buffer, clip saves and recordings (see
 // OutputLifecycle and ClipSaveLifecycle), and the listener events they end in. the outputs
-// themselves come from the factory, so these rules don't depend on libobs
+// themselves come from the factories, so these rules don't depend on libobs
 class ObsEngine : public core::Engine {
 public:
-    // uses the factory for every replay output it arms
-    explicit ObsEngine(ReplayOutputFactory factory, const ObsEngineSettings& settings = {});
+    // uses the factories for every output it starts
+    explicit ObsEngine(OutputFactories factories, const ObsEngineSettings& settings = {});
 
-    // stops the replay buffer and waits, up to the stop timeout, for it and a clip save in progress
+    // stops both outputs and waits, up to the stop timeout, for them and a clip save in progress
     ~ObsEngine() override;
 
     // starts the replay output and waits for a stop in progress first; see core::Engine
@@ -45,66 +54,115 @@ public:
     // asks the replay output to save a clip; it ends with on_clip_saved or on_clip_save_failed
     void save_clip() override;
 
-    // not supported yet: always throws start_failed
+    // starts the recording output on a new file and waits for a stop in progress first
     core::RecordingInfo start_recording() override;
 
-    // nothing can be recording yet: always throws not_recording
+    // asks the recording output to stop; it ends with on_recording_stopped
     void stop_recording() override;
 
-    // the replay buffer's state and whether a save is running
+    // both outputs' state and whether a save is running
     core::EngineStatus status() const override;
 
     // replaces the listener, once no callback to the old one is running
     void set_listener(core::EngineListener* listener) override;
 
 private:
-    // the stopped event of the output of that run, on the event thread
-    void on_output_stopped(std::uint64_t generation, int code);
+    // one output and the bookkeeping around it. the lifecycle reports a start in progress as
+    // stopped, so the engine keeps its own flag for it
+    template <typename OutputT>
+    struct Slot {
+        OutputLifecycle lifecycle;
+        std::unique_ptr<OutputT> output;
+        bool starting = false;
+        // taken out and not yet gone; starting waits for them, so a new output never starts while
+        // the old one still holds the encoders
+        int retiring = 0;
+        std::optional<EventThread::TimerId> stop_timer;
+    };
 
-    // the saved event of the output, on the event thread
+    // waits until the slot may start (no stop or retiring output in the way) and reserves it. the
+    // lock is held on return
+    template <typename OutputT>
+    OutputLifecycle::StartResult reserve_start(Slot<OutputT>& slot, std::unique_lock<std::mutex>& lock);
+
+    // creates and starts an output, without the lock, stepping down to the next encoder after a
+    // failed start while the other output isn't using the encoders. returns why it failed
+    template <typename OutputT, typename Make>
+    std::optional<std::string> start_output(Slot<OutputT>& slot, std::unique_ptr<OutputT>& output, Make make);
+
+    // under the lock: settles a start that ended with failure or not. keeps the output on success
+    // and returns nothing; otherwise returns the reason the start failed
+    template <typename OutputT>
+    std::optional<std::string> settle_start(Slot<OutputT>& slot, std::unique_ptr<OutputT>& output,
+                                            std::optional<std::string> failure, const char* name);
+
+    // under the lock: asks the output to stop and arms its stop timer. false if it isn't active
+    template <typename OutputT>
+    bool begin_stop(Slot<OutputT>& slot, void (ObsEngine::*on_timeout)());
+
+    // under the lock: takes the output out of the slot, to be retired. libobs finishes a clip being
+    // written while it destroys the output, so an output goes only after a stop
+    template <typename OutputT>
+    std::unique_ptr<OutputT> take_output(Slot<OutputT>& slot);
+
+    // destroys an output taken out (without the lock), then posts the gone handler behind the
+    // events that destroying it produced
+    template <typename OutputT>
+    void retire(std::unique_ptr<OutputT> output, void (ObsEngine::*on_gone)());
+
+    // whether the slot has an output starting, running, stopping or being destroyed
+    template <typename OutputT>
+    static bool busy(const Slot<OutputT>& slot);
+
+    // whether the other slot than this one is idle, so the shared encoders may be changed. takes
+    // the lock
+    template <typename OutputT>
+    bool other_output_idle(const Slot<OutputT>& slot) const;
+
+    // the stopped event of the replay output of that run, on the event thread
+    void on_buffer_output_stopped(std::uint64_t generation, int code);
+
+    // the saved event of the replay output, on the event thread
     void on_output_saved(const std::filesystem::path& path);
 
-    // the stop timer ran out, on the event thread
-    void on_stop_timeout();
+    // the replay output's stop timer ran out, on the event thread
+    void on_buffer_stop_timeout();
 
-    // under the lock: takes the output out of the engine, to be retired. libobs finishes a clip
-    // being written while it destroys the output, so the output goes only after a stop
-    std::unique_ptr<ReplayOutput> take_output();
-
-    // destroys an output taken out (without the lock), then posts on_output_gone behind the
-    // events that destroying it produced
-    void retire(std::unique_ptr<ReplayOutput> output);
-
-    // an output is destroyed and every event it produced has been handled, on the event thread: a
-    // save that is still waiting can't finish any more, so it ends as failed
-    void on_output_gone();
+    // the replay output is destroyed and every event it produced has been handled, on the event
+    // thread: a save that is still waiting can't finish any more, so it ends as failed
+    void on_buffer_output_gone();
 
     // the save timer ran out, on the event thread
     void on_save_timeout();
 
-    // reports that the replay buffer stopped, once the output is gone
-    void report_buffer_stopped(core::StopReason reason);
+    // the stopped event of the recording output of that run, on the event thread
+    void on_recording_output_stopped(std::uint64_t generation, int code);
+
+    // the recording output's stop timer ran out, on the event thread
+    void on_recording_stop_timeout();
+
+    // the recording output is destroyed, on the event thread
+    void on_recording_output_gone();
 
     // runs fn on the listener, if there is one, holding the lock that set_listener waits on
     template <typename Fn>
     void notify(Fn&& fn);
 
-    ReplayOutputFactory factory_;
+    OutputFactories factories_;
     ObsEngineSettings settings_;
 
-    // guards the lifecycles, the output and the timers; libobs is never called with it held when
-    // the call may block (starting), and signals never take it (they post to the event thread)
+    // guards the slots, the save lifecycle and the timers; libobs is never called with it held
+    // when the call may block (starting), and signals never take it (they post to the event thread)
     mutable std::mutex mutex_;
-    // signals that the replay buffer has stopped or a clip save ended
+    // signals that an output stopped or was destroyed, or a clip save ended
     std::condition_variable changed_;
-    OutputLifecycle buffer_;
+    Slot<ReplayOutput> buffer_;
+    Slot<RecordingOutput> recording_;
     ClipSaveLifecycle save_;
-    std::unique_ptr<ReplayOutput> output_;
-    // outputs taken out and not yet gone; arming waits for them, so a new output never starts
-    // while the old one still holds the encoders
-    int retiring_ = 0;
-    std::optional<EventThread::TimerId> stop_timer_;
     std::optional<EventThread::TimerId> save_timer_;
+    // the file and start time of the recording that is running or stopping
+    std::filesystem::path recording_path_;
+    Clock::time_point recording_started_;
 
     // held while a callback runs, so replacing the listener waits for it
     std::mutex listener_mutex_;

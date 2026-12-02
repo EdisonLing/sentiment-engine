@@ -4,6 +4,7 @@
 
 #include "fake_replay_output.hpp"
 #include "recording_listener.hpp"
+#include "temp_directory.hpp"
 
 #include <gtest/gtest.h>
 
@@ -11,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -20,6 +22,7 @@
 
 namespace {
 
+namespace core = sentiment::core;
 using namespace std::chrono_literals;
 using sentiment::core::EngineErrc;
 using sentiment::core::EngineError;
@@ -30,9 +33,11 @@ using sentiment::core::StopReason;
 using sentiment::obs::Clock;
 using sentiment::obs::ObsEngine;
 using sentiment::obs::ObsEngineSettings;
+using sentiment::test::FakeRecordingControl;
 using sentiment::test::FakeReplayControl;
+using sentiment::test::TempDirectory;
 using sentiment::test::RecordingListener;
-using sentiment::test::make_fake_replay_output_factory;
+using sentiment::test::make_fake_output_factories;
 
 // waits for the condition, polling every 10 ms and giving up after 5 s
 template <typename Condition>
@@ -58,7 +63,8 @@ protected:
         ObsEngineSettings settings;
         settings.stop_timeout = 200ms;
         settings.save_timeout = 200ms;
-        auto engine = std::make_unique<ObsEngine>(make_fake_replay_output_factory(control_), settings);
+        settings.recordings_directory = directory_.path();
+        auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_, recording_), settings);
         engine->set_listener(&listener_);
         return engine;
     }
@@ -76,6 +82,8 @@ protected:
     }
 
     std::shared_ptr<FakeReplayControl> control_ = std::make_shared<FakeReplayControl>();
+    std::shared_ptr<FakeRecordingControl> recording_ = std::make_shared<FakeRecordingControl>();
+    TempDirectory directory_;
     RecordingListener listener_;
     std::unique_ptr<ObsEngine> engine_;
 };
@@ -167,7 +175,7 @@ TEST_F(ObsEngineTest, ReportsASaveThatTheStopCutOffWithoutWaitingForItsTimeout)
     ObsEngineSettings settings;
     settings.stop_timeout = 200ms;
     settings.save_timeout = 5s;
-    auto engine = std::make_unique<ObsEngine>(make_fake_replay_output_factory(control_), settings);
+    auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_), settings);
     engine->set_listener(&listener_);
     control_->answer_save = false;
     control_->answer_stop = false;
@@ -228,9 +236,11 @@ TEST_F(ObsEngineTest, StepsDownAfterAFailedStartAndGivesUpWhenNothingIsLeft)
 
 TEST(ObsEngineFactoryTest, ReportsAnOutputThatCantBeCreatedAsAFailedStart)
 {
-    ObsEngine engine{[](sentiment::obs::ReplayOutputEvents) -> std::unique_ptr<sentiment::obs::ReplayOutput> {
+    sentiment::obs::OutputFactories factories;
+    factories.replay = [](sentiment::obs::ReplayOutputEvents) -> std::unique_ptr<sentiment::obs::ReplayOutput> {
         throw std::runtime_error{"no encoder"};
-    }};
+    };
+    ObsEngine engine{std::move(factories)};
     try {
         engine.arm_buffer();
         FAIL() << "arming should have failed";
@@ -347,7 +357,7 @@ TEST_F(ObsEngineTest, DestructorReportsASaveThatNeverFinishes)
     ObsEngineSettings settings;
     settings.stop_timeout = 100ms;
     settings.save_timeout = 600ms;
-    auto engine = std::make_unique<ObsEngine>(make_fake_replay_output_factory(control_), settings);
+    auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_), settings);
     engine->set_listener(&listener_);
     control_->stall = true;
     engine->arm_buffer();
@@ -364,6 +374,230 @@ TEST_F(ObsEngineTest, DestructorGivesUpOnAnOutputThatNeverStops)
     engine_->arm_buffer();
     engine_.reset();
     EXPECT_EQ(control_->alive, 0);
+}
+
+TEST_F(ObsEngineTest, StartsAndStopsARecordingWithItsPath)
+{
+    const core::RecordingInfo started = engine_->start_recording();
+    EXPECT_EQ(started.path.parent_path(), directory_.path());
+    EXPECT_EQ(started.path.extension(), ".mp4");
+    EXPECT_EQ(started.path, recording_->last_path);
+    EXPECT_EQ(engine_->status().recording, OutputState::active);
+
+    std::this_thread::sleep_for(60ms);
+    engine_->stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    ASSERT_EQ(listener_.recordings().size(), 1u);
+    EXPECT_EQ(listener_.recordings()[0].first.path, started.path);
+    EXPECT_GE(listener_.recordings()[0].first.duration, 50ms);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::requested);
+    EXPECT_EQ(engine_->status().recording, OutputState::stopped);
+    EXPECT_EQ(recording_->alive, 0);
+}
+
+TEST_F(ObsEngineTest, RefusesRecordingCallsThatDontFitTheState)
+{
+    EXPECT_EQ(error_of([&] { engine_->stop_recording(); }), EngineErrc::not_recording);
+
+    engine_->start_recording();
+    EXPECT_EQ(error_of([&] { engine_->start_recording(); }), EngineErrc::already_recording);
+    EXPECT_EQ(recording_->created, 1);
+}
+
+TEST_F(ObsEngineTest, CantRecordWithoutAFolderOrAFactory)
+{
+    ObsEngine no_folder{make_fake_output_factories(control_, recording_)};
+    EXPECT_EQ(error_of([&] { no_folder.start_recording(); }), EngineErrc::start_failed);
+
+    ObsEngineSettings settings;
+    settings.recordings_directory = directory_.path();
+    ObsEngine no_factory{make_fake_output_factories(control_), settings};
+    EXPECT_EQ(error_of([&] { no_factory.start_recording(); }), EngineErrc::start_failed);
+    EXPECT_EQ(recording_->created, 0);
+}
+
+// guards against: the buffer and a recording interfering, so that starting or stopping one stops
+// the other or blocks its clips
+// expected: both run at once with their own state, a clip saves while recording, and stopping one
+// leaves the other running
+// how: start both, save a clip, stop the recording, then the buffer
+TEST_F(ObsEngineTest, RecordsWhileTheBufferIsArmed)
+{
+    engine_->arm_buffer();
+    engine_->start_recording();
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+    EXPECT_EQ(engine_->status().recording, OutputState::active);
+
+    engine_->save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener_.clips().empty(); }));
+
+    engine_->stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+    EXPECT_TRUE(listener_.buffer_stops().empty());
+
+    engine_->disarm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
+    EXPECT_EQ(listener_.recordings().size(), 1u);
+}
+
+TEST_F(ObsEngineTest, ReportsARecordingThatStopsByItself)
+{
+    const core::RecordingInfo started = engine_->start_recording();
+    recording_->report_stopped(OBS_OUTPUT_NO_SPACE);
+
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.recordings()[0].first.path, started.path);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::disk_full);
+    EXPECT_EQ(engine_->status().recording, OutputState::stopped);
+    EXPECT_NO_THROW(engine_->start_recording());
+}
+
+// guards against: a recording reported as stopped while its file is still open, so the caller
+// moves, reads or deletes a file that isn't complete
+// expected: the stop is reported only after the output is destroyed, which closes the file
+// how: destroying the output takes 200 ms, and the listener notes how many outputs exist when the
+// stop is reported
+TEST_F(ObsEngineTest, ReportsARecordingStopOnlyAfterTheOutputIsGone)
+{
+    class AliveProbe : public EngineListener {
+    public:
+        explicit AliveProbe(const FakeRecordingControl& control)
+            : control_{control}
+        {
+        }
+        void on_recording_stopped(const sentiment::core::RecordingInfo&, StopReason) override
+        {
+            alive_when_reported = control_.alive.load();
+            reported = true;
+        }
+        std::atomic<int> alive_when_reported = -1;
+        std::atomic<bool> reported = false;
+
+    private:
+        const FakeRecordingControl& control_;
+    };
+
+    AliveProbe probe{*recording_};
+    engine_->set_listener(&probe);
+    recording_->destroy_delay_ms = 200;
+    engine_->start_recording();
+    engine_->stop_recording();
+
+    ASSERT_TRUE(wait_for([&] { return probe.reported.load(); }));
+    EXPECT_EQ(probe.alive_when_reported, 0);
+    engine_->set_listener(nullptr);
+}
+
+// guards against: a recording that starts while the old one is still being closed, which could
+// write the same file or hold the encoders twice
+// expected: starting right after the stop waits until the old output is gone
+// how: make destroying the output take 300 ms, stop, start as soon as the status says stopped (the
+// output is then still being destroyed), and check that no output existed when the new one was
+// created
+TEST_F(ObsEngineTest, StartRecordingWaitsForTheOldOutputToBeDestroyed)
+{
+    recording_->destroy_delay_ms = 300;
+    engine_->start_recording();
+    engine_->stop_recording();
+    ASSERT_TRUE(wait_for([&] { return engine_->status().recording == OutputState::stopped; }));
+    engine_->start_recording();
+
+    EXPECT_EQ(recording_->created, 2);
+    EXPECT_EQ(recording_->alive_at_last_create, 0);
+    EXPECT_EQ(engine_->status().recording, OutputState::active);
+}
+
+// guards against: a recording stop that never finishes keeping the engine stuck as stopping, or its
+// late signal ending the next recording
+// expected: at the stop timeout the recording is reported as stopped with reason unknown, a new
+// one can start, and the old run's signal is ignored
+// how: stall the output, stop, wait for the report, start again, then deliver the old run's signal
+TEST_F(ObsEngineTest, GivesUpOnARecordingStopThatNeverFinishes)
+{
+    recording_->stall = true;
+    engine_->start_recording();
+    sentiment::obs::RecordingOutputEvents first_run = *recording_->events;
+    engine_->stop_recording();
+
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::unknown);
+    EXPECT_EQ(engine_->status().recording, OutputState::stopped);
+
+    recording_->stall = false;
+    engine_->start_recording();
+    first_run.stopped(OBS_OUTPUT_SUCCESS);
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(engine_->status().recording, OutputState::active);
+    EXPECT_EQ(listener_.recordings().size(), 1u);
+}
+
+// guards against: the shared encoders being changed under an output that runs, which would leave
+// two outputs on different encoders (or race on the encoder set)
+// expected: after a failed start, an output steps down to the next encoder only while the other
+// output is idle; with the other running the start fails without stepping down
+// how: fail a recording start twice, with the buffer armed and then with it disarmed, and the
+// same the other way round
+TEST_F(ObsEngineTest, StepsDownTheEncoderOnlyWhileTheOtherOutputIsIdle)
+{
+    engine_->arm_buffer();
+    recording_->failing_starts = 1;
+    recording_->fallbacks = 1;
+    EXPECT_EQ(error_of([&] { engine_->start_recording(); }), EngineErrc::start_failed);
+    EXPECT_EQ(recording_->step_downs, 0);
+
+    engine_->disarm_buffer();
+    ASSERT_TRUE(wait_for([&] { return engine_->status().buffer == OutputState::stopped && control_->alive == 0; }));
+    recording_->failing_starts = 1;
+    EXPECT_NO_THROW(engine_->start_recording());
+    EXPECT_EQ(recording_->step_downs, 1);
+
+    control_->failing_starts = 1;
+    control_->fallbacks = 1;
+    EXPECT_EQ(error_of([&] { engine_->arm_buffer(); }), EngineErrc::start_failed);
+    EXPECT_EQ(control_->step_downs, 0);
+}
+
+// guards against: the engine going away mid-recording and leaving an unfinished file or no report
+// expected: the destructor stops the recording, and the stop is reported before it returns
+// how: destroy the engine while recording
+TEST_F(ObsEngineTest, DestructorFinishesARecording)
+{
+    const core::RecordingInfo started = engine_->start_recording();
+    engine_.reset();
+
+    ASSERT_EQ(listener_.recordings().size(), 1u);
+    EXPECT_EQ(listener_.recordings()[0].first.path, started.path);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::requested);
+    EXPECT_EQ(recording_->alive, 0);
+}
+
+TEST_F(ObsEngineTest, ReportsARecordingThatCantBeCreatedAsAFailedStart)
+{
+    ObsEngineSettings settings;
+    settings.recordings_directory = directory_.path();
+    sentiment::obs::OutputFactories factories;
+    factories.recording = [](const std::filesystem::path&,
+                             sentiment::obs::RecordingOutputEvents) -> std::unique_ptr<sentiment::obs::RecordingOutput> {
+        throw std::runtime_error{"no file"};
+    };
+    ObsEngine engine{std::move(factories), settings};
+
+    EXPECT_EQ(error_of([&] { engine.start_recording(); }), EngineErrc::start_failed);
+    EXPECT_EQ(engine.status().recording, OutputState::stopped);
+}
+
+TEST_F(ObsEngineTest, ReportsAFolderThatCantBeUsedAsAFailedStart)
+{
+    const std::filesystem::path file = directory_.path() / "not a folder";
+    std::ofstream{file};
+    ObsEngineSettings settings;
+    settings.recordings_directory = file / "inside";
+    ObsEngine engine{make_fake_output_factories(control_, recording_), settings};
+
+    EXPECT_EQ(error_of([&] { engine.start_recording(); }), EngineErrc::start_failed);
+    EXPECT_EQ(recording_->created, 0);
+    EXPECT_EQ(engine.status().recording, OutputState::stopped);
 }
 
 // guards against: a listener being destroyed while a callback into it is still running
@@ -383,7 +617,7 @@ TEST(ObsEngineListenerTest, ReplacingTheListenerWaitsForARunningCallback)
     };
 
     auto control = std::make_shared<FakeReplayControl>();
-    ObsEngine engine{make_fake_replay_output_factory(control)};
+    ObsEngine engine{make_fake_output_factories(control)};
     BlockingListener listener;
     engine.set_listener(&listener);
     engine.arm_buffer();

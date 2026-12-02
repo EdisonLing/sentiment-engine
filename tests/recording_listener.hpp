@@ -5,6 +5,7 @@
 #include "core/engine_listener.hpp"
 
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace sentiment::test {
@@ -33,6 +34,13 @@ public:
         buffer_stops_.push_back(reason);
     }
 
+    // keeps the recording and the reason
+    void on_recording_stopped(const core::RecordingInfo& recording, core::StopReason reason) override
+    {
+        const std::lock_guard lock{mutex_};
+        recordings_.push_back({recording, reason});
+    }
+
     // what was reported so far, oldest first
     std::vector<core::ClipInfo> clips() const
     {
@@ -54,8 +62,16 @@ public:
         return buffer_stops_;
     }
 
+    // the recordings that stopped, with why
+    std::vector<std::pair<core::RecordingInfo, core::StopReason>> recordings() const
+    {
+        const std::lock_guard lock{mutex_};
+        return recordings_;
+    }
+
 private:
     mutable std::mutex mutex_;
+    std::vector<std::pair<core::RecordingInfo, core::StopReason>> recordings_;
     std::vector<core::ClipInfo> clips_;
     std::vector<core::SaveFailure> save_failures_;
     std::vector<core::StopReason> buffer_stops_;
