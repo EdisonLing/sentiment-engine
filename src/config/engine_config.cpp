@@ -3,6 +3,7 @@
 #include "config/engine_config.hpp"
 
 #include "platform/filesystem.hpp"
+#include "platform/hotkey.hpp"
 
 #include <boost/json.hpp>
 
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -261,8 +263,10 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             config.auto_arm = read_bool("auto_arm", value);
         } else if (name == "save_clip_hotkey") {
             config.save_clip_hotkey = read_string("save_clip_hotkey", value);
-            if (config.save_clip_hotkey.empty()) {
-                fail("save_clip_hotkey", "must not be empty");
+            try {
+                platform::parse_hotkey(config.save_clip_hotkey);
+            } catch (const std::invalid_argument& problem) {
+                fail("save_clip_hotkey", problem.what());
             }
         } else {
             std::string known;

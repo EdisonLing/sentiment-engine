@@ -10,6 +10,7 @@
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
 #include "platform/filesystem.hpp"
+#include "platform/hotkey.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/process.hpp"
 #include "platform/secure_random.hpp"
@@ -24,6 +25,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -84,6 +86,23 @@ int main()
                 // the engine stays up: the buffer can be armed later
                 std::cerr << "can't arm the replay buffer: " << e.what() << std::endl;
             }
+        }
+
+        // declared after the engine, so it is destroyed first: its thread calls the engine
+        std::optional<sentiment::platform::GlobalHotkey> save_clip_hotkey;
+        try {
+            save_clip_hotkey.emplace(sentiment::platform::parse_hotkey(config.save_clip_hotkey), [&engine] {
+                try {
+                    engine.save_clip();
+                } catch (const sentiment::core::EngineError& e) {
+                    // e.g. the replay buffer isn't armed
+                    std::cerr << "can't save a clip: " << e.what() << std::endl;
+                }
+            });
+            std::cout << "press " << config.save_clip_hotkey << " to save a clip" << std::endl;
+        } catch (const std::exception& e) {
+            // the engine stays up, and the socket still works
+            std::cerr << "hotkey " << config.save_clip_hotkey << " isn't active: " << e.what() << std::endl;
         }
 
         net::io_context ioc;

@@ -180,6 +180,8 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"auto_arm": "yes"})", "auto_arm"},
         {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
         {R"({"save_clip_hotkey": 7})", "save_clip_hotkey"},
+        {R"({"save_clip_hotkey": "f10"})", "save_clip_hotkey"},
+        {R"({"save_clip_hotkey": "ctrl+banana"})", "save_clip_hotkey"},
     };
     for (const auto& [text, key] : bad) {
         const auto message = parse_error(text);

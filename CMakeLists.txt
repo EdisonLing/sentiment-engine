@@ -77,6 +77,7 @@ target_compile_features(sentiment-core INTERFACE cxx_std_20)
 
 add_library(sentiment-platform STATIC
     src/platform/filesystem_windows.cpp
+    src/platform/hotkey_windows.cpp
     src/platform/instance_lock_windows.cpp
     src/platform/process_windows.cpp
     src/platform/secure_random_windows.cpp
@@ -88,7 +89,7 @@ target_compile_features(sentiment-platform PUBLIC cxx_std_20)
 
 target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32)
+target_link_libraries(sentiment-platform PRIVATE bcrypt ole32 shell32 user32)
 
 add_library(sentiment-app STATIC
     src/app/console_listener.cpp

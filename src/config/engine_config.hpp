@@ -20,8 +20,8 @@ struct EngineConfig {
     std::filesystem::path recordings_directory;
     // arm the replay buffer as soon as the engine starts
     bool auto_arm = true;
-    // the key combination that saves a clip, e.g. "ctrl+alt+f10". its syntax is checked where the
-    // hotkey is registered
+    // the key combination that saves a clip, e.g. "ctrl+alt+f10" (the syntax of
+    // platform::parse_hotkey, which the config checks)
     std::string save_clip_hotkey = "ctrl+alt+f10";
 };
 

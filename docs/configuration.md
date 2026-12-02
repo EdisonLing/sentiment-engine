@@ -19,6 +19,6 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `black_video_files` | `"keep"` | with black video: `"keep"` leaves the MP4 as it is, `"extract_audio"` replaces each clip and recording with an `.m4a` of its audio |
 | `disabled_encoder_vendors` | `[]` | hardware encoders never to use, from `"nvidia"`, `"amd"`, `"intel"`, for a PC where one keeps failing. software encoding is the fallback and can't be turned off |
 | `auto_arm` | `true` | arm the replay buffer as soon as the engine starts |
-| `save_clip_hotkey` | `"ctrl+alt+f10"` | the key combination that saves a clip |
+| `save_clip_hotkey` | `"ctrl+alt+f10"` | the key combination that saves a clip, from anywhere. one or more of `ctrl`, `alt`, `shift`, `win` plus one key (a letter, a digit, `f1` to `f24`, or `space`, `enter`, `tab`, `escape`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `printscreen`), joined by `+`. a modifier is required. if another program already uses the combination the engine says so at startup and keeps running without the hotkey |
 
 `<Videos>` is the user's videos folder.

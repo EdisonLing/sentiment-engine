@@ -32,7 +32,7 @@ after engine is fully functional, optional plan to add OS-native transfer paths 
 - Turn engine events back into JSON pushes to the client
 
 ### Input / Hotkey Component
-user-configurable clip hotkey, calls SaveClip on the EIL directly so clipping works without the client
+user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configuration.md)), registered globally with Windows, calls SaveClip on the engine directly so clipping works without the client
 
 ---
 

@@ -54,11 +54,24 @@ sentiment_add_layer_tests(core
 sentiment_add_layer_tests(platform
     SOURCES
         filesystem_test.cpp
+        hotkey_test.cpp
         instance_lock_test.cpp
         process_test.cpp
         secure_random_test.cpp
     LIBRARIES
         sentiment-platform
+)
+
+# real key presses through the input queue, so they need an interactive desktop and run one at a
+# time (a registered combination is global)
+sentiment_add_layer_tests(platform
+    NAME platform-live
+    SOURCES
+        hotkey_live_test.cpp
+    LIBRARIES
+        sentiment-platform
+    LABELS live
+    PROPERTIES RUN_SERIAL TRUE
 )
 
 sentiment_add_layer_tests(ipc

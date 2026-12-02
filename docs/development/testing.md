@@ -17,12 +17,13 @@ tests mirror the engine's layers, lowest first:
 | Layer (label) | Library | Executable | Tests |
 |---|---|---|---|
 | core | `sentiment-core` | `sentiment-core-tests` | `engine_interface` |
-| platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem` (known folders, atomic replace), `process` |
+| platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem` (known folders, atomic replace), `hotkey` (the combination text and what it refuses), `process` |
 | ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
 | app | `sentiment-app` | `sentiment-app-tests` | `console_listener` (the lines printed for engine events, from several threads) |
 | config | `sentiment-config` | `sentiment-config-tests` | `engine_config` (every key, defaults, round trip, each refusal, first-run file creation) |
 | ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic) |
 | obs | `sentiment-obs` | `sentiment-obs-tests` | `encoder_choice`, `stop_reason`, `output_lifecycle`, `clip_save_lifecycle`, `event_thread`, `output_reaper`, `file_finisher`, `mp4_duration`, `obs_engine`, `recording_path` (pure logic and threads, with stand-in outputs for the engine; only libobs's headers, never its DLLs) |
+| platform (+ live) | `sentiment-platform` | `sentiment-platform-live-tests` | `hotkey_live` (a registered hotkey, pressed with real key input: once per press, refused when taken, freed when destroyed; needs an interactive desktop) |
 | obs (+ media) | `sentiment-obs` | `sentiment-obs-media-tests` | `audio_extractor` (taking the audio out of small generated MP4 files with FFmpeg: exact packets, the right track, no partial files left, the media deleted only after success; needs its DLLs from the libobs runtime, never starts libobs) |
 | obs (+ live) | `sentiment-obs` | `sentiment-obs-live-tests` | `obs_context` (libobs startup, required plugins, clean shutdown), `capture_encoder` (capture sources, encoder set), `obs_engine_live` (the engine on real capture and encoders: saved MP4 clips and recordings with hardware and software encoding, a clip cut off by a disarm, clean destruction, the audio extracted when the monitor is missing; they record for a few seconds each) |
 
