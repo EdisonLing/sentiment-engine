@@ -126,6 +126,81 @@ TEST(ObsEngineLiveTest, SavesARealClipWithSoftwareEncoding)
     record_and_save_a_clip(settings, folder);
 }
 
+// number of files in the folder, 0 if it doesn't exist
+std::size_t files_in(const std::filesystem::path& folder)
+{
+    std::size_t count = 0;
+    if (std::filesystem::exists(folder)) {
+        for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator{folder}) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+// records for the given time, saves a clip on a real replay buffer and disarms it after the gap,
+// then waits for the stop and for the outcome of the save
+void save_and_disarm(const LibobsReplaySettings& settings, std::chrono::seconds recorded,
+                     std::chrono::milliseconds gap, RecordingListener& listener)
+{
+    const ObsContext context{VideoSettings{}};
+    ObsEngine engine{make_libobs_replay_output_factory(context, settings)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+    std::this_thread::sleep_for(recorded);
+
+    engine.save_clip();
+    std::this_thread::sleep_for(gap);
+    engine.disarm_buffer();
+    ASSERT_TRUE(wait_for([&] {
+        return !listener.buffer_stops().empty() && !(listener.clips().empty() && listener.save_failures().empty());
+    }));
+}
+
+// guards against: a clip that is being written when the buffer is disarmed getting lost. libobs
+// finishes the clip while it destroys the output and signals saved as its last act, so an engine
+// that stops listening before destroying the output reports the clip as failed, or never
+// expected: the clip is reported once, as a valid MP4 in the folder, with the stop, and no failure
+// how: record 15 s, so writing the clip takes a moment, save, and disarm 25 ms later: libobs starts
+// writing at the next frame (under 17 ms at 60 fps) and is still writing when the stop comes
+TEST(ObsEngineLiveTest, FinishesAClipThatIsBeingWrittenWhenDisarmed)
+{
+    ClipFolder folder;
+    LibobsReplaySettings settings;
+    settings.directory = folder.path();
+    RecordingListener listener;
+    save_and_disarm(settings, 15s, 25ms, listener);
+
+    EXPECT_EQ(listener.buffer_stops(), std::vector{StopReason::requested});
+    EXPECT_TRUE(listener.save_failures().empty());
+    ASSERT_EQ(listener.clips().size(), 1u);
+    EXPECT_TRUE(looks_like_mp4(listener.clips()[0].path));
+    EXPECT_EQ(files_in(folder.path()), 1u);
+}
+
+// guards against: a save that the stop cut off (libobs drops it before writing) leaving the caller
+// waiting for the save timeout, or being reported as a clip that doesn't exist
+// expected: one outcome, matching the disk: no file and a write_failed, or (if a packet slipped in
+// between the two requests) the clip as above; never a timeout
+// how: save and disarm back to back
+TEST(ObsEngineLiveTest, ReportsASaveThatTheStopCutOff)
+{
+    ClipFolder folder;
+    LibobsReplaySettings settings;
+    settings.directory = folder.path();
+    RecordingListener listener;
+    save_and_disarm(settings, 4s, 0ms, listener);
+
+    EXPECT_EQ(listener.buffer_stops(), std::vector{StopReason::requested});
+    ASSERT_EQ(listener.clips().size() + listener.save_failures().size(), 1u);
+    if (listener.clips().empty()) {
+        EXPECT_EQ(listener.save_failures(), std::vector{sentiment::core::SaveFailure::write_failed});
+        EXPECT_EQ(files_in(folder.path()), 0u);
+    } else {
+        EXPECT_TRUE(looks_like_mp4(listener.clips()[0].path));
+    }
+}
+
 // guards against: the engine, its output, encoders or sources outliving the engine's destruction
 // with libobs still running, or leaking past libobs's shutdown
 // expected: destroying an armed engine stops it, reports one stop, and leaves no "were remaining"

@@ -55,7 +55,8 @@ enum class SaveFailure {
     // not final: libobs only logs save failures, so this stays only if a full disk can be told
     // apart
     disk_full,
-    // the clip file couldn't be created or written
+    // the clip file couldn't be created or written, or a disarm cut the save off before the backend
+    // started writing it
     write_failed,
     // the save didn't finish in time and was abandoned
     timed_out,

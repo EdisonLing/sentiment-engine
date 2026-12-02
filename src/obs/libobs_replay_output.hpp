@@ -37,11 +37,6 @@ struct CapturePipeline {
     EncoderSet encoders;
 };
 
-// releases a libobs output
-struct OutputRelease {
-    void operator()(obs_output* output) const noexcept;
-};
-
 // the replay buffer on libobs: its replay_buffer output, fed by the pipeline's encoders
 class LibobsReplayOutput final : public ReplayOutput {
 public:
@@ -50,24 +45,33 @@ public:
     LibobsReplayOutput(std::shared_ptr<CapturePipeline> pipeline, const LibobsReplaySettings& settings,
                        ReplayOutputEvents events);
 
-    // stops listening to libobs first, so no event arrives for a destroyed output, then destroys the
-    // output, which stops it if it still runs
+    // destroys the output, which stops it if it still runs and finishes a clip being written. the
+    // events keep arriving until it is gone, so that clip is reported
     ~LibobsReplayOutput() override;
 
-    // see ReplayOutput
+    // gives the output the pipeline's encoders and starts it; returns libobs's reason on failure
     std::optional<std::string> start() override;
+
+    // lets the output go of the video encoder and has the pipeline switch to the next one
     bool use_fallback_encoder() override;
+
+    // asks libobs to stop the output
     void stop() override;
+
+    // asks libobs to save a clip
     void save() override;
 
 private:
-    // the libobs signal handlers; data is the output they belong to
+    // the libobs stop signal; data is the output it belongs to
     static void on_stop_signal(void* data, calldata* params);
+
+    // the libobs saved signal; data is the output it belongs to
     static void on_saved_signal(void* data, calldata* params);
 
     std::shared_ptr<CapturePipeline> pipeline_;
     ReplayOutputEvents events_;
-    std::unique_ptr<obs_output, OutputRelease> output_;
+    // released by hand in the destructor: signal handlers use it until the output is destroyed
+    obs_output* output_ = nullptr;
 };
 
 // creates the capture pipeline, and returns the factory that makes the engine's replay outputs

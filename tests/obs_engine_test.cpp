@@ -132,15 +132,16 @@ TEST_F(ObsEngineTest, RefusesASecondSaveWhileOneIsRunning)
     EXPECT_NO_THROW(engine_->save_clip());
 }
 
-// guards against: a clip being lost because the buffer was disarmed while it was being written
-// expected: the stop and the clip are both reported, the clip after the stop, and the output is
-// destroyed
-// how: ask for a save, disarm, then report the stop before the clip, as libobs does when the
-// muxer is still writing
+// guards against: a clip being lost because the buffer was disarmed while it was being written.
+// libobs finishes the clip while it destroys the output and reports it as the last act, so an
+// engine that stops listening first, or destroys the output without waiting, never sees it
+// expected: the stop and then the clip are both reported, once each, and nothing else
+// how: ask for a save, disarm, report the stop; the stand-in finishes the clip while it is destroyed
 TEST_F(ObsEngineTest, FinishesASaveThatIsRunningWhenDisarmed)
 {
     control_->answer_save = false;
     control_->answer_stop = false;
+    control_->finish_save_on_destroy = true;
     engine_->arm_buffer();
     engine_->save_clip();
     engine_->disarm_buffer();
@@ -148,11 +149,39 @@ TEST_F(ObsEngineTest, FinishesASaveThatIsRunningWhenDisarmed)
     EXPECT_EQ(error_of([&] { engine_->save_clip(); }), EngineErrc::not_armed);
 
     control_->report_stopped(OBS_OUTPUT_SUCCESS);
-    ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
-    control_->report_saved("last.mp4");
     ASSERT_TRUE(wait_for([&] { return !listener_.clips().empty(); }));
-    EXPECT_EQ(listener_.clips()[0].path, "last.mp4");
+    EXPECT_EQ(listener_.buffer_stops(), std::vector{StopReason::requested});
+    EXPECT_EQ(listener_.clips().size(), 1u);
     EXPECT_TRUE(listener_.save_failures().empty());
+    EXPECT_FALSE(engine_->status().saving_clip);
+}
+
+// guards against: a save that the stop cut off (libobs never started writing it) leaving the
+// caller waiting for the whole save timeout
+// expected: once the output is gone the save is reported as failed (write_failed), well before the
+// save timeout
+// how: ask for a save, disarm, report the stop; the stand-in never reports the clip. the save
+// timeout is 5 s and the failure must arrive within 2 s
+TEST_F(ObsEngineTest, ReportsASaveThatTheStopCutOffWithoutWaitingForItsTimeout)
+{
+    ObsEngineSettings settings;
+    settings.stop_timeout = 200ms;
+    settings.save_timeout = 5s;
+    auto engine = std::make_unique<ObsEngine>(make_fake_replay_output_factory(control_), settings);
+    engine->set_listener(&listener_);
+    control_->answer_save = false;
+    control_->answer_stop = false;
+    engine->arm_buffer();
+    engine->save_clip();
+    engine->disarm_buffer();
+
+    const auto started = Clock::now();
+    control_->report_stopped(OBS_OUTPUT_SUCCESS);
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_LT(Clock::now() - started, 2s);
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::write_failed});
+    EXPECT_TRUE(listener_.clips().empty());
+    EXPECT_FALSE(engine->status().saving_clip);
 }
 
 TEST_F(ObsEngineTest, ReportsAnOutputThatStopsByItself)
@@ -238,6 +267,23 @@ TEST_F(ObsEngineTest, ArmWaitsForAStopInProgress)
     EXPECT_EQ(engine_->status().buffer, OutputState::active);
 }
 
+// guards against: a new output starting while the old one is still being destroyed, when both
+// would hold the shared encoders and the old one may still be writing a clip
+// expected: arming right after the stop waits until the old output is gone
+// how: make destroying the output take 300 ms, disarm, arm at once, and check that no output
+// existed when the new one was created
+TEST_F(ObsEngineTest, ArmWaitsForTheOldOutputToBeDestroyed)
+{
+    control_->destroy_delay_ms = 300;
+    engine_->arm_buffer();
+    engine_->disarm_buffer();
+    engine_->arm_buffer();
+
+    EXPECT_EQ(control_->created, 2);
+    EXPECT_EQ(control_->alive_at_last_create, 0);
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+}
+
 // guards against: an output that never answers a stop keeping the engine stuck as stopping, and
 // against that output's late answer, when it finally comes, stopping the next run
 // expected: at the stop timeout the engine reports the stop with reason unknown and can arm again;
@@ -276,29 +322,39 @@ TEST_F(ObsEngineTest, GivesUpOnASaveThatNeverFinishes)
 
 // guards against: the engine going away with an armed buffer or a clip still being written, which
 // loses the clip or leaves a stuck output behind
-// expected: the destructor stops the output and waits for the clip, which is reported before it
-// returns
-// how: save without an answer, destroy the engine, and let the clip arrive from another thread
-TEST_F(ObsEngineTest, DestructorStopsTheOutputAndWaitsForAClipBeingSaved)
+// expected: the destructor stops the output and the clip is reported before it returns
+// how: save without an answer and destroy the engine; the stand-in finishes the clip while it is
+// destroyed
+TEST_F(ObsEngineTest, DestructorStopsTheOutputAndReportsAClipBeingSaved)
 {
-    ObsEngineSettings settings;
-    settings.stop_timeout = 5s;
-    auto engine = std::make_unique<ObsEngine>(make_fake_replay_output_factory(control_), settings);
-    engine->set_listener(&listener_);
     control_->answer_save = false;
-    engine->arm_buffer();
-    engine->save_clip();
-
-    std::thread late_clip{[&] {
-        std::this_thread::sleep_for(100ms);
-        control_->report_saved("late.mp4");
-    }};
-    engine.reset();
-    late_clip.join();
+    control_->finish_save_on_destroy = true;
+    engine_->arm_buffer();
+    engine_->save_clip();
+    engine_.reset();
 
     EXPECT_EQ(listener_.buffer_stops(), std::vector{StopReason::requested});
-    ASSERT_EQ(listener_.clips().size(), 1u);
-    EXPECT_EQ(listener_.clips()[0].path, "late.mp4");
+    EXPECT_EQ(listener_.clips().size(), 1u);
+    EXPECT_EQ(control_->alive, 0);
+}
+
+// guards against: the engine going away while a save is still running and never reporting it,
+// when the save timeout is longer than the stop timeout the destructor waits for
+// expected: the save is reported as failed before the destructor returns
+// how: the output never answers, with a save timeout longer than the stop's
+TEST_F(ObsEngineTest, DestructorReportsASaveThatNeverFinishes)
+{
+    ObsEngineSettings settings;
+    settings.stop_timeout = 100ms;
+    settings.save_timeout = 600ms;
+    auto engine = std::make_unique<ObsEngine>(make_fake_replay_output_factory(control_), settings);
+    engine->set_listener(&listener_);
+    control_->stall = true;
+    engine->arm_buffer();
+    engine->save_clip();
+    engine.reset();
+
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::write_failed});
     EXPECT_EQ(control_->alive, 0);
 }
 

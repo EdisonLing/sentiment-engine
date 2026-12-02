@@ -97,7 +97,7 @@ designed but not callable yet: each entry moves up to [Commands](#commands) or [
 ### Behavior
 - `buffer.disarm`, `buffer.save` and `recording.stop` reply as soon as the request is accepted; the outcome arrives later as an event. every accepted request ends in exactly one event, even if capture stalls
 - a clip ends at the moment `buffer.save` arrives
-- disarming never loses a clip: a save in progress still finishes and sends its event
+- disarming never loses a clip that is being written: a save in progress still finishes and sends `clip.saved`. a save the disarm reached before the backend started writing it ends with `clip.save_failed` (`write_failed`), and no file exists
 - arming or starting while a stop is still finishing waits for it instead of failing
 - `engine.shutdown` will return `10001` busy while recording, and waits for a clip save in progress before exiting
 - events are JSON-RPC notifications sent to every client: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`

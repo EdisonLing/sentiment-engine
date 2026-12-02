@@ -12,36 +12,42 @@ namespace sentiment::test {
 // keeps every event the engine reports; callbacks come from engine threads, so it is locked
 class RecordingListener : public core::EngineListener {
 public:
+    // keeps the clip
     void on_clip_saved(const core::ClipInfo& clip) override
     {
         const std::lock_guard lock{mutex_};
         clips_.push_back(clip);
     }
 
+    // keeps the failure
     void on_clip_save_failed(core::SaveFailure failure) override
     {
         const std::lock_guard lock{mutex_};
         save_failures_.push_back(failure);
     }
 
+    // keeps the reason
     void on_buffer_stopped(core::StopReason reason) override
     {
         const std::lock_guard lock{mutex_};
         buffer_stops_.push_back(reason);
     }
 
+    // what was reported so far, oldest first
     std::vector<core::ClipInfo> clips() const
     {
         const std::lock_guard lock{mutex_};
         return clips_;
     }
 
+    // the save failures reported so far
     std::vector<core::SaveFailure> save_failures() const
     {
         const std::lock_guard lock{mutex_};
         return save_failures_;
     }
 
+    // the buffer stop reasons reported so far
     std::vector<core::StopReason> buffer_stops() const
     {
         const std::lock_guard lock{mutex_};

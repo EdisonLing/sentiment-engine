@@ -2,9 +2,12 @@
 
 #include "fake_replay_output.hpp"
 
+#include <gtest/gtest.h>
 #include <obs-defs.h>
 
+#include <chrono>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace sentiment::test {
@@ -20,7 +23,15 @@ public:
         ++control_->alive;
     }
 
-    ~FakeReplayOutput() override { --control_->alive; }
+    // finishes a clip being written, as libobs does while destroying the output
+    ~FakeReplayOutput() override
+    {
+        if (save_pending_ && control_->finish_save_on_destroy) {
+            control_->report_saved("clip.mp4");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{control_->destroy_delay_ms});
+        --control_->alive;
+    }
 
     std::optional<std::string> start() override
     {
@@ -53,13 +64,16 @@ public:
     void save() override
     {
         ++control_->saves;
+        save_pending_ = true;
         if (!control_->stall && control_->answer_save) {
+            save_pending_ = false;
             control_->report_saved("clip.mp4");
         }
     }
 
 private:
     std::shared_ptr<FakeReplayControl> control_;
+    bool save_pending_ = false;
 };
 
 } // namespace
@@ -67,6 +81,10 @@ private:
 // copies the events out, so the callback runs without the control's mutex
 void FakeReplayControl::report_stopped(int code)
 {
+    if (alive == 0) {
+        ADD_FAILURE() << "libobs can't report a stop from a destroyed output";
+        return;
+    }
     std::optional<sentiment::obs::ReplayOutputEvents> copy;
     {
         std::lock_guard lock{mutex};
@@ -77,6 +95,10 @@ void FakeReplayControl::report_stopped(int code)
 
 void FakeReplayControl::report_saved(const std::filesystem::path& path)
 {
+    if (alive == 0) {
+        ADD_FAILURE() << "libobs can't report a clip from a destroyed output";
+        return;
+    }
     std::optional<sentiment::obs::ReplayOutputEvents> copy;
     {
         std::lock_guard lock{mutex};
@@ -88,6 +110,7 @@ void FakeReplayControl::report_saved(const std::filesystem::path& path)
 sentiment::obs::ReplayOutputFactory make_fake_replay_output_factory(std::shared_ptr<FakeReplayControl> control)
 {
     return [control](sentiment::obs::ReplayOutputEvents events) {
+        control->alive_at_last_create = control->alive.load();
         ++control->created;
         {
             std::lock_guard lock{control->mutex};

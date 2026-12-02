@@ -36,13 +36,25 @@ public:
     // stops the replay buffer and waits, up to the stop timeout, for it and a clip save in progress
     ~ObsEngine() override;
 
-    // see core::Engine
+    // starts the replay output and waits for a stop in progress first; see core::Engine
     void arm_buffer() override;
+
+    // asks the replay output to stop; it ends with on_buffer_stopped
     void disarm_buffer() override;
+
+    // asks the replay output to save a clip; it ends with on_clip_saved or on_clip_save_failed
     void save_clip() override;
+
+    // not supported yet: always throws start_failed
     core::RecordingInfo start_recording() override;
+
+    // nothing can be recording yet: always throws not_recording
     void stop_recording() override;
+
+    // the replay buffer's state and whether a save is running
     core::EngineStatus status() const override;
+
+    // replaces the listener, once no callback to the old one is running
     void set_listener(core::EngineListener* listener) override;
 
 private:
@@ -54,6 +66,18 @@ private:
 
     // the stop timer ran out, on the event thread
     void on_stop_timeout();
+
+    // under the lock: takes the output out of the engine, to be retired. libobs finishes a clip
+    // being written while it destroys the output, so the output goes only after a stop
+    std::unique_ptr<ReplayOutput> take_output();
+
+    // destroys an output taken out (without the lock), then posts on_output_gone behind the
+    // events that destroying it produced
+    void retire(std::unique_ptr<ReplayOutput> output);
+
+    // an output is destroyed and every event it produced has been handled, on the event thread: a
+    // save that is still waiting can't finish any more, so it ends as failed
+    void on_output_gone();
 
     // the save timer ran out, on the event thread
     void on_save_timeout();
@@ -76,6 +100,9 @@ private:
     OutputLifecycle buffer_;
     ClipSaveLifecycle save_;
     std::unique_ptr<ReplayOutput> output_;
+    // outputs taken out and not yet gone; arming waits for them, so a new output never starts
+    // while the old one still holds the encoders
+    int retiring_ = 0;
     std::optional<EventThread::TimerId> stop_timer_;
     std::optional<EventThread::TimerId> save_timer_;
 

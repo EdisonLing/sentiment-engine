@@ -30,8 +30,9 @@ public:
     // first. throws already_armed, or start_failed with the backend's reason
     virtual void arm_buffer() = 0;
 
-    // async: stops the replay buffer, ending with on_buffer_stopped; a clip save in progress
-    // still finishes. throws not_armed if the buffer is stopped or already stopping
+    // async: stops the replay buffer, ending with on_buffer_stopped; a clip save in progress still
+    // finishes if the backend had started writing it, and otherwise ends with on_clip_save_failed
+    // (write_failed). throws not_armed if the buffer is stopped or already stopping
     virtual void disarm_buffer() = 0;
 
     // async: saves the buffered footage up to this moment as a clip, ending with on_clip_saved or
