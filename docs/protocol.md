@@ -173,7 +173,7 @@ a clip from `buffer.save` was written
 #### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists
 
-- params: `{"reason": "write_failed"}`, one of `disk_full`, `write_failed`, `timed_out`; `disk_full` is not final: libobs only logs save failures, so it stays only if the engine can tell a full disk apart
+- params: `{"reason": "write_failed"}`, one of `write_failed` (the file couldn't be written, or a disarm cut the save off; libobs only logs why, so a full disk isn't reported separately), `timed_out`
 
 #### `recording.stopped`
 a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing

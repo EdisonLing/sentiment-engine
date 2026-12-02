@@ -58,7 +58,7 @@ TEST(ClipSaveLifecycle, NothingToEndWhenIdle)
 {
     ClipSaveLifecycle save;
     EXPECT_FALSE(save.on_saved());
-    EXPECT_FALSE(save.on_failed(SaveFailure::disk_full));
+    EXPECT_FALSE(save.on_failed(SaveFailure::write_failed));
     EXPECT_FALSE(save.expire(kStart + 1h));
 }
 
@@ -90,7 +90,7 @@ TEST(ClipSaveLifecycle, AcceptsANewSaveAfterEachOutcome)
     ASSERT_TRUE(save.begin_save(kStart + 10s));
     ASSERT_TRUE(save.on_saved());
     EXPECT_TRUE(save.begin_save(kStart + 20s));
-    ASSERT_TRUE(save.on_failed(SaveFailure::disk_full));
+    ASSERT_TRUE(save.on_failed(SaveFailure::write_failed));
     EXPECT_TRUE(save.begin_save(kStart + 30s));
 }
 
