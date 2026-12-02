@@ -71,3 +71,6 @@ Testing/
 .vs/
 out/
 enc_temp_folder/
+
+# notes on bugs in other projects (OBS), kept private
+docs/external-bugs/

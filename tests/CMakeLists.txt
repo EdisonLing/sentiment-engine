@@ -100,6 +100,7 @@ sentiment_add_layer_tests(obs
     NAME obs-live
     OBS_RUNTIME
     SOURCES
+        capture_encoder_test.cpp
         obs_context_test.cpp
     LIBRARIES
         sentiment-obs

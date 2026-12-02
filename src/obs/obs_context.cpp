@@ -26,6 +26,11 @@ namespace {
 // set while an ObsContext exists; libobs has one global state per process
 std::atomic<bool> g_context_alive = false;
 
+// XXX(win-capture-hook-thread-joined-once): set once libobs has loaded its plugins, and never cleared:
+// libobs can't be started twice in one process, because win-capture joins its start-up thread only the first time and libobs never
+// unloads plugins, so a later context's thread can outlive it and read freed module data
+std::atomic<bool> g_plugins_loaded = false;
+
 // libobs types the engine creates; startup fails if a plugin that provides one didn't load
 struct RequiredType {
     std::string_view id;
@@ -70,6 +75,23 @@ std::vector<std::string> missing_types()
     return missing;
 }
 
+// XXX(shutdown-destroy-queue-order): waits until libobs has finished destroying everything released so far. releasing a source only
+// hands it to libobs's destruction thread, which calls the plugin's destroy, and some destroys
+// (monitor_capture) queue their cleanup on the graphics thread without waiting. obs_shutdown waits
+// for the graphics thread first and the destruction thread last, so that cleanup can arrive too
+// late to run: the capture leaks and its library (libobs-winrt) stays loaded, and the next libobs
+// start in the process crashes on it.
+// waiting for the destruction thread first, then the graphics thread, closes that gap. remove once
+// obs_shutdown does that itself
+void wait_for_released_objects_destroyed()
+{
+    // false when video or audio never started (a failed start), and then there is no graphics
+    // thread to wait for
+    if (obs_wait_for_destroy_queue()) {
+        obs_queue_task(OBS_TASK_GRAPHICS, [](void*) {}, nullptr, true);
+    }
+}
+
 } // namespace
 
 // each step that fails undoes the ones before it, so a failed start leaves no libobs state
@@ -78,6 +100,12 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
 {
     if (g_context_alive.exchange(true)) {
         throw std::logic_error{"ObsContext: libobs is already running in this process"};
+    }
+    // XXX(win-capture-hook-thread-joined-once): refuses the second start; remove with g_plugins_loaded once OBS joins its thread
+    // every time
+    if (g_plugins_loaded) {
+        g_context_alive = false;
+        throw std::logic_error{"ObsContext: libobs can't be started twice in one process, restart the process"};
     }
 
     try {
@@ -119,6 +147,7 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
 
         // false only means some plugin failed (e.g. NVENC without an NVIDIA GPU); what the
         // engine needs is checked by type below
+        g_plugins_loaded = true;
         obs_load_core_modules();
         obs_post_load_modules();
 
@@ -144,6 +173,7 @@ ObsContext::~ObsContext()
 // libobs logs while shutting down, so the handler stays until it's done
 void ObsContext::shut_down() noexcept
 {
+    wait_for_released_objects_destroyed();
     obs_shutdown();
     base_set_log_handler(nullptr, nullptr);
     g_context_alive = false;

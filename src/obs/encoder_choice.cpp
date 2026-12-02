@@ -3,10 +3,10 @@
 #include "obs/encoder_choice.hpp"
 
 #include <algorithm>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sentiment::obs {
 
@@ -24,15 +24,16 @@ constexpr std::string_view kPreferredEncoders[] = {
 
 } // namespace
 
-// the first preferred id that libobs offers
-std::optional<std::string_view> choose_video_encoder(std::span<const std::string> available)
+// the preferred ids that libobs offers, in preference order
+std::vector<std::string_view> video_encoder_candidates(std::span<const std::string> available)
 {
+    std::vector<std::string_view> candidates;
     for (const std::string_view id : kPreferredEncoders) {
         if (std::ranges::find(available, id) != available.end()) {
-            return id;
+            candidates.push_back(id);
         }
     }
-    return std::nullopt;
+    return candidates;
 }
 
 } // namespace sentiment::obs

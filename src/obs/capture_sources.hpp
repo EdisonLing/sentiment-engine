@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <string>
+
+struct obs_source;
+
+namespace sentiment::obs {
+
+class ObsContext;
+
+// what to do when the chosen monitor can't be captured (no display, or monitor_index is past the
+// last one)
+enum class MissingVideo {
+    // the engine can't start: screen footage is the product, and a file without it should never
+    // be a surprise
+    fail,
+    // keep going with black frames: libobs renders and encodes video either way, so recordings and
+    // clips work as usual, with a black video track next to the audio
+    black_video,
+};
+
+// what the engine captures
+struct CaptureSettings {
+    MissingVideo missing_video = MissingVideo::fail;
+    // which monitor, counted in libobs's own list of monitors from 0
+    std::size_t monitor_index = 0;
+    // the microphone's WASAPI device id, "default" for the default one, empty for no microphone
+    std::string microphone_device_id = "default";
+};
+
+// releases a libobs source
+struct SourceRelease {
+    void operator()(obs_source* source) const noexcept;
+};
+
+using SourcePtr = std::unique_ptr<obs_source, SourceRelease>;
+
+// the screen and audio libobs captures, connected to its video and audio channels so every output
+// and encoder gets them. a device that isn't there (no microphone, no sound output) is skipped:
+// libobs logs it and the rest keeps working
+class CaptureSources {
+public:
+    // creates the sources and puts them on libobs's channels; the context proves libobs is
+    // running, and must outlive this. throws std::runtime_error if a source type is missing, or
+    // if the monitor can't be captured while missing_video is fail
+    CaptureSources(const ObsContext& context, const CaptureSettings& settings);
+
+    // takes the sources off the channels and releases them; libobs finishes destroying them on its
+    // own threads, which ObsContext waits for before it shuts libobs down
+    ~CaptureSources();
+
+    CaptureSources(const CaptureSources&) = delete;
+    CaptureSources& operator=(const CaptureSources&) = delete;
+
+    // whether a monitor is being captured; false means black frames
+    bool has_video() const;
+
+private:
+    SourcePtr video_;
+    SourcePtr desktop_audio_;
+    SourcePtr microphone_;
+};
+
+} // namespace sentiment::obs

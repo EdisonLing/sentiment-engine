@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "log_capture.hpp"
 #include "obs/obs_context.hpp"
 #include "platform/process.hpp"
 
@@ -8,47 +9,11 @@
 #include <util/bmem.h>
 
 #include <filesystem>
-#include <mutex>
 #include <stdexcept>
-#include <string>
-#include <string_view>
-#include <vector>
 
 using sentiment::obs::ObsContext;
 using sentiment::obs::VideoSettings;
-
-namespace {
-
-// keeps every libobs log line; libobs logs from its own threads, so lines are locked
-class LogCapture {
-public:
-    // a handler for ObsContext that appends to this capture
-    sentiment::obs::LogHandler handler()
-    {
-        return [this](int, std::string_view message) {
-            const std::scoped_lock lock{mutex_};
-            lines_.emplace_back(message);
-        };
-    }
-
-    // true if any line contains text
-    bool contains(std::string_view text) const
-    {
-        const std::scoped_lock lock{mutex_};
-        for (const std::string& line : lines_) {
-            if (line.find(text) != std::string::npos) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-private:
-    mutable std::mutex mutex_;
-    std::vector<std::string> lines_;
-};
-
-} // namespace
+using sentiment::test::LogCapture;
 
 // guards against: the engine starting without a plugin it needs (e.g. a trimmed or missing plugin
 // stopping libobs from loading the rest), which would only show up when the user arms the buffer
@@ -80,15 +45,18 @@ TEST(ObsContextTest, RejectsSecondContext)
     EXPECT_TRUE(obs_initialized());
 }
 
-// guards against: the engine being unable to restart capture (e.g. after a settings change)
-// without restarting the process
-// expected: libobs starts again after a clean shutdown
-// how: start, stop and start a context in one process
-TEST(ObsContextTest, RestartsAfterShutdown)
+// XXX(win-capture-hook-thread-joined-once): goes with the one-start-per-process workaround; drop it with the workaround
+// guards against: libobs being started a second time in a process, which crashes. its win-capture
+// plugin joins its start-up thread only the first time, so a later context can end while that
+// thread still reads the module data libobs just freed (an access violation in
+// obs_find_module_file, a few runs in 100)
+// expected: a context after a finished one throws instead of starting libobs
+// how: start and stop a context, then try to start another
+TEST(ObsContextTest, RefusesToStartAgainAfterShutdown)
 {
     { const ObsContext first{VideoSettings{}}; }
-    const ObsContext second{VideoSettings{}};
-    EXPECT_TRUE(obs_initialized());
+    EXPECT_THROW(ObsContext{VideoSettings{}}, std::logic_error);
+    EXPECT_FALSE(obs_initialized());
 }
 
 // guards against: losing libobs's shutdown log, which is where it reports leaked objects

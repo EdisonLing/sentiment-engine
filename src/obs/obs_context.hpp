@@ -22,10 +22,13 @@ using LogHandler = std::function<void(int level, std::string_view message)>;
 
 // libobs started and ready for capture: video and audio set up, plugins loaded, and every type
 // the engine uses present. libobs is global, so only one may exist per process at a time.
-// construct and destroy it on the same thread, and destroy every libobs object first
+// XXX(win-capture-hook-thread-joined-once): it is also only one per process lifetime, since a
+// second start can crash in the win-capture plugin, so a changed setting means restarting the
+// process. construct and destroy it on the same thread, and destroy every libobs object first
 class ObsContext {
 public:
-    // starts libobs; throws std::runtime_error if it can't start or a required type is missing.
+    // starts libobs; throws std::runtime_error if it can't start or a required type is missing, and
+    // std::logic_error if libobs is running or already ran in this process.
     // sets the working directory to the executable's folder, since libobs finds its data and
     // plugins only relative to it (../../data, ../../core). without a log handler, warnings and
     // errors go to stderr
