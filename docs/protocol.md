@@ -168,7 +168,7 @@ the replay buffer stopped, after `buffer.disarm` or on its own
 #### `clip.saved`
 a clip from `buffer.save` was written
 
-- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is not final: libobs doesn't report a clip's length, so it stays only if the engine can measure it
+- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read)
 
 #### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists

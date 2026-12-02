@@ -26,7 +26,7 @@ struct EngineStatus {
 // a replay clip written to disk
 struct ClipInfo {
     std::filesystem::path path;
-    // not final: libobs doesn't report a clip's length, so this stays only if it can be measured
+    // read from the written file; 0 if the file's length can't be read
     std::chrono::milliseconds duration{0};
 };
 

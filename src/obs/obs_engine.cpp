@@ -2,6 +2,7 @@
 
 #include "obs/obs_engine.hpp"
 
+#include "obs/mp4_duration.hpp"
 #include "obs/recording_path.hpp"
 #include "obs/stop_reason.hpp"
 
@@ -339,7 +340,9 @@ void ObsEngine::on_output_saved(const std::filesystem::path& path)
     changed_.notify_all();
     lock.unlock();
 
-    notify([&](core::EngineListener& listener) { listener.on_clip_saved(core::ClipInfo{path}); });
+    // read after the lock is released, since it is file I/O
+    const core::ClipInfo clip{path, read_mp4_duration(path).value_or(std::chrono::milliseconds{0})};
+    notify([&](core::EngineListener& listener) { listener.on_clip_saved(clip); });
 }
 
 // the stuck output is destroyed after the report, so the report isn't held up by it

@@ -96,6 +96,9 @@ void record_and_save_a_clip(const LibobsSettings& settings, ClipFolder& folder)
         EXPECT_EQ(clip.extension(), ".mp4");
         EXPECT_GT(std::filesystem::file_size(clip), 10'000u);
         EXPECT_TRUE(looks_like_mp4(clip));
+        // the buffer had about 4 s, and a clip is never longer than what was recorded
+        EXPECT_GT(listener.clips()[0].duration, 2s);
+        EXPECT_LT(listener.clips()[0].duration, 8s);
 
         engine.disarm_buffer();
         ASSERT_TRUE(wait_for([&] { return !listener.buffer_stops().empty(); }));

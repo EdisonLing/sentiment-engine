@@ -111,6 +111,7 @@ add_library(sentiment-obs STATIC
     src/obs/libobs_recording_output.cpp
     src/obs/libobs_replay_output.cpp
     src/obs/obs_engine.cpp
+    src/obs/mp4_duration.cpp
     src/obs/output_lifecycle.cpp
     src/obs/output_reaper.cpp
     src/obs/recording_path.cpp

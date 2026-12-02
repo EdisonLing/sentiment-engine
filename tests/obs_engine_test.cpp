@@ -5,6 +5,7 @@
 #include "fake_replay_output.hpp"
 #include "recording_listener.hpp"
 #include "temp_directory.hpp"
+#include "test_mp4.hpp"
 
 #include <gtest/gtest.h>
 
@@ -120,6 +121,27 @@ TEST_F(ObsEngineTest, SavesAClipWithOneEvent)
     EXPECT_EQ(listener_.clips()[0].path, "clip.mp4");
     EXPECT_FALSE(engine_->status().saving_clip);
     EXPECT_TRUE(listener_.save_failures().empty());
+}
+
+// guards against: a clip reported with no length, or a clip that can't be read failing the report
+// expected: the clip's duration is the one in its file, and 0 when the file has none
+// how: report a saved file made with a 7 s movie header, then one that doesn't exist
+TEST_F(ObsEngineTest, ReportsTheClipLengthFromTheFile)
+{
+    const auto clip = directory_.path() / "clip.mp4";
+    sentiment::test::write_test_mp4(clip, 1000, 7000);
+    control_->answer_save = false;
+    engine_->arm_buffer();
+    engine_->save_clip();
+    control_->report_saved(clip);
+    ASSERT_TRUE(wait_for([&] { return listener_.clips().size() == 1; }));
+    EXPECT_EQ(listener_.clips()[0].path, clip);
+    EXPECT_EQ(listener_.clips()[0].duration, 7000ms);
+
+    engine_->save_clip();
+    control_->report_saved(directory_.path() / "missing.mp4");
+    ASSERT_TRUE(wait_for([&] { return listener_.clips().size() == 2; }));
+    EXPECT_EQ(listener_.clips()[1].duration, 0ms);
 }
 
 // guards against: two saves at once, which libobs would silently merge into one clip

@@ -90,6 +90,7 @@ sentiment_add_layer_tests(obs
         encoder_choice_test.cpp
         event_thread_test.cpp
         output_reaper_test.cpp
+        mp4_duration_test.cpp
         fake_replay_output.cpp
         obs_engine_test.cpp
         output_lifecycle_test.cpp
