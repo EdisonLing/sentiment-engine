@@ -192,13 +192,17 @@ void ObsEngine::set_listener(core::EngineListener* listener)
     listener_ = listener;
 }
 
-// a stop or an old output in the way is waited for, so a start never overlaps the output it follows
+// a stop or an old output in the way is waited for, so a start never overlaps the output it follows.
+// an old output that isn't destroyed within the destroy timeout fails the start
 template <typename OutputT>
 OutputLifecycle::StartResult ObsEngine::reserve_start(Slot<OutputT>& slot, std::unique_lock<std::mutex>& lock)
 {
+    const Clock::time_point give_up = Clock::now() + settings_.destroy_timeout;
     for (;;) {
         if (slot.retiring > 0) {
-            changed_.wait(lock);
+            if (changed_.wait_until(lock, give_up) == std::cv_status::timeout && slot.retiring > 0) {
+                throw EngineError{EngineErrc::start_failed, "the previous output is still being closed"};
+            }
             continue;
         }
         const OutputLifecycle::StartResult result = slot.lifecycle.begin_start();
@@ -413,10 +417,18 @@ void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
     std::unique_ptr<RecordingOutput> output = take_output(recording_);
     lock.unlock();
 
-    retire(std::move(output), &ObsEngine::on_recording_output_gone,
-           [this, info, reason = *reason] {
-               notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, reason); });
-           });
+    // normally reported once the output is destroyed. if that takes longer than the destroy
+    // timeout the timer reports it as timed_out instead, and the report that follows is dropped
+    auto report = std::make_shared<PendingReport>();
+    report->send = [this, info, reason = *reason](core::StopReason sent) {
+        notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, sent); });
+    };
+    report->reason = *reason;
+    report->timer = events_.post_after(settings_.destroy_timeout, [report] { report->fire(core::StopReason::timed_out); });
+    retire(std::move(output), &ObsEngine::on_recording_output_gone, [this, report] {
+        events_.cancel(report->timer);
+        report->fire(report->reason);
+    });
 }
 
 // the stuck output is destroyed after the report, so the report isn't held up by it; the file may

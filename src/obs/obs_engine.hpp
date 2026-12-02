@@ -26,6 +26,10 @@ struct ObsEngineSettings {
     std::chrono::milliseconds stop_timeout{10000};
     // a clip save that hasn't finished by then is abandoned and reported as timed out
     std::chrono::milliseconds save_timeout{10000};
+    // an output that isn't destroyed by then (libobs is stuck closing it) no longer holds up the
+    // report of a recording stop, which goes out as timed_out, and a start that was waiting for it
+    // fails. the engine's destructor can't give up: it frees what the output still uses
+    std::chrono::milliseconds destroy_timeout{10000};
     // where recordings are written; recording can't start while it is empty
     std::filesystem::path recordings_directory;
 };
@@ -102,6 +106,24 @@ private:
     // written while it destroys the output, so an output goes only after a stop
     template <typename OutputT>
     std::unique_ptr<OutputT> take_output(Slot<OutputT>& slot);
+
+    // a recording stop report that goes out once, either when the output is destroyed or when the
+    // destroy timeout runs out. only used on the event thread
+    struct PendingReport {
+        std::function<void(core::StopReason)> send;
+        core::StopReason reason = core::StopReason::unknown;
+        EventThread::TimerId timer = 0;
+        bool sent = false;
+
+        // sends the report with the reason, unless it already went out
+        void fire(core::StopReason with)
+        {
+            if (!sent) {
+                sent = true;
+                send(with);
+            }
+        }
+    };
 
     // hands an output taken out (without the lock) to the reaper. once it is destroyed, the event
     // thread runs then (if any), and the gone handler, behind the events that destroying the

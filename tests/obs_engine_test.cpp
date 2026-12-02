@@ -64,6 +64,7 @@ protected:
         ObsEngineSettings settings;
         settings.stop_timeout = 200ms;
         settings.save_timeout = 200ms;
+        settings.destroy_timeout = 1s;
         settings.recordings_directory = directory_.path();
         auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_, recording_), settings);
         engine->set_listener(&listener_);
@@ -641,6 +642,37 @@ TEST_F(ObsEngineTest, ASlowDestroyDoesNotDelayTheTimersOfTheOtherOutput)
     ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
     EXPECT_LT(Clock::now() - before, 700ms);
     EXPECT_EQ(listener_.buffer_stops(), std::vector{StopReason::timed_out});
+}
+
+// guards against: libobs hanging while it closes a recording's output, which would leave the stop
+// unreported for good, and every later start waiting for it
+// expected: at the destroy timeout the stop is reported as timed_out, the report that follows when
+// the output finally goes is dropped, and a start that was waiting for the output fails
+// how: make destroying the output take 1.2 s with a destroy timeout of 200 ms, stop, then start at
+// once, and wait for the late destroy
+TEST_F(ObsEngineTest, ReportsARecordingStopAsTimedOutWhenTheOutputWontClose)
+{
+    ObsEngineSettings settings;
+    settings.destroy_timeout = 200ms;
+    settings.recordings_directory = directory_.path();
+    ObsEngine engine{make_fake_output_factories(control_, recording_), settings};
+    engine.set_listener(&listener_);
+
+    recording_->destroy_delay_ms = 1200;
+    const auto started = engine.start_recording();
+    engine.stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.recordings()[0].first.path, started.path);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::timed_out);
+    EXPECT_EQ(recording_->alive, 1);
+
+    EXPECT_EQ(error_of([&] { engine.start_recording(); }), EngineErrc::start_failed);
+    EXPECT_EQ(recording_->created, 1);
+
+    ASSERT_TRUE(wait_for([&] { return recording_->alive == 0; }));
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(listener_.recordings().size(), 1u);
+    EXPECT_NO_THROW(engine.start_recording());
 }
 
 // guards against: a listener being destroyed while a callback into it is still running

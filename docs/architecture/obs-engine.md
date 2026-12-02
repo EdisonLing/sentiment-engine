@@ -14,11 +14,11 @@
 - a start may block while encoders start, with no lock held. a second start of the same output is refused meanwhile
 - a failed start steps down to the next video encoder and retries, but only while the other output is idle: the encoders are shared, and replacing one under a running output is unsafe
 - a stop is a request that ends with libobs's stop signal. if it hasn't ended after the stop timeout, the engine reports the stop as `timed_out` and lets go of the output; a late signal of that run is ignored (every run has a generation number)
-- a recording stop is reported after its output is destroyed, which is when the file is closed. a buffer stop is reported before, so a slow destroy doesn't hold it up
-- starting an output waits until the old one has been destroyed
+- a recording stop is reported after its output is destroyed, which is when the file is closed. if libobs hasn't finished destroying it by the destroy timeout, the stop is reported as `timed_out` instead (the file may be incomplete). a buffer stop is reported before the destroy, so a slow destroy doesn't hold it up
+- starting an output waits until the old one has been destroyed, and fails with `start_failed` if that takes longer than the destroy timeout
 - a clip save ends with libobs's saved signal, or fails as `write_failed` when the output is destroyed first, or as `timed_out` at the save timeout. libobs finishes a clip while destroying the output, so a disarm during a save still delivers the clip
 - the clip's duration is read from the file's movie header (`read_mp4_duration`), as libobs doesn't report it
-- the destructor stops both outputs, waits for them to be destroyed and reports every accepted save before it returns
+- the destructor stops both outputs, waits for them to be destroyed and reports every accepted save before it returns. it can't give up on a destroy that hangs, as the output still uses the pipeline that the engine's owner frees next
 
 ## workarounds
 libobs problems we work around are marked `XXX(<name>)` in the source (`grep -rn XXX src tests`): one libobs start per process, the win-capture hook thread that can be joined only once, the shutdown order of libobs's graphics and destruction queues, and `mp4_output` signalling stop before it closes its file
