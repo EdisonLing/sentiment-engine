@@ -123,6 +123,16 @@ while ($pending.Count -gt 0) {
 # libobs's CMake package needs SIMDe's headers (MIT), which only obs-deps has
 Copy-Item -Recurse -Force (Join-Path $SourceDir ".deps\obs-deps-$depsVersion-x64\include\simde") (Join-Path $installDir 'include')
 
-Write-Host "copied from obs-deps: $(($copied.Keys | Sort-Object) -join ', '), SIMDe headers"
+# the engine links FFmpeg's libavformat, libavcodec and libavutil (GPL-3.0-or-later, the build libobs
+# uses) to take the audio out of a file: their headers and import libraries, next to libobs's
+$depsRoot = Join-Path $SourceDir ".deps\obs-deps-$depsVersion-x64"
+foreach ($library in 'libavformat', 'libavcodec', 'libavutil') {
+    Copy-Item -Recurse -Force (Join-Path $depsRoot "include\$library") (Join-Path $installDir 'include')
+}
+foreach ($library in 'avformat', 'avcodec', 'avutil') {
+    Copy-Item -Force (Join-Path $depsRoot "lib\$library.lib") (Join-Path $installDir 'lib')
+}
+
+Write-Host "copied from obs-deps: $(($copied.Keys | Sort-Object) -join ', '), SIMDe and FFmpeg headers"
 Write-Host "libobs $Tag installed to $installDir"
 Write-Host "set SENTIMENT_LIBOBS_DIR to that folder (once): setx SENTIMENT_LIBOBS_DIR `"$installDir`""

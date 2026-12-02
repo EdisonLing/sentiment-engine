@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "test_media.hpp"
+
+extern "C" {
+#include <libavformat/avformat.h>
+}
+
+#include <memory>
+#include <stdexcept>
+
+namespace sentiment::test {
+
+namespace {
+
+// throws if the FFmpeg call returned an error
+void check(int code, const char* step)
+{
+    if (code < 0) {
+        throw std::runtime_error{std::string{"test media: "} + step};
+    }
+}
+
+struct InputClose {
+    void operator()(AVFormatContext* context) const noexcept { avformat_close_input(&context); }
+};
+
+// an output context that closes its file and frees itself
+struct OutputFree {
+    void operator()(AVFormatContext* context) const noexcept
+    {
+        if (context) {
+            avio_closep(&context->pb);
+            avformat_free_context(context);
+        }
+    }
+};
+
+// adds a stereo AAC-LC track at 48 kHz, which needs its two-byte AudioSpecificConfig
+void add_audio_track(AVFormatContext* output)
+{
+    AVStream* stream = avformat_new_stream(output, nullptr);
+    AVCodecParameters* parameters = stream->codecpar;
+    parameters->codec_type = AVMEDIA_TYPE_AUDIO;
+    parameters->codec_id = AV_CODEC_ID_AAC;
+    parameters->sample_rate = 48000;
+    av_channel_layout_default(&parameters->ch_layout, 2);
+    parameters->frame_size = 1024;
+    parameters->extradata = static_cast<std::uint8_t*>(av_mallocz(2 + AV_INPUT_BUFFER_PADDING_SIZE));
+    parameters->extradata[0] = 0x11;
+    parameters->extradata[1] = 0x90;
+    parameters->extradata_size = 2;
+    stream->time_base = AVRational{1, 48000};
+}
+
+// adds an MPEG-4 video track, small and at 25 frames per second
+void add_video_track(AVFormatContext* output)
+{
+    AVStream* stream = avformat_new_stream(output, nullptr);
+    AVCodecParameters* parameters = stream->codecpar;
+    parameters->codec_type = AVMEDIA_TYPE_VIDEO;
+    parameters->codec_id = AV_CODEC_ID_MPEG4;
+    parameters->width = 64;
+    parameters->height = 48;
+    stream->time_base = AVRational{1, 25};
+}
+
+// writes one packet with the payload to the stream
+void write_packet(AVFormatContext* output, int stream_index, std::int64_t pts, std::int64_t duration,
+                  const std::string& payload)
+{
+    AVPacket* packet = av_packet_alloc();
+    check(av_new_packet(packet, static_cast<int>(payload.size())), "can't allocate a packet");
+    std::copy(payload.begin(), payload.end(), packet->data);
+    packet->stream_index = stream_index;
+    packet->pts = pts;
+    packet->dts = pts;
+    packet->duration = duration;
+    packet->flags |= AV_PKT_FLAG_KEY;
+    const int result = av_interleaved_write_frame(output, packet);
+    av_packet_free(&packet);
+    check(result, "can't write a packet");
+}
+
+} // namespace
+
+std::string test_audio_payload(int track, int index)
+{
+    return "audio-" + std::to_string(track) + "-" + std::to_string(index) + std::string(index % 7, '.');
+}
+
+void write_test_media(const std::filesystem::path& path, const TestMedia& media)
+{
+    AVFormatContext* raw = nullptr;
+    const std::string name = path.string();
+    check(avformat_alloc_output_context2(&raw, nullptr, "mp4", name.c_str()), "can't create the output");
+    const std::unique_ptr<AVFormatContext, OutputFree> output{raw};
+
+    int video_index = -1;
+    if (media.video) {
+        add_video_track(output.get());
+        video_index = static_cast<int>(output->nb_streams) - 1;
+    }
+    const int first_audio = static_cast<int>(output->nb_streams);
+    for (int track = 0; track < media.audio_tracks; ++track) {
+        add_audio_track(output.get());
+    }
+
+    check(avio_open(&output->pb, name.c_str(), AVIO_FLAG_WRITE), "can't open the file");
+    check(avformat_write_header(output.get(), nullptr), "can't write the header");
+    // the muxer may change the time bases while writing the header
+    for (int i = 0; i < media.audio_packets; ++i) {
+        for (int track = 0; track < media.audio_tracks; ++track) {
+            const AVRational base = output->streams[first_audio + track]->time_base;
+            write_packet(output.get(), first_audio + track, av_rescale_q(i * 1024, AVRational{1, 48000}, base),
+                         av_rescale_q(1024, AVRational{1, 48000}, base), test_audio_payload(track, i));
+        }
+        if (video_index >= 0) {
+            const AVRational base = output->streams[video_index]->time_base;
+            write_packet(output.get(), video_index, av_rescale_q(i * 1024, AVRational{1, 48000}, base),
+                         av_rescale_q(1024, AVRational{1, 48000}, base), "video-frame");
+        }
+    }
+    check(av_write_trailer(output.get()), "can't finish the file");
+}
+
+MediaContents read_media_contents(const std::filesystem::path& path)
+{
+    AVFormatContext* raw = nullptr;
+    const std::string name = path.string();
+    check(avformat_open_input(&raw, name.c_str(), nullptr, nullptr), "can't open the file");
+    const std::unique_ptr<AVFormatContext, InputClose> input{raw};
+    check(avformat_find_stream_info(input.get(), nullptr), "can't read the streams");
+
+    MediaContents contents;
+    contents.tracks = static_cast<int>(input->nb_streams);
+    int first_audio = -1;
+    for (unsigned i = 0; i < input->nb_streams; ++i) {
+        if (input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+            ++contents.audio_tracks;
+            if (first_audio < 0) {
+                first_audio = static_cast<int>(i);
+            }
+        }
+    }
+    AVPacket* packet = av_packet_alloc();
+    while (av_read_frame(input.get(), packet) >= 0) {
+        if (packet->stream_index == first_audio) {
+            contents.first_audio_packets.emplace_back(reinterpret_cast<const char*>(packet->data),
+                                                      static_cast<std::size_t>(packet->size));
+        }
+        av_packet_unref(packet);
+    }
+    av_packet_free(&packet);
+    return contents;
+}
+
+} // namespace sentiment::test

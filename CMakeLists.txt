@@ -37,6 +37,17 @@ foreach(obs_target IN ITEMS OBS::libobs OBS::w32-pthreads)
     )
 endforeach()
 
+# FFmpeg's libraries from obs-deps (GPL-3.0-or-later, like the build libobs uses), copied next to
+# libobs by scripts/build-libobs.ps1; the engine uses them to take the audio out of a file. their
+# DLLs ship in the libobs runtime
+foreach(ffmpeg_library IN ITEMS avformat avcodec avutil)
+    add_library(ffmpeg::${ffmpeg_library} UNKNOWN IMPORTED)
+    set_target_properties(ffmpeg::${ffmpeg_library} PROPERTIES
+        IMPORTED_LOCATION "${SENTIMENT_LIBOBS_DIR}/lib/${ffmpeg_library}.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${SENTIMENT_LIBOBS_DIR}/include"
+    )
+endforeach()
+
 # libobs finds its data and plugins relative to the working directory (../../data, ../../core),
 # so executables that load it run from bin/64bit inside a copy of its install layout. the copy is
 # per build config, and only changed files are copied again
@@ -101,6 +112,7 @@ if(WIN32)
 endif()
 
 add_library(sentiment-obs STATIC
+    src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp
     src/obs/clip_save_lifecycle.cpp
     src/obs/encoder_choice.cpp
@@ -122,7 +134,7 @@ target_include_directories(sentiment-obs PUBLIC src)
 
 target_compile_features(sentiment-obs PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs sentiment-platform)
+target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs ffmpeg::avformat ffmpeg::avcodec ffmpeg::avutil sentiment-platform)
 
 add_executable(sentiment-engine
     src/main.cpp

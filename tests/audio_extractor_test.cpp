@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "obs/audio_extractor.hpp"
+
+#include "temp_directory.hpp"
+#include "test_media.hpp"
+#include "test_mp4.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using sentiment::obs::extract_audio;
+using sentiment::test::read_media_contents;
+using sentiment::test::test_audio_payload;
+using sentiment::test::TempDirectory;
+using sentiment::test::TestMedia;
+using sentiment::test::write_file;
+using sentiment::test::write_test_media;
+
+// whether any file with the audio's name (a half-written one included) exists next to it
+bool anything_left_of(const std::filesystem::path& audio)
+{
+    for (const auto& entry : std::filesystem::directory_iterator{audio.parent_path()}) {
+        if (entry.path().filename().string().starts_with(audio.filename().string())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// guards against: an extraction that re-encodes, drops packets or keeps the picture, so the sound
+// of a clip changes or the "audio" file is still a video
+// expected: the M4A has one audio track whose packets are the original's, byte for byte and in
+// order, and the media file is untouched
+// how: write an MP4 with video and audio whose audio packets are recognizable, extract, and read
+// both files back. the extractor's own read-back check (packet count) can't fail on a file FFmpeg
+// wrote correctly, so no test breaks it: it guards against muxer bugs
+TEST(AudioExtractorTest, CopiesTheAudioPacketsExactlyAndNothingElse)
+{
+    TempDirectory directory;
+    const auto media = directory.path() / "clip.mp4";
+    const auto audio = directory.path() / "clip.m4a";
+    write_test_media(media, TestMedia{});
+
+    extract_audio(media, audio);
+
+    const auto extracted = read_media_contents(audio);
+    EXPECT_EQ(extracted.tracks, 1);
+    EXPECT_EQ(extracted.audio_tracks, 1);
+    ASSERT_EQ(extracted.first_audio_packets.size(), 50u);
+    for (int i = 0; i < 50; ++i) {
+        EXPECT_EQ(extracted.first_audio_packets[i], test_audio_payload(0, i)) << "packet " << i;
+    }
+    EXPECT_EQ(read_media_contents(media).tracks, 2);
+    EXPECT_FALSE(anything_left_of(audio.parent_path() / "clip.m4a.part"));
+}
+
+// guards against: picking the wrong track, so a recording with a microphone and a desktop track
+// loses the track the user expects
+// expected: the first audio track is the one extracted
+// how: an MP4 with two audio tracks, packets recognizable per track
+TEST(AudioExtractorTest, TakesTheFirstAudioTrack)
+{
+    TempDirectory directory;
+    const auto media = directory.path() / "two.mp4";
+    const auto audio = directory.path() / "two.m4a";
+    write_test_media(media, TestMedia{false, 2, 10});
+
+    extract_audio(media, audio);
+
+    const auto extracted = read_media_contents(audio);
+    ASSERT_EQ(extracted.first_audio_packets.size(), 10u);
+    EXPECT_EQ(extracted.first_audio_packets[3], test_audio_payload(0, 3));
+}
+
+// guards against: a failed extraction leaving a file that looks like a result, or one that hides
+// the original, since the caller deletes the media file after a success
+// expected: every failure throws, and no file with the audio's name or a partial one exists after
+// how: a missing file, a file that isn't media, an MP4 without audio, an MP4 whose audio track has
+// no packets (the muxer drops the track), an output folder that doesn't exist, and an audio path
+// that is a non-empty folder, which fails only at the end, after the partial file is written
+TEST(AudioExtractorTest, FailsCleanlyWithoutLeavingAFile)
+{
+    TempDirectory directory;
+    const auto audio = directory.path() / "out.m4a";
+
+    EXPECT_THROW(extract_audio(directory.path() / "missing.mp4", audio), std::runtime_error);
+
+    write_file(directory.path() / "text.mp4", "this is not a media file");
+    EXPECT_THROW(extract_audio(directory.path() / "text.mp4", audio), std::runtime_error);
+
+    write_test_media(directory.path() / "silent.mp4", TestMedia{true, 0, 10});
+    EXPECT_THROW(extract_audio(directory.path() / "silent.mp4", audio), std::runtime_error);
+
+    write_test_media(directory.path() / "empty.mp4", TestMedia{true, 1, 0});
+    EXPECT_THROW(extract_audio(directory.path() / "empty.mp4", audio), std::runtime_error);
+
+    write_test_media(directory.path() / "good.mp4", TestMedia{});
+    EXPECT_THROW(extract_audio(directory.path() / "good.mp4", directory.path() / "no folder" / "out.m4a"),
+                 std::runtime_error);
+
+    const auto taken = directory.path() / "taken.m4a";
+    std::filesystem::create_directory(taken);
+    write_file(taken / "inside", "x");
+    EXPECT_THROW(extract_audio(directory.path() / "good.mp4", taken), std::runtime_error);
+    EXPECT_FALSE(std::filesystem::exists(directory.path() / "taken.m4a.part"));
+
+    EXPECT_FALSE(anything_left_of(audio));
+}
+
+TEST(AudioExtractorTest, ReplacesAnOldFileAtTheAudioPath)
+{
+    TempDirectory directory;
+    const auto media = directory.path() / "clip.mp4";
+    const auto audio = directory.path() / "clip.m4a";
+    write_test_media(media, TestMedia{false, 1, 5});
+    write_file(audio, "old contents");
+
+    extract_audio(media, audio);
+
+    EXPECT_EQ(read_media_contents(audio).first_audio_packets.size(), 5u);
+}
+
+} // namespace

@@ -101,6 +101,21 @@ sentiment_add_layer_tests(obs
         OBS::libobs
 )
 
+# media tests: FFmpeg reading and writing real files, which needs its DLLs from the libobs runtime
+# but never starts libobs
+sentiment_add_layer_tests(obs
+    NAME obs-media
+    OBS_RUNTIME
+    SOURCES
+        audio_extractor_test.cpp
+        test_media.cpp
+    LIBRARIES
+        sentiment-obs
+        ffmpeg::avformat
+        ffmpeg::avcodec
+        ffmpeg::avutil
+)
+
 sentiment_add_layer_tests(obs
     NAME obs-live
     OBS_RUNTIME
