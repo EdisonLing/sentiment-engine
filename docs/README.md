@@ -5,7 +5,8 @@ building and testing live at the repo root ([BUILDING.md](../BUILDING.md), [TEST
 - [protocol.md](protocol.md): finding, connecting to and commanding a running engine
 
 ### Engine internals
-how the shipped engine works, in `architecture/`. none yet; the [README](../README.md) architecture section is the overview for now
+how the shipped engine works, in `architecture/`. the [README](../README.md) architecture section is the overview
+- [architecture/obs-engine.md](architecture/obs-engine.md): the libobs engine: its pieces, threads and rules
 
 ### Developing the engine
 dev-only tooling and process, nothing that ships, in `development/`
