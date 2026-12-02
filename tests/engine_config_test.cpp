@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "config/engine_config.hpp"
+
+#include "platform/filesystem.hpp"
+#include "temp_directory.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <string>
+
+namespace {
+
+using namespace std::chrono_literals;
+using sentiment::config::ConfigError;
+using sentiment::config::config_to_text;
+using sentiment::config::default_config;
+using sentiment::config::EngineConfig;
+using sentiment::config::load_or_create_config;
+using sentiment::config::parse_config;
+using sentiment::obs::BlackVideoFiles;
+using sentiment::obs::EncoderVendor;
+using sentiment::obs::MissingVideo;
+using sentiment::test::TempDirectory;
+
+// the defaults every test starts from, under a made-up videos folder
+EngineConfig defaults()
+{
+    return default_config("C:\\Users\\someone\\Videos");
+}
+
+// the message of the ConfigError that parsing the text throws, or nothing if it doesn't throw
+std::optional<std::string> parse_error(const std::string& text)
+{
+    try {
+        parse_config(text, defaults());
+    } catch (const ConfigError& error) {
+        return error.what();
+    }
+    return std::nullopt;
+}
+
+// reads a whole file
+std::string read_text(const std::filesystem::path& path)
+{
+    std::ifstream file{path, std::ios::binary};
+    return std::string{std::istreambuf_iterator<char>{file}, {}};
+}
+
+TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
+{
+    const EngineConfig config = defaults();
+    EXPECT_EQ(config.libobs.clip_directory, std::filesystem::path{"C:\\Users\\someone\\Videos\\Sentiment\\Clips"});
+    EXPECT_EQ(config.recordings_directory,
+              std::filesystem::path{"C:\\Users\\someone\\Videos\\Sentiment\\Recordings"});
+    EXPECT_EQ(config.libobs.buffer_length, 30s);
+    EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
+    EXPECT_TRUE(config.auto_arm);
+    EXPECT_EQ(config.save_clip_hotkey, "ctrl+alt+f10");
+}
+
+TEST(EngineConfigTest, ReadsEveryKey)
+{
+    const EngineConfig config = parse_config(R"({
+        "clip_directory": "D:\\Clips",
+        "recordings_directory": "D:\\Recordings",
+        "buffer_length_seconds": 45,
+        "video_bitrate_kbps": 12000,
+        "audio_bitrate_kbps": 192,
+        "monitor_index": 2,
+        "microphone_device_id": "abc",
+        "missing_video": "black_video",
+        "black_video_files": "extract_audio",
+        "disabled_encoder_vendors": ["nvidia", "intel"],
+        "auto_arm": false,
+        "save_clip_hotkey": "ctrl+shift+f9"
+    })",
+                                             defaults());
+
+    EXPECT_EQ(config.libobs.clip_directory, std::filesystem::path{"D:\\Clips"});
+    EXPECT_EQ(config.recordings_directory, std::filesystem::path{"D:\\Recordings"});
+    EXPECT_EQ(config.libobs.buffer_length, 45s);
+    EXPECT_EQ(config.libobs.encoder.video_bitrate_kbps, 12000u);
+    EXPECT_EQ(config.libobs.encoder.audio_bitrate_kbps, 192u);
+    EXPECT_EQ(config.libobs.capture.monitor_index, 2u);
+    EXPECT_EQ(config.libobs.capture.microphone_device_id, "abc");
+    EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::black_video);
+    EXPECT_EQ(config.libobs.capture.black_video_files, BlackVideoFiles::extract_audio);
+    EXPECT_EQ(config.libobs.encoder.disabled_vendors, (std::vector{EncoderVendor::nvidia, EncoderVendor::intel}));
+    EXPECT_FALSE(config.auto_arm);
+    EXPECT_EQ(config.save_clip_hotkey, "ctrl+shift+f9");
+}
+
+TEST(EngineConfigTest, KeysLeftOutKeepTheDefaults)
+{
+    const EngineConfig config = parse_config(R"({"buffer_length_seconds": 10})", defaults());
+    EXPECT_EQ(config.libobs.buffer_length, 10s);
+    EXPECT_EQ(config.libobs.clip_directory, defaults().libobs.clip_directory);
+    EXPECT_TRUE(config.auto_arm);
+
+    EXPECT_EQ(config_to_text(parse_config("{}", defaults())), config_to_text(defaults()));
+}
+
+// guards against: a setting that is written but read back differently (an enum off by one, a
+// folder with non-ASCII letters mangled by the code page), so saving the config changes it
+// expected: reading the text of a config gives the same config, for one that sets every key to a
+// non-default value, with a vendor list in an order other than the enum's, and for the defaults
+// how: compares the text of the config after a round trip with the text before it
+TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
+{
+    EngineConfig config = defaults();
+    config.libobs.clip_directory = std::filesystem::path{u8"D:\\Clips\u00e9 \u30af\u30ea\u30c3\u30d7"};
+    config.recordings_directory = "D:\\Rec";
+    config.libobs.buffer_length = 90s;
+    config.libobs.encoder.video_bitrate_kbps = 5000;
+    config.libobs.encoder.audio_bitrate_kbps = 96;
+    config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
+    config.libobs.capture.monitor_index = 1;
+    config.libobs.capture.microphone_device_id = "";
+    config.libobs.capture.missing_video = MissingVideo::black_video;
+    config.libobs.capture.black_video_files = BlackVideoFiles::extract_audio;
+    config.auto_arm = false;
+    config.save_clip_hotkey = "alt+f1";
+
+    const std::string text = config_to_text(config);
+    EXPECT_EQ(config_to_text(parse_config(text, defaults())), text);
+    EXPECT_EQ(parse_config(text, defaults()).libobs.clip_directory, config.libobs.clip_directory);
+    EXPECT_EQ(parse_config(text, defaults()).libobs.encoder.disabled_vendors, config.libobs.encoder.disabled_vendors);
+    EXPECT_EQ(config_to_text(parse_config(config_to_text(defaults()), defaults())), config_to_text(defaults()));
+}
+
+TEST(EngineConfigTest, ListsAVendorOnceHoweverOftenItIsNamed)
+{
+    const EngineConfig config =
+        parse_config(R"({"disabled_encoder_vendors": ["amd", "amd", "nvidia"]})", defaults());
+    EXPECT_EQ(config.libobs.encoder.disabled_vendors, (std::vector{EncoderVendor::amd, EncoderVendor::nvidia}));
+}
+
+// guards against: a bad config being half used, or a typo ignored without a trace, so the engine
+// runs with settings the user didn't mean
+// expected: each of these is refused with a message that names the key and what is wrong
+// how: parse a file with one bad key at a time
+TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
+{
+    EXPECT_NE(parse_error("not json at all")->find("not valid json"), std::string::npos);
+    EXPECT_NE(parse_error("[1, 2]")->find("one json object"), std::string::npos);
+    EXPECT_NE(parse_error("")->find("not valid json"), std::string::npos);
+
+    const auto typo = parse_error(R"({"buffer_lenght_seconds": 30})");
+    ASSERT_TRUE(typo);
+    EXPECT_NE(typo->find("buffer_lenght_seconds"), std::string::npos);
+    EXPECT_NE(typo->find("buffer_length_seconds"), std::string::npos);
+
+    const struct {
+        const char* text;
+        const char* key;
+    } bad[] = {
+        {R"({"clip_directory": "Clips"})", "clip_directory"},
+        {R"({"clip_directory": ""})", "clip_directory"},
+        {R"({"clip_directory": 5})", "clip_directory"},
+        {R"({"recordings_directory": "relative\\path"})", "recordings_directory"},
+        {R"({"buffer_length_seconds": 0})", "buffer_length_seconds"},
+        {R"({"buffer_length_seconds": 601})", "buffer_length_seconds"},
+        {R"({"buffer_length_seconds": 30.5})", "buffer_length_seconds"},
+        {R"({"buffer_length_seconds": "30"})", "buffer_length_seconds"},
+        {R"({"video_bitrate_kbps": 0})", "video_bitrate_kbps"},
+        {R"({"audio_bitrate_kbps": 1000000})", "audio_bitrate_kbps"},
+        {R"({"monitor_index": -1})", "monitor_index"},
+        {R"({"monitor_index": 64})", "monitor_index"},
+        {R"({"microphone_device_id": true})", "microphone_device_id"},
+        {R"({"missing_video": "ignore"})", "missing_video"},
+        {R"({"black_video_files": "delete"})", "black_video_files"},
+        {R"({"disabled_encoder_vendors": "nvidia"})", "disabled_encoder_vendors"},
+        {R"({"disabled_encoder_vendors": ["apple"]})", "disabled_encoder_vendors"},
+        {R"({"auto_arm": "yes"})", "auto_arm"},
+        {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
+        {R"({"save_clip_hotkey": 7})", "save_clip_hotkey"},
+    };
+    for (const auto& [text, key] : bad) {
+        const auto message = parse_error(text);
+        ASSERT_TRUE(message) << text;
+        EXPECT_NE(message->find(key), std::string::npos) << text << " -> " << *message;
+    }
+}
+
+// guards against: a missing config stopping the engine on its first run, or an existing config
+// being overwritten
+// expected: no file creates one (and its folder) with the defaults and returns them; an existing
+// file is read and left byte for byte as it was
+// how: load from a folder that doesn't exist yet, edit the created file, load again
+TEST(EngineConfigTest, CreatesTheFileOnFirstRunAndNeverOverwritesIt)
+{
+    TempDirectory directory;
+    const auto path = directory.path() / "Sentiment" / "engine-config.json";
+
+    const EngineConfig first = load_or_create_config(path, defaults());
+    EXPECT_EQ(config_to_text(first), config_to_text(defaults()));
+    ASSERT_TRUE(std::filesystem::exists(path));
+    EXPECT_FALSE(std::filesystem::exists(path.string() + ".tmp"));
+
+    const std::string edited = "{\n  \"buffer_length_seconds\": 12\n}\n";
+    std::ofstream{path, std::ios::binary} << edited;
+    const EngineConfig second = load_or_create_config(path, defaults());
+    EXPECT_EQ(second.libobs.buffer_length, 12s);
+    EXPECT_EQ(read_text(path), edited);
+}
+
+// guards against: an error that doesn't say which file to fix
+// expected: the message names the file and the key
+// how: load a file with a bad value
+TEST(EngineConfigTest, NamesTheFileWhenItsContentIsRefused)
+{
+    TempDirectory directory;
+    const auto path = directory.path() / "engine-config.json";
+    std::ofstream{path, std::ios::binary} << R"({"auto_arm": 3})";
+
+    try {
+        load_or_create_config(path, defaults());
+        FAIL() << "expected a ConfigError";
+    } catch (const ConfigError& error) {
+        const std::string message = error.what();
+        EXPECT_NE(message.find("engine-config.json"), std::string::npos) << message;
+        EXPECT_NE(message.find("auto_arm"), std::string::npos) << message;
+    }
+}
+
+TEST(EngineConfigTest, TheDefaultPathIsInTheSentimentFolderOfTheLocalAppData)
+{
+    const auto path = sentiment::config::default_config_path();
+    EXPECT_EQ(path.parent_path(), sentiment::platform::local_app_data_dir() / "Sentiment");
+    EXPECT_EQ(path.extension(), ".json");
+}
+
+} // namespace

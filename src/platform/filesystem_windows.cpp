@@ -13,18 +13,33 @@
 
 namespace sentiment::platform {
 
+namespace {
+
 // asks the shell for the known folder; the path buffer is ours to free
-std::filesystem::path local_app_data_dir()
+std::filesystem::path known_folder(const KNOWNFOLDERID& id)
 {
     PWSTR raw = nullptr;
-    const HRESULT result =
-        ::SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &raw);
+    const HRESULT result = ::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &raw);
     // the buffer must be freed even when the call fails
     const std::unique_ptr<wchar_t, decltype(&::CoTaskMemFree)> owner{raw, &::CoTaskMemFree};
     if (FAILED(result)) {
         throw std::system_error{result, std::system_category(), "SHGetKnownFolderPath"};
     }
     return std::filesystem::path{raw};
+}
+
+} // namespace
+
+// the shell's local app data folder
+std::filesystem::path local_app_data_dir()
+{
+    return known_folder(FOLDERID_LocalAppData);
+}
+
+// the shell's videos folder
+std::filesystem::path videos_dir()
+{
+    return known_folder(FOLDERID_Videos);
 }
 
 // MoveFileExW with REPLACE_EXISTING is an atomic rename on the same volume

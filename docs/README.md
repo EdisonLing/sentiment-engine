@@ -2,6 +2,7 @@
 building and testing live at the repo root ([BUILDING.md](../BUILDING.md), [TESTING.md](../TESTING.md))
 
 ### Using the engine
+- [configuration.md](configuration.md): the config file and every setting in it
 - [protocol.md](protocol.md): finding, connecting to and commanding a running engine
 
 ### Engine internals

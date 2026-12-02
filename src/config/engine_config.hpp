@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "obs/libobs_output.hpp"
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace sentiment::config {
+
+// everything the user can set about the engine, read from the config file at startup. a change
+// takes effect the next time the engine starts
+struct EngineConfig {
+    // what libobs captures and encodes, and where replay clips go and how long the buffer is
+    obs::LibobsSettings libobs;
+    // where recordings are written; created when the first one starts
+    std::filesystem::path recordings_directory;
+    // arm the replay buffer as soon as the engine starts
+    bool auto_arm = true;
+    // the key combination that saves a clip, e.g. "ctrl+alt+f10". its syntax is checked where the
+    // hotkey is registered
+    std::string save_clip_hotkey = "ctrl+alt+f10";
+};
+
+// a config file the engine can't use; what() names the file's key and what is wrong with it
+class ConfigError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// the settings used for every key a config file leaves out. clips and recordings go in folders
+// under the user's videos folder
+EngineConfig default_config(const std::filesystem::path& videos_directory);
+
+// where this build's engine keeps its config file: %LOCALAPPDATA%\Sentiment\engine-config-dev.json
+// for dev builds, engine-config.json otherwise
+std::filesystem::path default_config_path();
+
+// reads a config from json text: keys that are present replace the defaults, keys that are left
+// out keep them. throws ConfigError for text that isn't a json object, a key it doesn't know (a
+// typo would otherwise be ignored without a trace), a value of the wrong type or out of range, or
+// a folder that isn't an absolute path (the engine changes its working directory, so a relative
+// one would point somewhere else)
+EngineConfig parse_config(std::string_view text, const EngineConfig& defaults);
+
+// the config as readable json text with every key, which parse_config reads back to the same
+// config
+std::string config_to_text(const EngineConfig& config);
+
+// reads the config file. if there is none, writes the defaults to it (creating its folder) so the
+// user has a file to edit, and returns them. throws ConfigError for a file parse_config rejects,
+// with the file's path in the message, and std::filesystem::filesystem_error if the file can't be
+// read or written
+EngineConfig load_or_create_config(const std::filesystem::path& path, const EngineConfig& defaults);
+
+} // namespace sentiment::config

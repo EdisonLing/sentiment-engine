@@ -16,6 +16,7 @@
 
 using sentiment::platform::local_app_data_dir;
 using sentiment::platform::replace_file;
+using sentiment::platform::videos_dir;
 using sentiment::test::BlockingReader;
 using sentiment::test::TempDirectory;
 
@@ -41,6 +42,13 @@ TEST(LocalAppDataDir, IsAnExistingAbsoluteFolder)
     const auto dir = local_app_data_dir();
     EXPECT_TRUE(dir.is_absolute()) << dir;
     EXPECT_TRUE(std::filesystem::is_directory(dir)) << dir;
+}
+
+// the folder may not exist yet, or have been moved and renamed, so only its shape is checked
+TEST(VideosDir, IsAnAbsolutePath)
+{
+    const std::filesystem::path path = videos_dir();
+    EXPECT_TRUE(path.is_absolute());
 }
 
 TEST(FileReplacement, MovesFileToNewPath)

@@ -35,8 +35,10 @@ Use `--preset release` for an optimized build. The first configure takes a few m
 ## Run
 
 ```
-build\Debug\sentiment-engine.exe
+build\rundir\Debug\bin\64bit\sentiment-engine.exe
 ```
+
+The engine runs from there because libobs finds its data and plugins relative to the executable. It reads its config on start (created with defaults on the first run, see [docs/configuration.md](docs/configuration.md)), arms the replay buffer, and prints a line for each clip saved.
 
 Stop it with Ctrl+C, or from another terminal with `build\Debug\sentiment-ctl.exe stop`. If a build fails to link because `sentiment-engine.exe` is in use, run that command first. `sentiment-ctl ping` checks that the engine is responding.
 

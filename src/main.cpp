@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "app/console_listener.hpp"
+#include "config/engine_config.hpp"
+#include "core/engine_error.hpp"
 #include "ipc/discovery.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
+#include "obs/libobs_output.hpp"
+#include "obs/obs_context.hpp"
+#include "obs/obs_engine.hpp"
+#include "platform/filesystem.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/process.hpp"
 #include "platform/secure_random.hpp"
@@ -41,8 +48,9 @@ constexpr std::chrono::seconds kShutdownGrace{5};
 
 } // namespace
 
-// takes the single-instance lock, starts the IPC server on a free port, publishes how to reach
-// it, and runs the event loop until a shutdown finishes
+// takes the single-instance lock, reads the config, starts libobs and the engine (arming the replay
+// buffer if the config says so), starts the IPC server on a free port, publishes how to reach it,
+// and runs the event loop until a shutdown finishes
 int main()
 {
     try {
@@ -51,6 +59,31 @@ int main()
         if (!lock.acquired()) {
             std::cerr << "sentiment-engine is already running\n";
             return 1;
+        }
+
+        // read first, so a config the engine can't use is reported before anything starts
+        const std::filesystem::path config_path = sentiment::config::default_config_path();
+        const sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
+            config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
+        std::cout << "config: " << config_path.string() << std::endl;
+
+        // declared in the order they are built, so they are destroyed in the reverse: the engine
+        // finishes its outputs and reports to the console before libobs shuts down
+        const sentiment::obs::ObsContext obs_context{sentiment::obs::VideoSettings{}};
+        sentiment::app::ConsoleEngineListener console{std::cout};
+        sentiment::obs::ObsEngineSettings engine_settings;
+        engine_settings.recordings_directory = config.recordings_directory;
+        sentiment::obs::ObsEngine engine{sentiment::obs::make_libobs_output_factories(obs_context, config.libobs),
+                                         engine_settings};
+        engine.set_listener(&console);
+        if (config.auto_arm) {
+            try {
+                engine.arm_buffer();
+                std::cout << "replay buffer armed" << std::endl;
+            } catch (const sentiment::core::EngineError& e) {
+                // the engine stays up: the buffer can be armed later
+                std::cerr << "can't arm the replay buffer: " << e.what() << std::endl;
+            }
         }
 
         net::io_context ioc;

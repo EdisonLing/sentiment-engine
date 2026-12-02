@@ -83,6 +83,21 @@ sentiment_add_layer_tests(ctl
         sentiment-control
 )
 
+sentiment_add_layer_tests(app
+    SOURCES
+        console_listener_test.cpp
+    LIBRARIES
+        sentiment-app
+)
+
+sentiment_add_layer_tests(config
+    SOURCES
+        engine_config_test.cpp
+    LIBRARIES
+        sentiment-config
+        sentiment-platform
+)
+
 # fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
 sentiment_add_layer_tests(obs
     SOURCES
@@ -142,4 +157,4 @@ add_test(NAME LayerIncludes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_layer_includes.cmake
 )
 
-set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs")
+set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs;config;app")
