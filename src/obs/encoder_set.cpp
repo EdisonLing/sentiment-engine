@@ -40,7 +40,7 @@ void EncoderRelease::operator()(obs_encoder* encoder) const noexcept
 // the video encoder is the first candidate libobs creates; the audio encoder must exist
 EncoderSet::EncoderSet(const ObsContext& /*context*/, const EncoderSettings& settings)
     : settings_{settings},
-      candidates_{video_encoder_candidates(available_h264_encoders())}
+      candidates_{video_encoder_candidates(available_h264_encoders(), settings.disabled_vendors)}
 {
     while (current_ < candidates_.size() && !(video_ = create_video_encoder(candidates_[current_]))) {
         ++current_;

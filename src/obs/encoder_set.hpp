@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "obs/encoder_choice.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -18,6 +20,8 @@ class ObsContext;
 struct EncoderSettings {
     std::uint32_t video_bitrate_kbps = 8000;
     std::uint32_t audio_bitrate_kbps = 160;
+    // hardware encoders never to use, e.g. when one keeps failing on this PC
+    std::vector<EncoderVendor> disabled_vendors;
 };
 
 // releases a libobs encoder

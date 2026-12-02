@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+using sentiment::obs::EncoderVendor;
 using sentiment::obs::video_encoder_candidates;
 using Ids = std::vector<std::string_view>;
 
@@ -36,4 +37,21 @@ TEST(EncoderChoiceTest, EmptyWhenNothingUsableIsOffered)
     const std::vector<std::string> available{"ffmpeg_aac", "obs_nvenc_h264_soft"};
     EXPECT_TRUE(video_encoder_candidates(available).empty());
     EXPECT_TRUE(video_encoder_candidates({}).empty());
+}
+
+// guards against: a user who turned a vendor's encoder off still getting it, so a failing hardware
+// encoder keeps breaking their recordings
+// expected: the disabled vendors' encoders are left out and the order of the rest stays; software
+// is never left out
+// how: offer every encoder and disable each vendor in turn, then all of them
+TEST(EncoderChoiceTest, LeavesOutDisabledVendors)
+{
+    const std::vector<std::string> available{"obs_x264", "obs_qsv11_v2", "h264_texture_amf", "obs_nvenc_h264_tex"};
+    const std::vector<EncoderVendor> nvidia{EncoderVendor::nvidia};
+    const std::vector<EncoderVendor> amd_and_intel{EncoderVendor::amd, EncoderVendor::intel};
+    const std::vector<EncoderVendor> all{EncoderVendor::nvidia, EncoderVendor::amd, EncoderVendor::intel};
+
+    EXPECT_EQ(video_encoder_candidates(available, nvidia), (Ids{"h264_texture_amf", "obs_qsv11_v2", "obs_x264"}));
+    EXPECT_EQ(video_encoder_candidates(available, amd_and_intel), (Ids{"obs_nvenc_h264_tex", "obs_x264"}));
+    EXPECT_EQ(video_encoder_candidates(available, all), Ids{"obs_x264"});
 }

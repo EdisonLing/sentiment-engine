@@ -17,6 +17,8 @@
 using sentiment::obs::CaptureSettings;
 using sentiment::obs::CaptureSources;
 using sentiment::obs::EncoderSet;
+using sentiment::obs::EncoderSettings;
+using sentiment::obs::EncoderVendor;
 using sentiment::obs::MissingVideo;
 using sentiment::obs::ObsContext;
 using sentiment::obs::VideoSettings;
@@ -173,6 +175,19 @@ TEST(EncoderSetTest, SteppingDownEndsAtSoftwareAndStaysThere)
     EXPECT_NE(encoders.video(), nullptr);
     EXPECT_FALSE(encoders.use_next_video_encoder());
     EXPECT_EQ(encoders.video_encoder_id(), "obs_x264");
+}
+
+// guards against: disabling every hardware vendor still leaving a hardware encoder in use
+// expected: the video encoder is x264, with nothing to step down to
+// how: create the set with all three vendors disabled
+TEST(EncoderSetTest, UsesSoftwareWhenEveryHardwareVendorIsDisabled)
+{
+    const ObsContext context{VideoSettings{}};
+    EncoderSettings settings;
+    settings.disabled_vendors = {EncoderVendor::nvidia, EncoderVendor::amd, EncoderVendor::intel};
+    EncoderSet encoders{context, settings};
+    EXPECT_EQ(encoders.video_encoder_id(), "obs_x264");
+    EXPECT_FALSE(encoders.use_next_video_encoder());
 }
 
 TEST(EncoderSetTest, LeavesNothingBehind)
