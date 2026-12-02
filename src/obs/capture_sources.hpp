@@ -23,9 +23,20 @@ enum class MissingVideo {
     black_video,
 };
 
+// what to do with the files of a clip or recording whose video is black because the monitor
+// couldn't be captured (see MissingVideo)
+enum class BlackVideoFiles {
+    // the MP4 as it is, with a black video track next to the audio
+    keep,
+    // an M4A of the audio instead, as the picture has nothing to show
+    extract_audio,
+};
+
 // what the engine captures
 struct CaptureSettings {
     MissingVideo missing_video = MissingVideo::fail;
+    // only used with missing_video black_video
+    BlackVideoFiles black_video_files = BlackVideoFiles::keep;
     // which monitor, counted in libobs's own list of monitors from 0
     std::size_t monitor_index = 0;
     // the microphone's WASAPI device id, "default" for the default one, empty for no microphone

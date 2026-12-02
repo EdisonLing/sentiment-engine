@@ -382,3 +382,49 @@ TEST(ObsEngineLiveTest, DestroyingARecordingEngineLeavesNothingBehind)
     EXPECT_FALSE(log.contains("were remaining"));
     EXPECT_EQ(bnum_allocs(), allocations_before);
 }
+
+// guards against: the black video setting leaving MP4 files with a black picture where the user
+// asked for audio only, or an extraction that loses the clip or the recording
+// expected: with the monitor missing, black video and extract_audio, the clip and the recording are
+// reported as .m4a files that are non-empty, hold no video, and have their MP4 deleted
+// how: ask for a monitor that doesn't exist, run the real engine with the buffer armed and a
+// recording going, save a clip, stop both, and look at the files and the folders
+TEST(ObsEngineLiveTest, ExtractsTheAudioWhenTheMonitorIsMissing)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.capture.monitor_index = 99;
+    settings.capture.missing_video = sentiment::obs::MissingVideo::black_video;
+    settings.capture.black_video_files = sentiment::obs::BlackVideoFiles::extract_audio;
+    settings.clip_directory = folder.path() / "clips";
+    ObsEngineSettings engine_settings;
+    engine_settings.recordings_directory = folder.path() / "recordings";
+    const ObsContext context{VideoSettings{}};
+    RecordingListener listener;
+    {
+        ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+        engine.set_listener(&listener);
+        engine.arm_buffer();
+        engine.start_recording();
+        std::this_thread::sleep_for(4s);
+
+        engine.save_clip();
+        ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+        engine.stop_recording();
+        ASSERT_TRUE(wait_for([&] { return !listener.recordings().empty(); }));
+        engine.disarm_buffer();
+        ASSERT_TRUE(wait_for([&] { return !listener.buffer_stops().empty(); }));
+    }
+    ASSERT_EQ(listener.clips().size(), 1u);
+    ASSERT_EQ(listener.recordings().size(), 1u);
+    const auto clip = listener.clips()[0].path;
+    const auto recording = listener.recordings()[0].first.path;
+    for (const auto& file : {clip, recording}) {
+        EXPECT_EQ(file.extension(), ".m4a");
+        EXPECT_GT(std::filesystem::file_size(file), 1'000u);
+        EXPECT_TRUE(looks_like_mp4(file));
+        std::filesystem::path media = file;
+        EXPECT_FALSE(std::filesystem::exists(media.replace_extension(".mp4")));
+    }
+    EXPECT_GT(listener.clips()[0].duration, 2s);
+}

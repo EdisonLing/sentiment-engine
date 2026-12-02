@@ -2,6 +2,7 @@
 
 #include "obs/libobs_output.hpp"
 
+#include "obs/audio_extractor.hpp"
 #include "obs/libobs_recording_output.hpp"
 #include "obs/libobs_replay_output.hpp"
 
@@ -97,6 +98,9 @@ OutputFactories make_libobs_output_factories(const ObsContext& context, const Li
 {
     auto pipeline = std::make_shared<CapturePipeline>(context, settings);
     OutputFactories factories;
+    if (!pipeline->sources.has_video() && settings.capture.black_video_files == BlackVideoFiles::extract_audio) {
+        factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
+    }
     factories.replay = [pipeline, settings](ReplayOutputEvents events) {
         return std::make_unique<LibobsReplayOutput>(pipeline, settings, std::move(events));
     };

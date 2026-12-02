@@ -7,6 +7,7 @@
 - outputs: `LibobsReplayOutput` (libobs `replay_buffer`) and `LibobsRecordingOutput` (libobs `mp4_output`, a hybrid MP4 that survives a crash), both built on `LibobsOutputHandle`. `ObsEngine` only sees the `Output` interface in `output.hpp`, created through factories, so the same rules are tested with stand-in outputs on any machine
 - `OutputLifecycle` and `ClipSaveLifecycle`: the state machines (stopped, starting, active, stopping) and the save in progress, with the deadline of their watchdogs. pure logic, no threads
 - `EventThread`: one thread that runs listener callbacks and watchdog timers in order. libobs calls our signal handlers while holding its own locks, so a handler only records what happened and posts it here; everything that takes the engine's locks or calls libobs again runs on this thread
+- `FileFinisher`: one thread for the file work after a clip or recording is finished: reading a clip's length, and taking the audio out of the file when the video is black (`extract_audio`, a stream copy of the first audio track into an M4A with FFmpeg's libavformat, written to a partial file and read back before it takes its name)
 - `OutputReaper`: one thread that destroys outputs. destroying a libobs output joins its muxer thread and can take long, so it never runs on the event thread, where it would hold up every timer and event
 
 ## rules
@@ -18,6 +19,7 @@
 - starting an output waits until the old one has been destroyed, and fails with `start_failed` if that takes longer than the destroy timeout
 - a clip save ends with libobs's saved signal, or fails as `write_failed` when the output is destroyed first, or as `timed_out` at the save timeout. libobs finishes a clip while destroying the output, so a disarm during a save still delivers the clip
 - the clip's duration is read from the file's movie header (`read_mp4_duration`), as libobs doesn't report it
+- with no monitor to capture (`missing_video` black_video) and `black_video_files` set to `extract_audio`, a finished clip or recording is replaced by an M4A of its audio, and that file is reported. the MP4 is deleted only after the M4A is complete; if the extraction fails the MP4 is kept and reported. a recording that was reported `timed_out` is never extracted, as its file may still be open
 - the destructor stops both outputs, waits for them to be destroyed and reports every accepted save before it returns. it can't give up on a destroy that hangs, as the output still uses the pipeline that the engine's owner frees next
 
 ## workarounds

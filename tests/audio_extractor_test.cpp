@@ -16,6 +16,7 @@
 namespace {
 
 using sentiment::obs::extract_audio;
+using sentiment::obs::replace_media_with_audio;
 using sentiment::test::read_media_contents;
 using sentiment::test::test_audio_payload;
 using sentiment::test::TempDirectory;
@@ -125,6 +126,27 @@ TEST(AudioExtractorTest, ReplacesAnOldFileAtTheAudioPath)
     extract_audio(media, audio);
 
     EXPECT_EQ(read_media_contents(audio).first_audio_packets.size(), 5u);
+}
+
+// guards against: deleting footage when the audio couldn't be taken out of it, or leaving the
+// original next to a good M4A
+// expected: on success the M4A has the media's name with .m4a, the media is gone and the M4A's path
+// is returned; on failure nothing changes and the media's path is returned
+// how: one MP4 with audio, one without
+TEST(AudioExtractorTest, ReplacesTheMediaOnlyWhenTheAudioWasExtracted)
+{
+    TempDirectory directory;
+    const auto with_audio = directory.path() / "a.mp4";
+    write_test_media(with_audio, TestMedia{});
+    EXPECT_EQ(replace_media_with_audio(with_audio), directory.path() / "a.m4a");
+    EXPECT_FALSE(std::filesystem::exists(with_audio));
+    EXPECT_EQ(read_media_contents(directory.path() / "a.m4a").first_audio_packets.size(), 50u);
+
+    const auto silent = directory.path() / "b.mp4";
+    write_test_media(silent, TestMedia{true, 0, 10});
+    EXPECT_EQ(replace_media_with_audio(silent), silent);
+    EXPECT_TRUE(std::filesystem::exists(silent));
+    EXPECT_FALSE(std::filesystem::exists(directory.path() / "b.m4a"));
 }
 
 } // namespace

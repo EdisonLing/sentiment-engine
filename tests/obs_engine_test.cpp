@@ -12,6 +12,7 @@
 #include <obs-defs.h>
 
 #include <atomic>
+#include <filesystem>
 #include <chrono>
 #include <fstream>
 #include <future>
@@ -673,6 +674,189 @@ TEST_F(ObsEngineTest, ReportsARecordingStopAsTimedOutWhenTheOutputWontClose)
     std::this_thread::sleep_for(100ms);
     EXPECT_EQ(listener_.recordings().size(), 1u);
     EXPECT_NO_THROW(engine.start_recording());
+}
+
+// the file the test's finish function makes of a finished file: next to it, with another extension
+std::filesystem::path finished_name(const std::filesystem::path& file)
+{
+    std::filesystem::path finished = file;
+    return finished.replace_extension(".m4a");
+}
+
+// guards against: a clip reported with the file it was before the engine's finish step, or with the
+// length of the finished file instead of the one it was saved as
+// expected: clip.saved carries the path the finish function returned and the length read from the
+// saved file, and the finish function ran once, on a thread other than the test's
+// how: save a clip whose file has a 7 s movie header, finish it into an .m4a name
+TEST_F(ObsEngineTest, ReportsTheFinishedFileOfAClip)
+{
+    const auto clip = directory_.path() / "clip.mp4";
+    sentiment::test::write_test_mp4(clip, 1000, 7000);
+    std::atomic<int> calls = 0;
+    std::atomic<bool> on_test_thread = false;
+    const auto test_thread = std::this_thread::get_id();
+    auto factories = make_fake_output_factories(control_);
+    factories.finish_file = [&](const std::filesystem::path& file) {
+        ++calls;
+        on_test_thread = std::this_thread::get_id() == test_thread;
+        return finished_name(file);
+    };
+    ObsEngine engine{std::move(factories)};
+    engine.set_listener(&listener_);
+
+    control_->answer_save = false;
+    engine.arm_buffer();
+    engine.save_clip();
+    control_->report_saved(clip);
+    ASSERT_TRUE(wait_for([&] { return listener_.clips().size() == 1; }));
+    EXPECT_EQ(listener_.clips()[0].path, finished_name(clip));
+    EXPECT_EQ(listener_.clips()[0].duration, 7000ms);
+    EXPECT_EQ(calls, 1);
+    EXPECT_FALSE(on_test_thread);
+    engine.set_listener(nullptr);
+}
+
+// guards against: a recording's file being finished (and the original deleted) while libobs still
+// has it open, or after the stop was already reported with the original path
+// expected: the finish function runs once, after the output is destroyed, and the stop is reported
+// with the finished path
+// how: finish function that notes how many outputs are alive when it runs
+TEST_F(ObsEngineTest, FinishesARecordingOnlyAfterTheOutputIsGone)
+{
+    std::atomic<int> alive_at_finish = -1;
+    std::atomic<int> calls = 0;
+    auto factories = make_fake_output_factories(control_, recording_);
+    factories.finish_file = [&](const std::filesystem::path& file) {
+        alive_at_finish = recording_->alive.load();
+        ++calls;
+        return finished_name(file);
+    };
+    ObsEngineSettings settings;
+    settings.recordings_directory = directory_.path();
+    ObsEngine engine{std::move(factories), settings};
+    engine.set_listener(&listener_);
+    recording_->destroy_delay_ms = 150;
+
+    const auto started = engine.start_recording();
+    engine.stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.recordings()[0].first.path, finished_name(started.path));
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::requested);
+    EXPECT_EQ(alive_at_finish, 0);
+    EXPECT_EQ(calls, 1);
+    engine.set_listener(nullptr);
+}
+
+// guards against: a recording that the destroy timeout already reported being finished afterwards,
+// which would delete a file the client was told about, and that file still being written
+// expected: the timed_out report names the original path, and the finish function never runs
+// how: destroy takes 1 s with a destroy timeout of 200 ms, then wait for the late destroy
+TEST_F(ObsEngineTest, DoesNotFinishARecordingThatWasReportedAsTimedOut)
+{
+    std::atomic<int> calls = 0;
+    auto factories = make_fake_output_factories(control_, recording_);
+    factories.finish_file = [&](const std::filesystem::path& file) {
+        ++calls;
+        return finished_name(file);
+    };
+    ObsEngineSettings settings;
+    settings.destroy_timeout = 200ms;
+    settings.recordings_directory = directory_.path();
+    ObsEngine engine{std::move(factories), settings};
+    engine.set_listener(&listener_);
+    recording_->destroy_delay_ms = 1000;
+
+    const auto started = engine.start_recording();
+    engine.stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.recordings()[0].first.path, started.path);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::timed_out);
+
+    ASSERT_TRUE(wait_for([&] { return recording_->alive == 0; }));
+    std::this_thread::sleep_for(150ms);
+    EXPECT_EQ(calls, 0);
+    EXPECT_EQ(listener_.recordings().size(), 1u);
+    engine.set_listener(nullptr);
+}
+
+// guards against: slow file work holding up the event thread (and with it every timer), or being
+// cut short or lost when the engine is destroyed
+// expected: while a finish takes 600 ms a stuck stop of the buffer still ends at its 200 ms
+// timeout, and destroying the engine meanwhile waits and still reports the recording
+// how: finish function that sleeps; stop a recording, then disarm a buffer that never stops
+TEST_F(ObsEngineTest, SlowFileWorkNeitherBlocksTheTimersNorGetsLost)
+{
+    auto factories = make_fake_output_factories(control_, recording_);
+    factories.finish_file = [&](const std::filesystem::path& file) {
+        std::this_thread::sleep_for(600ms);
+        return finished_name(file);
+    };
+    ObsEngineSettings settings;
+    settings.stop_timeout = 200ms;
+    settings.recordings_directory = directory_.path();
+    auto engine = std::make_unique<ObsEngine>(std::move(factories), settings);
+    engine->set_listener(&listener_);
+
+    const auto started = engine->start_recording();
+    engine->arm_buffer();
+    control_->stall = true;
+    engine->stop_recording();
+    const auto before = Clock::now();
+    engine->disarm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
+    EXPECT_LT(Clock::now() - before, 450ms);
+    EXPECT_TRUE(listener_.recordings().empty());
+
+    engine.reset();
+    ASSERT_EQ(listener_.recordings().size(), 1u);
+    EXPECT_EQ(listener_.recordings()[0].first.path, finished_name(started.path));
+}
+
+// guards against: a finish function that throws losing the report, or leaving the engine waiting
+// for a result that never comes
+// expected: the original file is reported, and the engine can be destroyed
+// how: a finish function that always throws
+TEST_F(ObsEngineTest, ReportsTheOriginalFileWhenFinishingItThrows)
+{
+    auto factories = make_fake_output_factories(control_, recording_);
+    factories.finish_file = [](const std::filesystem::path&) -> std::filesystem::path {
+        throw std::runtime_error{"finish failed"};
+    };
+    ObsEngineSettings settings;
+    settings.recordings_directory = directory_.path();
+    auto engine = std::make_unique<ObsEngine>(std::move(factories), settings);
+    engine->set_listener(&listener_);
+
+    const auto started = engine->start_recording();
+    engine->stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.recordings()[0].first.path, started.path);
+    EXPECT_EQ(listener_.recordings()[0].second, StopReason::requested);
+    engine.reset();
+}
+
+// guards against: the engine being destroyed while libobs finishes a clip as it destroys the output
+// (its last act), so the file work is submitted after the engine started shutting its threads
+// down and the clip is never reported
+// expected: the clip is reported, with the finished path, before the destructor returns
+// how: disarm by destroying the engine with a save pending that the output finishes on destroy
+TEST_F(ObsEngineTest, DestructorWaitsForFileWorkOfAClipSavedWhileDestroying)
+{
+    auto factories = make_fake_output_factories(control_);
+    factories.finish_file = [](const std::filesystem::path& file) {
+        std::this_thread::sleep_for(100ms);
+        return finished_name(file);
+    };
+    auto engine = std::make_unique<ObsEngine>(std::move(factories));
+    engine->set_listener(&listener_);
+    control_->answer_save = false;
+    control_->finish_save_on_destroy = true;
+    engine->arm_buffer();
+    engine->save_clip();
+
+    engine.reset();
+    ASSERT_EQ(listener_.clips().size(), 1u);
+    EXPECT_EQ(listener_.clips()[0].path, finished_name("clip.mp4"));
 }
 
 // guards against: a listener being destroyed while a callback into it is still running

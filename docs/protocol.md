@@ -168,7 +168,7 @@ the replay buffer stopped, after `buffer.disarm` or on its own
 #### `clip.saved`
 a clip from `buffer.save` was written
 
-- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read)
+- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
 
 #### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists
@@ -178,4 +178,4 @@ a clip from `buffer.save` couldn't be written; no file exists
 #### `recording.stopped`
 a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing
 
-- params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`
+- params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`. `path` is the file `recording.start` returned, except that it ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`), and that file replaces the MP4

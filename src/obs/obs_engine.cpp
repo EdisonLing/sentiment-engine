@@ -38,8 +38,9 @@ ObsEngine::ObsEngine(OutputFactories factories, const ObsEngineSettings& setting
 }
 
 // stops the outputs first, then waits until every output handed to the reaper is destroyed and its
-// gone handler has run, so no task of the event thread can still submit to the reaper when the
-// members go. an output is destroyed either way (when it stops or at the timeout), and that ends a
+// gone handler has run, so no task of the event thread can still submit to the reaper or the
+// finisher when the members go (file work is submitted before the gone handler of its output, which
+// the finisher then completes while it is destroyed). an output is destroyed either way (when it stops or at the timeout), and that ends a
 // save still waiting, so every accepted save is reported before this returns
 ObsEngine::~ObsEngine()
 {
@@ -344,9 +345,38 @@ void ObsEngine::on_output_saved(const std::filesystem::path& path)
     changed_.notify_all();
     lock.unlock();
 
-    // read after the lock is released, since it is file I/O
-    const core::ClipInfo clip{path, read_mp4_duration(path).value_or(std::chrono::milliseconds{0})};
-    notify([&](core::EngineListener& listener) { listener.on_clip_saved(clip); });
+    // the length is read and the file finished on the finisher thread, as that is file I/O
+    finish_file_later(
+        path,
+        [this](const std::filesystem::path& file) {
+            FinishedFile finished{file, read_mp4_duration(file).value_or(std::chrono::milliseconds{0})};
+            if (factories_.finish_file) {
+                finished.file = factories_.finish_file(file);
+            }
+            return finished;
+        },
+        [this](const FinishedFile& finished) {
+            const core::ClipInfo clip{finished.file, finished.duration};
+            notify([&](core::EngineListener& listener) { listener.on_clip_saved(clip); });
+        });
+}
+
+// the work may throw: the file is then reported as it is
+void ObsEngine::finish_file_later(const std::filesystem::path& file,
+                                  std::function<FinishedFile(const std::filesystem::path&)> work,
+                                  std::function<void(const FinishedFile&)> done)
+{
+    finisher_.submit([this, file, work = std::move(work), done = std::move(done)] {
+        FinishedFile finished{file, std::chrono::milliseconds{0}};
+        try {
+            finished = work(file);
+        } catch (...) {
+            // reported as it is
+        }
+        events_.post([this, finished = std::move(finished), done = std::move(done)] {
+            done(finished);
+        });
+    });
 }
 
 // the stuck output is destroyed after the report, so the report isn't held up by it
@@ -420,14 +450,27 @@ void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
     // normally reported once the output is destroyed. if that takes longer than the destroy
     // timeout the timer reports it as timed_out instead, and the report that follows is dropped
     auto report = std::make_shared<PendingReport>();
-    report->send = [this, info, reason = *reason](core::StopReason sent) {
-        notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, sent); });
+    report->send = [this, info](core::StopReason sent, const std::filesystem::path& file) {
+        const core::RecordingInfo reported{file, info.duration};
+        notify([&](core::EngineListener& listener) { listener.on_recording_stopped(reported, sent); });
     };
     report->reason = *reason;
-    report->timer = events_.post_after(settings_.destroy_timeout, [report] { report->fire(core::StopReason::timed_out); });
-    retire(std::move(output), &ObsEngine::on_recording_output_gone, [this, report] {
+    report->timer = events_.post_after(settings_.destroy_timeout,
+                                       [report, file = info.path] { report->fire(core::StopReason::timed_out, file); });
+    retire(std::move(output), &ObsEngine::on_recording_output_gone, [this, report, file = info.path] {
         events_.cancel(report->timer);
-        report->fire(report->reason);
+        if (report->sent) {
+            // the destroy timeout already reported the recording as it was: its file is left alone
+            return;
+        }
+        if (!factories_.finish_file) {
+            report->fire(report->reason, file);
+            return;
+        }
+        finish_file_later(
+            file,
+            [this](const std::filesystem::path& recorded) { return FinishedFile{factories_.finish_file(recorded), {}}; },
+            [report](const FinishedFile& finished) { report->fire(report->reason, finished.file); });
     });
 }
 

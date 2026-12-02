@@ -5,6 +5,7 @@
 #include "core/engine.hpp"
 #include "obs/clip_save_lifecycle.hpp"
 #include "obs/event_thread.hpp"
+#include "obs/file_finisher.hpp"
 #include "obs/output.hpp"
 #include "obs/output_lifecycle.hpp"
 #include "obs/output_reaper.hpp"
@@ -110,20 +111,31 @@ private:
     // a recording stop report that goes out once, either when the output is destroyed or when the
     // destroy timeout runs out. only used on the event thread
     struct PendingReport {
-        std::function<void(core::StopReason)> send;
+        std::function<void(core::StopReason, const std::filesystem::path&)> send;
         core::StopReason reason = core::StopReason::unknown;
         EventThread::TimerId timer = 0;
         bool sent = false;
 
-        // sends the report with the reason, unless it already went out
-        void fire(core::StopReason with)
+        // sends the report with the reason and file, unless it already went out
+        void fire(core::StopReason with, const std::filesystem::path& file)
         {
             if (!sent) {
                 sent = true;
-                send(with);
+                send(with, file);
             }
         }
     };
+
+    // what the file work after a clip or recording leaves: the file to report, and a clip's length
+    struct FinishedFile {
+        std::filesystem::path file;
+        std::chrono::milliseconds duration{0};
+    };
+
+    // runs work on the finisher thread (given the file; it may throw, which reports the file as it
+    // is), then done on the event thread
+    void finish_file_later(const std::filesystem::path& file, std::function<FinishedFile(const std::filesystem::path&)> work,
+                           std::function<void(const FinishedFile&)> done);
 
     // hands an output taken out (without the lock) to the reaper. once it is destroyed, the event
     // thread runs then (if any), and the gone handler, behind the events that destroying the
@@ -191,8 +203,10 @@ private:
 
     // its tasks use the members above, so it is destroyed (and drained) after the reaper
     EventThread events_;
-    // last member: it posts to the event thread as it destroys the outputs still waiting
+    // it posts to the event thread as it destroys the outputs still waiting
     OutputReaper reaper_;
+    // last member, destroyed first: it posts to the event thread when a file is done
+    FileFinisher finisher_;
 };
 
 } // namespace sentiment::obs

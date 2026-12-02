@@ -13,4 +13,9 @@ namespace sentiment::obs {
 // with the reason if the media file can't be read, has no audio track, or the M4A can't be written
 void extract_audio(const std::filesystem::path& media, const std::filesystem::path& audio);
 
+// replaces the media file with an M4A of its audio next to it (same name, .m4a): extracts, then
+// deletes the media file, and returns the M4A's path. if the extraction fails the media file stays
+// and its path is returned, with a warning in libobs's log, so the footage is never lost
+std::filesystem::path replace_media_with_audio(const std::filesystem::path& media);
+
 } // namespace sentiment::obs

@@ -7,7 +7,10 @@ extern "C" {
 #include <libavutil/error.h>
 }
 
+#include <obs.h>
+
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -178,6 +181,26 @@ void extract_audio(const std::filesystem::path& media, const std::filesystem::pa
         std::filesystem::remove(partial, ignored);
         throw;
     }
+}
+
+// the media file is deleted only once the M4A has the final name, so a crash in between leaves both
+std::filesystem::path replace_media_with_audio(const std::filesystem::path& media)
+{
+    std::filesystem::path audio = media;
+    audio.replace_extension(".m4a");
+    try {
+        extract_audio(media, audio);
+    } catch (const std::exception& error) {
+        blog(LOG_WARNING, "can't take the audio out of %s, keeping the file: %s", utf8(media).c_str(), error.what());
+        return media;
+    }
+    std::error_code ignored;
+    std::filesystem::remove(media, ignored);
+    if (ignored) {
+        blog(LOG_WARNING, "the audio is in %s, but the original %s couldn't be deleted", utf8(audio).c_str(),
+             utf8(media).c_str());
+    }
+    return audio;
 }
 
 } // namespace sentiment::obs

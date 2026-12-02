@@ -71,10 +71,17 @@ class RecordingOutput : public Output {};
 using RecordingOutputFactory =
     std::function<std::unique_ptr<RecordingOutput>(const std::filesystem::path& file, RecordingOutputEvents)>;
 
+// turns a finished clip or recording into the file to report, e.g. by taking the audio out of it,
+// and returns that file's path (the same path if there is nothing to change, or the change
+// failed: the footage is never lost). called on a worker thread, once the file is complete
+using FinishFile = std::function<std::filesystem::path(const std::filesystem::path& file)>;
+
 // how the engine creates its outputs; an empty factory means that output isn't available
 struct OutputFactories {
     ReplayOutputFactory replay;
     RecordingOutputFactory recording;
+    // empty if finished files are reported as they are
+    FinishFile finish_file;
 };
 
 } // namespace sentiment::obs

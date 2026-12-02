@@ -84,11 +84,13 @@ void write_packet(AVFormatContext* output, int stream_index, std::int64_t pts, s
 
 } // namespace
 
+// unique per track and packet, and of varying length
 std::string test_audio_payload(int track, int index)
 {
     return "audio-" + std::to_string(track) + "-" + std::to_string(index) + std::string(index % 7, '.');
 }
 
+// video and audio packets are interleaved, one of each per step
 void write_test_media(const std::filesystem::path& path, const TestMedia& media)
 {
     AVFormatContext* raw = nullptr;
@@ -124,6 +126,7 @@ void write_test_media(const std::filesystem::path& path, const TestMedia& media)
     check(av_write_trailer(output.get()), "can't finish the file");
 }
 
+// reads every packet, which is cheap for the small files the tests write
 MediaContents read_media_contents(const std::filesystem::path& path)
 {
     AVFormatContext* raw = nullptr;

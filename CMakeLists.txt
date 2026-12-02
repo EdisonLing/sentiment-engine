@@ -117,6 +117,7 @@ add_library(sentiment-obs STATIC
     src/obs/clip_save_lifecycle.cpp
     src/obs/encoder_choice.cpp
     src/obs/encoder_set.cpp
+    src/obs/file_finisher.cpp
     src/obs/event_thread.cpp
     src/obs/obs_context.cpp
     src/obs/libobs_output.cpp
