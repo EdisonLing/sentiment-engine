@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "core/engine.hpp"
 #include "ipc/json_rpc.hpp"
 
 #include <boost/json/value.hpp>
@@ -23,12 +24,21 @@ inline constexpr int kProtocolVersion = 1;
 // handle it before any command returns it
 inline constexpr int kEngineBusy = 10001;
 
+// engine failures that clients see as errors, one code per cause (docs/protocol.md)
+inline constexpr int kBufferAlreadyArmed = 11001;
+inline constexpr int kBufferNotArmed = 11002;
+inline constexpr int kBufferStartFailed = 11003;
+inline constexpr int kClipSaveInProgress = 11004;
+inline constexpr int kAlreadyRecording = 12001;
+inline constexpr int kNotRecording = 12002;
+inline constexpr int kRecordingStartFailed = 12003;
+
 // turns client messages into engine calls and replies
 class Translator {
 public:
-    // registers every engine command with the dispatcher; request_shutdown starts a graceful
-    // engine shutdown and must return without waiting for it
-    explicit Translator(std::function<void()> request_shutdown);
+    // registers every engine command with the dispatcher; the engine must outlive the translator.
+    // request_shutdown starts a graceful engine shutdown and must return without waiting for it
+    Translator(core::Engine& engine, std::function<void()> request_shutdown);
 
     // handlers capture this, so copying would leave them pointing at the original
     Translator(const Translator&) = delete;
@@ -45,6 +55,25 @@ private:
     // engine.shutdown: starts a graceful shutdown; the reply goes out before clients are closed
     boost::json::value handle_shutdown(const boost::json::value& params);
 
+    // engine.status: what the buffer and the recording are doing
+    boost::json::value handle_status(const boost::json::value& params);
+
+    // buffer.arm
+    boost::json::value handle_buffer_arm(const boost::json::value& params);
+
+    // buffer.disarm
+    boost::json::value handle_buffer_disarm(const boost::json::value& params);
+
+    // buffer.save
+    boost::json::value handle_buffer_save(const boost::json::value& params);
+
+    // recording.start
+    boost::json::value handle_recording_start(const boost::json::value& params);
+
+    // recording.stop
+    boost::json::value handle_recording_stop(const boost::json::value& params);
+
+    core::Engine& engine_;
     std::function<void()> request_shutdown_;
     JsonRpcDispatcher dispatcher_;
 };

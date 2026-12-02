@@ -16,9 +16,9 @@ tests mirror the engine's layers, lowest first:
 
 | Layer (label) | Library | Executable | Tests |
 |---|---|---|---|
-| core | `sentiment-core` | `sentiment-core-tests` | `engine_interface` |
+| core | `sentiment-core` | `sentiment-core-tests` | `engine_interface`, `event_fan_out` |
 | platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem` (known folders, atomic replace), `hotkey` (the combination text and what it refuses), `process` |
-| ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
+| ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator` (over a `FakeEngine`), `event_publisher`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
 | app | `sentiment-app` | `sentiment-app-tests` | `console_listener` (the lines printed for engine events, from several threads) |
 | config | `sentiment-config` | `sentiment-config-tests` | `engine_config` (every key, defaults, round trip, each refusal, first-run file creation) |
 | ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic) |

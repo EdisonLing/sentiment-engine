@@ -117,17 +117,19 @@ target_compile_definitions(sentiment-config PUBLIC $<$<CONFIG:Debug>:SENTIMENT_D
 add_library(sentiment-ipc STATIC
     src/ipc/discovery.cpp
     src/ipc/engine_client.cpp
+    src/ipc/event_publisher.cpp
     src/ipc/handshake.cpp
     src/ipc/json_rpc.cpp
     src/ipc/server.cpp
     src/ipc/translator.cpp
+    src/ipc/wire_format.cpp
 )
 
 target_include_directories(sentiment-ipc PUBLIC src)
 
 target_compile_features(sentiment-ipc PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-ipc PUBLIC Boost::beast Boost::json PRIVATE sentiment-platform)
+target_link_libraries(sentiment-ipc PUBLIC Boost::beast Boost::json sentiment-core PRIVATE sentiment-platform)
 
 target_compile_definitions(sentiment-ipc PUBLIC $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
 

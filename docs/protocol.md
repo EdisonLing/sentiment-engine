@@ -86,25 +86,48 @@ stops the engine gracefully: the reply is sent first, then every client is close
 - result: `null`
 - errors: `10001` busy, the engine refused because it is doing work it won't drop. not returned yet, but clients must handle it
 
-## Events
-none yet
+### `engine.status`
+what the engine is doing right now
 
----
+- params: none
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`
 
-## Planned
-designed but not callable yet: each entry moves up to [Commands](#commands) or [Events](#events) once the engine serves it. names, params and codes are final unless noted
+### `buffer.arm`
+starts the replay buffer. the reply comes once the encoders have started, which can take a moment
 
-### Behavior
-- `buffer.disarm`, `buffer.save` and `recording.stop` reply as soon as the request is accepted; the outcome arrives later as an event. every accepted request ends in exactly one event, even if capture stalls
-- a clip ends at the moment `buffer.save` arrives
-- disarming never loses a clip that is being written: a save in progress still finishes and sends `clip.saved`. a save the disarm reached before the backend started writing it ends with `clip.save_failed` (`write_failed`), and no file exists
-- arming or starting while a stop is still finishing waits for it instead of failing
-- `engine.shutdown` will return `10001` busy while recording, and waits for a clip save in progress before exiting
-- events are JSON-RPC notifications sent to every client: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`
-- a command's reply always arrives before any event it causes (e.g. `recording.start`'s reply before a `recording.stopped` from a failure right after starting)
-- `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
+- params: none
+- result: `null`
+- errors: `11001`, `11003`
 
-### Errors
+### `buffer.disarm`
+stops the replay buffer, ending with `buffer.stopped`
+
+- params: none
+- result: `null`
+- errors: `11002`
+
+### `buffer.save`
+saves the buffered footage as a clip, ending with `clip.saved` or `clip.save_failed`
+
+- params: none
+- result: `null`
+- errors: `11002`, `11004`
+
+### `recording.start`
+starts a recording. the reply comes once the encoders have started, which can take a moment
+
+- params: none
+- result: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
+- errors: `12001`, `12003`
+
+### `recording.stop`
+stops the recording, ending with `recording.stopped` once the file is closed
+
+- params: none
+- result: `null`
+- errors: `12002`
+
+### Engine errors
 | Code | Meaning |
 |---|---|
 | `11001` | the replay buffer is already armed |
@@ -115,67 +138,39 @@ designed but not callable yet: each entry moves up to [Commands](#commands) or [
 | `12002` | no recording is running (or it is already stopping) |
 | `12003` | the recording failed to start; the message says why |
 
-### Commands
-#### `engine.status`
-what the engine is doing right now
+`11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
-- params: none
-- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`
+### Behavior
+- `buffer.disarm`, `buffer.save` and `recording.stop` reply as soon as the request is accepted; the outcome arrives later as an event. every accepted request ends in exactly one event, even if capture stalls
+- a clip ends at the moment `buffer.save` arrives
+- disarming never loses a clip that is being written: a save in progress still finishes and sends `clip.saved`. a save the disarm reached before the backend started writing it ends with `clip.save_failed` (`write_failed`), and no file exists
+- arming or starting while a stop is still finishing waits for it instead of failing
+- a command's reply always arrives before any event it causes (e.g. `recording.start`'s reply before a `recording.stopped` from a failure right after starting)
 
-#### `buffer.arm`
-starts the replay buffer
+## Events
+JSON-RPC notifications (no `id`) sent to every connected client, whether or not it asked for the thing that happened: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`. a client sees only events from after it connected, so it should call `engine.status` first
 
-- params: none
-- result: `null`
-- errors: `11001`, `11003`
-
-#### `buffer.disarm`
-stops the replay buffer, ending with `buffer.stopped`
-
-- params: none
-- result: `null`
-- errors: `11002`
-
-#### `buffer.save`
-saves the buffered footage as a clip, ending with `clip.saved` or `clip.save_failed`
-
-- params: none
-- result: `null`
-- errors: `11002`, `11004`
-
-#### `recording.start`
-starts a recording
-
-- params: none
-- result: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
-- errors: `12001`, `12003`
-
-#### `recording.stop`
-stops the recording, ending with `recording.stopped` once the file is closed
-
-- params: none
-- result: `null`
-- errors: `12002`
-
-### Events
-#### `buffer.stopped`
+### `buffer.stopped`
 the replay buffer stopped, after `buffer.disarm` or on its own
 
 - params: `{"reason": "requested"}`
 
 `reason` is one of `requested`, `bad_path` (output folder missing or not writable), `disk_full`, `encoder_failed`, `unsupported` (format or encoder not supported on this machine), `timed_out` (a requested stop never finished, so a recording file may not be complete), `unknown`
 
-#### `clip.saved`
+### `clip.saved`
 a clip from `buffer.save` was written
 
 - params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
 
-#### `clip.save_failed`
+### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists
 
 - params: `{"reason": "write_failed"}`, one of `write_failed` (the file couldn't be written, or a disarm cut the save off; libobs only logs why, so a full disk isn't reported separately), `timed_out`
 
-#### `recording.stopped`
+### `recording.stopped`
 a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing
 
 - params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`. `path` is the file `recording.start` returned, except that it ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`), and that file replaces the MP4
+
+## Planned
+`engine.shutdown` will return `10001` busy while recording, and will wait for a clip save in progress before exiting

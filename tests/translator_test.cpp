@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "fake_engine.hpp"
 #include "ipc/json_rpc.hpp"
 #include "ipc/translator.hpp"
 
@@ -10,12 +11,17 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace json = boost::json;
 
 namespace {
 
-// translator whose shutdown requests are counted instead of acted on
+using sentiment::core::EngineErrc;
+using sentiment::core::EngineError;
+using sentiment::core::OutputState;
+
+// translator over a fake engine, whose shutdown requests are counted instead of acted on
 class TranslatorTest : public ::testing::Test {
 protected:
     // handles message and returns its reply, or nullopt if none was sent while handling it; the
@@ -27,8 +33,17 @@ protected:
         return reply;
     }
 
+    // sends the command with no params and returns the parsed reply
+    json::value call(std::string_view method) const
+    {
+        const auto reply = reply_to(R"({"jsonrpc": "2.0", "id": 1, "method": ")" + std::string{method} + R"("})");
+        EXPECT_TRUE(reply);
+        return reply ? json::parse(*reply) : json::value{};
+    }
+
     int shutdown_requests_ = 0;
-    const sentiment::ipc::Translator translator_{[this] { ++shutdown_requests_; }};
+    sentiment::test::FakeEngine engine_;
+    const sentiment::ipc::Translator translator_{engine_, [this] { ++shutdown_requests_; }};
 };
 
 } // namespace
@@ -57,4 +72,75 @@ TEST_F(TranslatorTest, ShutdownRepliesAndRequestsShutdown)
     ASSERT_TRUE(reply);
     EXPECT_EQ(json::parse(*reply), json::parse(R"({"jsonrpc": "2.0", "id": 1, "result": null})"));
     EXPECT_EQ(shutdown_requests_, 1);
+}
+
+// guards against: a command reaching the wrong engine call, or answering before the call ran
+// expected: each command makes its one engine call and replies with a null result
+// how: send each command and compare the fake engine's calls
+TEST_F(TranslatorTest, EachCommandMakesItsEngineCall)
+{
+    const struct {
+        const char* method;
+        const char* call;
+    } commands[] = {
+        {"buffer.arm", "arm_buffer"},
+        {"buffer.disarm", "disarm_buffer"},
+        {"buffer.save", "save_clip"},
+        {"recording.stop", "stop_recording"},
+    };
+    for (const auto& [method, call] : commands) {
+        engine_.calls.clear();
+        const json::value reply = this->call(method);
+        EXPECT_TRUE(reply.at("result").is_null()) << method;
+        EXPECT_EQ(engine_.calls, std::vector<std::string>{call}) << method;
+    }
+}
+
+TEST_F(TranslatorTest, RecordingStartRepliesWithTheFile)
+{
+    engine_.recording_path = u8"C:\\Videos\\r\u00e9cord.mp4";
+    const json::value reply = call("recording.start");
+    EXPECT_EQ(engine_.calls, std::vector<std::string>{"start_recording"});
+    EXPECT_EQ(reply.at("result").at("path"), "C:\\Videos\\r\xC3\xA9"
+                                             "cord.mp4");
+}
+
+TEST_F(TranslatorTest, StatusNamesEachState)
+{
+    engine_.engine_status = {OutputState::active, OutputState::stopping, true};
+    EXPECT_EQ(call("engine.status").at("result"),
+              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true})"));
+
+    engine_.engine_status = {};
+    EXPECT_EQ(call("engine.status").at("result"),
+              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false})"));
+}
+
+// guards against: a refusal reaching the client under the wrong code, so it can't tell "already
+// armed" from "failed to start", or losing the message the user should see
+// expected: every engine refusal becomes the error code docs/protocol.md lists for that command,
+// with the engine's message
+// how: make the fake engine throw each refusal from the commands that can raise it
+TEST_F(TranslatorTest, MapsEveryEngineRefusalToItsCodeAndMessage)
+{
+    const struct {
+        const char* method;
+        EngineErrc failure;
+        int code;
+    } cases[] = {
+        {"buffer.arm", EngineErrc::already_armed, 11001},
+        {"buffer.arm", EngineErrc::start_failed, 11003},
+        {"buffer.disarm", EngineErrc::not_armed, 11002},
+        {"buffer.save", EngineErrc::not_armed, 11002},
+        {"buffer.save", EngineErrc::save_in_progress, 11004},
+        {"recording.start", EngineErrc::already_recording, 12001},
+        {"recording.start", EngineErrc::start_failed, 12003},
+        {"recording.stop", EngineErrc::not_recording, 12002},
+    };
+    for (const auto& [method, failure, code] : cases) {
+        engine_.failure = EngineError{failure, "the message for the user"};
+        const json::value error = call(method).at("error");
+        EXPECT_EQ(error.at("code"), code) << method;
+        EXPECT_EQ(error.at("message"), "the message for the user") << method;
+    }
 }

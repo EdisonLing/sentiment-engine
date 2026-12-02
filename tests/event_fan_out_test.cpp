@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "core/event_fan_out.hpp"
+#include "recording_listener.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <vector>
+
+namespace {
+
+using namespace std::chrono_literals;
+using sentiment::core::EventFanOut;
+using sentiment::core::SaveFailure;
+using sentiment::core::StopReason;
+using sentiment::test::RecordingListener;
+
+} // namespace
+
+// guards against: an event reaching only some of the listeners, so the console shows a clip that
+// no client hears about (or the other way round)
+// expected: every listener gets every kind of event, with its values
+// how: fan out to two recording listeners, report each event once, compare what both kept
+TEST(EventFanOutTest, PassesEveryEventToEveryListener)
+{
+    RecordingListener first;
+    RecordingListener second;
+    EventFanOut fan_out{{&first, &second}};
+
+    fan_out.on_clip_saved({"clip.mp4", 5000ms});
+    fan_out.on_clip_save_failed(SaveFailure::timed_out);
+    fan_out.on_buffer_stopped(StopReason::disk_full);
+    fan_out.on_recording_stopped({"r.mp4", 7000ms}, StopReason::unknown);
+
+    for (const RecordingListener* listener : {&first, &second}) {
+        ASSERT_EQ(listener->clips().size(), 1u);
+        EXPECT_EQ(listener->clips()[0].path, "clip.mp4");
+        EXPECT_EQ(listener->clips()[0].duration, 5000ms);
+        EXPECT_EQ(listener->save_failures(), std::vector{SaveFailure::timed_out});
+        EXPECT_EQ(listener->buffer_stops(), std::vector{StopReason::disk_full});
+        ASSERT_EQ(listener->recordings().size(), 1u);
+        EXPECT_EQ(listener->recordings()[0].first.path, "r.mp4");
+        EXPECT_EQ(listener->recordings()[0].second, StopReason::unknown);
+    }
+}

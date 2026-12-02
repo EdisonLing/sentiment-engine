@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "ipc/wire_format.hpp"
+
+#include <boost/json.hpp>
+
+#include <utility>
+
+namespace sentiment::ipc {
+
+// the file system's text is UTF-16, so the conversion goes through u8string
+std::string path_text(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string{reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
+// one name per reason; a value outside the enum reads as unknown
+std::string_view stop_reason_name(core::StopReason reason)
+{
+    switch (reason) {
+    case core::StopReason::requested:
+        return "requested";
+    case core::StopReason::bad_path:
+        return "bad_path";
+    case core::StopReason::disk_full:
+        return "disk_full";
+    case core::StopReason::encoder_failed:
+        return "encoder_failed";
+    case core::StopReason::unsupported:
+        return "unsupported";
+    case core::StopReason::timed_out:
+        return "timed_out";
+    case core::StopReason::unknown:
+        return "unknown";
+    }
+    return "unknown";
+}
+
+// one name per failure; a value outside the enum reads as write_failed
+std::string_view save_failure_name(core::SaveFailure failure)
+{
+    switch (failure) {
+    case core::SaveFailure::write_failed:
+        return "write_failed";
+    case core::SaveFailure::timed_out:
+        return "timed_out";
+    }
+    return "write_failed";
+}
+
+// one name per state; a value outside the enum reads as stopped
+std::string_view output_state_name(core::OutputState state)
+{
+    switch (state) {
+    case core::OutputState::stopped:
+        return "stopped";
+    case core::OutputState::active:
+        return "active";
+    case core::OutputState::stopping:
+        return "stopping";
+    }
+    return "stopped";
+}
+
+// a request without an id, which JSON-RPC defines as a notification
+std::string notification(std::string_view method, boost::json::object params)
+{
+    boost::json::object message;
+    message["jsonrpc"] = "2.0";
+    message["method"] = method;
+    message["params"] = std::move(params);
+    return boost::json::serialize(message);
+}
+
+} // namespace sentiment::ipc

@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "core/engine.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sentiment::test {
+
+// an engine that records the calls made to it and throws what a test tells it to, so the layers
+// above the engine are tested without libobs
+class FakeEngine : public core::Engine {
+public:
+    // the call, or the error to throw instead of doing it
+    void arm_buffer() override { act("arm_buffer"); }
+    void disarm_buffer() override { act("disarm_buffer"); }
+    void save_clip() override { act("save_clip"); }
+    void stop_recording() override { act("stop_recording"); }
+
+    // returns the path below, or throws
+    core::RecordingInfo start_recording() override
+    {
+        act("start_recording");
+        return core::RecordingInfo{recording_path};
+    }
+
+    // returns the status below
+    core::EngineStatus status() const override { return engine_status; }
+
+    // keeps the listener, which tests call to simulate engine events
+    void set_listener(core::EngineListener* listener) override { this->listener = listener; }
+
+    // the names of the calls made so far, in order
+    std::vector<std::string> calls;
+    // thrown by every call while set
+    std::optional<core::EngineError> failure;
+    std::filesystem::path recording_path = "C:\\Videos\\recording.mp4";
+    core::EngineStatus engine_status;
+    core::EngineListener* listener = nullptr;
+    // runs inside every call, before it ends, to simulate an event that comes from another thread
+    // while a command is being handled
+    std::function<void()> during_call;
+
+private:
+    // notes the call, then throws the failure if one is set
+    void act(const char* name)
+    {
+        calls.push_back(name);
+        if (during_call) {
+            during_call();
+        }
+        if (failure) {
+            throw *failure;
+        }
+    }
+};
+
+} // namespace sentiment::test

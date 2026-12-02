@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "ipc/event_publisher.hpp"
+
+#include <boost/json.hpp>
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace json = boost::json;
+
+namespace {
+
+using namespace std::chrono_literals;
+using sentiment::core::SaveFailure;
+using sentiment::core::StopReason;
+
+// a publisher whose notifications are collected
+class EventPublisherTest : public ::testing::Test {
+protected:
+    // the notification sent at this position, parsed
+    json::value sent(std::size_t index) const { return json::parse(messages_.at(index)); }
+
+    std::vector<std::string> messages_;
+    sentiment::ipc::EventPublisher publisher_{
+        [this](std::string message) { messages_.push_back(std::move(message)); }};
+};
+
+} // namespace
+
+// guards against: an event reaching clients under another name, or with params that differ from
+// docs/protocol.md, which every client is written against
+// expected: each event is a notification (no id) with exactly the documented method and params
+// how: report each event and compare the whole notification
+TEST_F(EventPublisherTest, SendsEachEventAsTheDocumentedNotification)
+{
+    publisher_.on_clip_saved({"C:\\Videos\\clip.mp4", 30000ms});
+    publisher_.on_clip_save_failed(SaveFailure::timed_out);
+    publisher_.on_buffer_stopped(StopReason::encoder_failed);
+    publisher_.on_recording_stopped({"C:\\Videos\\r.mp4", 120000ms}, StopReason::requested);
+
+    ASSERT_EQ(messages_.size(), 4u);
+    EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "clip.saved",
+        "params": {"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}})"));
+    EXPECT_EQ(sent(1), json::parse(R"({"jsonrpc": "2.0", "method": "clip.save_failed",
+        "params": {"reason": "timed_out"}})"));
+    EXPECT_EQ(sent(2), json::parse(R"({"jsonrpc": "2.0", "method": "buffer.stopped",
+        "params": {"reason": "encoder_failed"}})"));
+    EXPECT_EQ(sent(3), json::parse(R"({"jsonrpc": "2.0", "method": "recording.stopped",
+        "params": {"path": "C:\\Videos\\r.mp4", "duration_ms": 120000, "reason": "requested"}})"));
+}
+
+// guards against: a reason that has no name on the wire, so clients get a blank or wrong one
+// expected: every reason and failure has the name docs/protocol.md lists
+// how: report each value and read the name back
+TEST_F(EventPublisherTest, NamesEveryStopReasonAndSaveFailure)
+{
+    const StopReason reasons[] = {StopReason::requested,      StopReason::bad_path,    StopReason::disk_full,
+                                  StopReason::encoder_failed, StopReason::unsupported, StopReason::timed_out,
+                                  StopReason::unknown};
+    const char* names[] = {"requested", "bad_path", "disk_full", "encoder_failed",
+                           "unsupported", "timed_out", "unknown"};
+    for (std::size_t i = 0; i < std::size(reasons); ++i) {
+        publisher_.on_buffer_stopped(reasons[i]);
+        EXPECT_EQ(sent(i).at("params").at("reason"), names[i]);
+    }
+
+    publisher_.on_clip_save_failed(SaveFailure::write_failed);
+    EXPECT_EQ(sent(std::size(reasons)).at("params").at("reason"), "write_failed");
+}
+
+TEST_F(EventPublisherTest, SendsPathsAsUtf8)
+{
+    publisher_.on_clip_saved({u8"C:\\Videos\\cl\u00efp.mp4", 1ms});
+    EXPECT_EQ(sent(0).at("params").at("path"), "C:\\Videos\\cl\xC3\xAF"
+                                               "p.mp4");
+}

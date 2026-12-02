@@ -308,6 +308,19 @@ unsigned short Listener::port() const
     return acceptor_.local_endpoint().port();
 }
 
+// Session::send posts again, so the message lands behind a reply that the handler running when
+// this was queued posts
+void Listener::broadcast(std::string message)
+{
+    net::post(acceptor_.get_executor(), [self = shared_from_this(), message = std::move(message)] {
+        for (const auto& weak : self->sessions_) {
+            if (const auto session = weak.lock()) {
+                session->send(message);
+            }
+        }
+    });
+}
+
 // closes the acceptor and every session; on_stopped runs when the last session has ended
 void Listener::stop(std::chrono::steady_clock::duration grace, std::function<void()> on_stopped)
 {

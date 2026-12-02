@@ -137,6 +137,11 @@ public:
     // port actually bound (useful after binding port 0)
     unsigned short port() const;
 
+    // sends a message to every connected client; safe to call from any thread. a client still in
+    // its handshake gets nothing. the message is queued behind any reply the event loop is about
+    // to send, so an event a command causes never overtakes that command's reply
+    void broadcast(std::string message);
+
     // stops accepting and closes every session; sessions still open after grace are dropped;
     // on_stopped runs on the event loop once every session has ended, and never runs if the
     // event loop is stopped first; safe to call from any thread, once

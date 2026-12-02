@@ -3,7 +3,9 @@
 #include "app/console_listener.hpp"
 #include "config/engine_config.hpp"
 #include "core/engine_error.hpp"
+#include "core/event_fan_out.hpp"
 #include "ipc/discovery.hpp"
+#include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
 #include "obs/libobs_output.hpp"
@@ -136,7 +138,7 @@ int main()
             };
         signals.async_wait(on_signal);
 
-        sentiment::ipc::Translator translator{shut_down};
+        sentiment::ipc::Translator translator{engine, shut_down};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 
         listener = std::make_shared<sentiment::ipc::Listener>(
@@ -145,6 +147,13 @@ int main()
                 translator.handle(message, std::move(reply));
             });
         listener->run();
+
+        // the console and every client get each engine event
+        sentiment::ipc::EventPublisher publisher{[&listener](std::string message) {
+            listener->broadcast(std::move(message));
+        }};
+        sentiment::core::EventFanOut events{{&console, &publisher}};
+        engine.set_listener(&events);
 
         // written only once the server is listening, so clients never find a dead port
         const sentiment::ipc::DiscoveryFile discovery{
@@ -160,6 +169,10 @@ int main()
                   << "discovery file: %LOCALAPPDATA%\\Sentiment\\" << discovery.path().filename().string()
                   << std::endl;
         ioc.run();
+
+        // the publisher and the listener go out of scope before the engine, which may still
+        // report events while it finishes its outputs
+        engine.set_listener(&console);
     } catch (const std::exception& e) {
         std::cerr << "fatal: " << e.what() << "\n";
         return 1;

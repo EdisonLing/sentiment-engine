@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "fake_engine.hpp"
 #include "ipc/discovery.hpp"
+#include "ipc/event_publisher.hpp"
 #include "ipc/json_rpc.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
@@ -17,6 +19,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace json = boost::json;
 namespace net = boost::asio;
@@ -40,6 +44,7 @@ protected:
                 translator_.handle(message, std::move(reply));
             });
         listener_->run();
+        engine_.set_listener(&publisher_);
         server_thread_ = std::jthread{[this] { server_ioc_.run(); }};
     }
 
@@ -50,7 +55,11 @@ protected:
     }
 
     // shuts the listener down the way the engine does
-    sentiment::ipc::Translator translator_{[this] {
+    sentiment::test::FakeEngine engine_;
+    // sends the engine's events to every client, like the engine does
+    sentiment::ipc::EventPublisher publisher_{
+        [this](std::string message) { listener_->broadcast(std::move(message)); }};
+    sentiment::ipc::Translator translator_{engine_, [this] {
         listener_->stop(std::chrono::seconds{5}, [] {});
     }};
     net::io_context server_ioc_;
@@ -121,4 +130,68 @@ TEST_F(IpcIntegrationTest, ShutdownRepliesBeforeClosing)
     client.stream().read(buffer, ec);
     EXPECT_EQ(ec, boost::beast::websocket::error::closed);
     EXPECT_EQ(client.stream().reason().code, boost::beast::websocket::close_code::going_away);
+}
+
+// guards against: an engine event never reaching a connected client, or reaching only the client
+// that asked
+// expected: every connected client reads the notification
+// how: connect two clients, report a clip from the engine's side, read from both
+TEST_F(IpcIntegrationTest, EngineEventsReachEveryClient)
+{
+    sentiment::test::TestClient first;
+    sentiment::test::TestClient second;
+    first.open(listener_->port());
+    second.open(listener_->port());
+    // a reply proves the server has finished with the client's handshake
+    first.send(kPingRequest);
+    second.send(kPingRequest);
+    first.read();
+    second.read();
+
+    engine_.listener->on_clip_saved({"C:\\Videos\\clip.mp4", std::chrono::milliseconds{1500}});
+
+    const json::value expected = json::parse(R"({"jsonrpc": "2.0", "method": "clip.saved",
+        "params": {"path": "C:\\Videos\\clip.mp4", "duration_ms": 1500}})");
+    EXPECT_EQ(json::parse(first.read()), expected);
+    EXPECT_EQ(json::parse(second.read()), expected);
+}
+
+// guards against: an event overtaking the reply of the command that caused it, so a client sees a
+// recording stop before it knows the recording started
+// expected: the reply is always read before the event, however the two threads interleave
+// how: the fake engine reports a recording stop from another thread while recording.start is being
+// handled, many times over, and each time the first message read must be the reply
+TEST_F(IpcIntegrationTest, AnEventNeverOvertakesTheReplyOfTheCommandThatCausedIt)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send(kPingRequest);
+    client.read();
+
+    engine_.during_call = [this] {
+        std::jthread thread{[this] {
+            engine_.listener->on_recording_stopped({"C:\\Videos\\r.mp4", std::chrono::milliseconds{0}},
+                                                   sentiment::core::StopReason::encoder_failed);
+        }};
+    };
+    for (int i = 1; i <= 100; ++i) {
+        client.send(R"({"jsonrpc": "2.0", "id": )" + std::to_string(i) + R"(, "method": "recording.start"})");
+        const json::value reply = json::parse(client.read());
+        ASSERT_TRUE(reply.as_object().contains("id")) << "the event came before the reply: " << reply;
+        EXPECT_EQ(reply.at("id"), i);
+        EXPECT_EQ(json::parse(client.read()).at("method"), "recording.stopped");
+    }
+}
+
+// guards against: a command that answers only the client that sent it, with the engine's call
+// never happening over the real server
+// expected: buffer.save over the websocket makes the engine call and the client reads a null result
+// how: send it through the real server and listener
+TEST_F(IpcIntegrationTest, EngineCommandsWorkOverWebsocket)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send(R"({"jsonrpc": "2.0", "id": 4, "method": "buffer.save"})");
+    EXPECT_EQ(json::parse(client.read()), json::parse(R"({"jsonrpc": "2.0", "id": 4, "result": null})"));
+    EXPECT_EQ(engine_.calls, std::vector<std::string>{"save_clip"});
 }

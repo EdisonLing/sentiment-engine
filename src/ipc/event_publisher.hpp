@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "core/engine_listener.hpp"
+
+#include <functional>
+#include <string>
+
+namespace sentiment::ipc {
+
+// turns engine events into the JSON-RPC notifications of docs/protocol.md and hands each to a
+// function that sends it to every client
+class EventPublisher : public core::EngineListener {
+public:
+    // send gets one complete notification per event, from the engine's threads, so it must be
+    // thread-safe, return quickly and not throw
+    explicit EventPublisher(std::function<void(std::string)> send);
+
+    // clip.saved
+    void on_clip_saved(const core::ClipInfo& clip) override;
+
+    // clip.save_failed
+    void on_clip_save_failed(core::SaveFailure failure) override;
+
+    // buffer.stopped
+    void on_buffer_stopped(core::StopReason reason) override;
+
+    // recording.stopped
+    void on_recording_stopped(const core::RecordingInfo& recording, core::StopReason reason) override;
+
+private:
+    std::function<void(std::string)> send_;
+};
+
+} // namespace sentiment::ipc

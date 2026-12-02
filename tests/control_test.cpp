@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "fake_engine.hpp"
 #include "ctl/control.hpp"
 #include "ipc/discovery.hpp"
 #include "ipc/server.hpp"
@@ -83,7 +84,8 @@ protected:
         server_ioc_.stop();
     }
 
-    sentiment::ipc::Translator translator_{[] {}};
+    sentiment::test::FakeEngine engine_;
+    sentiment::ipc::Translator translator_{engine_, [] {}};
     net::io_context server_ioc_;
     std::shared_ptr<sentiment::ipc::Listener> listener_;
     std::jthread server_thread_;

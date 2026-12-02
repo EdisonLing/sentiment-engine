@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "core/engine_types.hpp"
+
+#include <boost/json/value.hpp>
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace sentiment::ipc {
+
+// how engine values look on the wire, as docs/protocol.md describes them
+
+// a path as UTF-8 text
+std::string path_text(const std::filesystem::path& path);
+
+// the name of a stop reason, e.g. "encoder_failed"
+std::string_view stop_reason_name(core::StopReason reason);
+
+// the name of a clip save failure, e.g. "write_failed"
+std::string_view save_failure_name(core::SaveFailure failure);
+
+// the name of an output state: "stopped", "active" or "stopping"
+std::string_view output_state_name(core::OutputState state);
+
+// a JSON-RPC notification with these params, as the text sent to clients
+std::string notification(std::string_view method, boost::json::object params);
+
+} // namespace sentiment::ipc
