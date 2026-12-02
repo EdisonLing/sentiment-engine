@@ -161,8 +161,10 @@ target_compile_features(sentiment-obs PUBLIC cxx_std_20)
 
 target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs ffmpeg::avformat ffmpeg::avcodec ffmpeg::avutil sentiment-platform)
 
+# the manifest makes the engine DPI aware, which libobs's screen capture needs; MSVC embeds it
 add_executable(sentiment-engine
     src/main.cpp
+    src/sentiment-engine.manifest
 )
 
 target_link_libraries(sentiment-engine PRIVATE sentiment-app sentiment-config sentiment-ipc sentiment-obs sentiment-platform)

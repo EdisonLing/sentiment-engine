@@ -171,3 +171,12 @@ add_test(NAME LayerIncludes
 )
 
 set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs;config;app")
+
+# the engine's manifest must make it DPI aware, or libobs's screen capture records black frames
+add_test(NAME EngineManifest
+    COMMAND ${CMAKE_COMMAND}
+        -DENGINE_EXE=$<TARGET_FILE:sentiment-engine>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_engine_manifest.cmake
+)
+
+set_tests_properties(EngineManifest PROPERTIES LABELS "app")
