@@ -7,10 +7,12 @@
 #include "obs/event_thread.hpp"
 #include "obs/output.hpp"
 #include "obs/output_lifecycle.hpp"
+#include "obs/output_reaper.hpp"
 
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -36,7 +38,9 @@ public:
     // uses the factories for every output it starts
     explicit ObsEngine(OutputFactories factories, const ObsEngineSettings& settings = {});
 
-    // stops both outputs and waits, up to the stop timeout, for them and a clip save in progress
+    // stops both outputs and waits, up to the stop timeout, for them and a clip save in progress,
+    // then until both are destroyed and every event they produced has been reported (which waits
+    // as long as libobs takes to destroy them)
     ~ObsEngine() override;
 
     // starts the replay output and waits for a stop in progress first; see core::Engine
@@ -99,10 +103,11 @@ private:
     template <typename OutputT>
     std::unique_ptr<OutputT> take_output(Slot<OutputT>& slot);
 
-    // destroys an output taken out (without the lock), then posts the gone handler behind the
-    // events that destroying it produced
+    // hands an output taken out (without the lock) to the reaper. once it is destroyed, the event
+    // thread runs then (if any), and the gone handler, behind the events that destroying the
+    // output produced
     template <typename OutputT>
-    void retire(std::unique_ptr<OutputT> output, void (ObsEngine::*on_gone)());
+    void retire(std::unique_ptr<OutputT> output, void (ObsEngine::*on_gone)(), std::function<void()> then = {});
 
     // whether the slot has an output starting, running, stopping or being destroyed
     template <typename OutputT>
@@ -162,8 +167,10 @@ private:
     std::mutex listener_mutex_;
     core::EngineListener* listener_ = nullptr;
 
-    // last member: its tasks use the others, so it is destroyed (and drained) first
+    // its tasks use the members above, so it is destroyed (and drained) after the reaper
     EventThread events_;
+    // last member: it posts to the event thread as it destroys the outputs still waiting
+    OutputReaper reaper_;
 };
 
 } // namespace sentiment::obs

@@ -20,7 +20,7 @@ tests mirror the engine's layers, lowest first:
 | platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem`, `process` |
 | ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
 | ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic) |
-| obs | `sentiment-obs` | `sentiment-obs-tests` | `encoder_choice`, `stop_reason`, `output_lifecycle`, `clip_save_lifecycle`, `event_thread`, `obs_engine`, `recording_path` (pure logic and threads, with stand-in outputs for the engine; only libobs's headers, never its DLLs) |
+| obs | `sentiment-obs` | `sentiment-obs-tests` | `encoder_choice`, `stop_reason`, `output_lifecycle`, `clip_save_lifecycle`, `event_thread`, `output_reaper`, `obs_engine`, `recording_path` (pure logic and threads, with stand-in outputs for the engine; only libobs's headers, never its DLLs) |
 | obs (+ live) | `sentiment-obs` | `sentiment-obs-live-tests` | `obs_context` (libobs startup, required plugins, clean shutdown), `capture_encoder` (capture sources, encoder set), `obs_engine_live` (the engine on real capture and encoders: saved MP4 clips and recordings with hardware and software encoding, a clip cut off by a disarm, clean destruction; they record for a few seconds each) |
 
 labels name only the test's own layer, not the layers it builds on: those are listed by hand when running (`-L "ipc|ctl"`), since nothing derives them from the build graph

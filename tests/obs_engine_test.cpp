@@ -600,6 +600,27 @@ TEST_F(ObsEngineTest, ReportsAFolderThatCantBeUsedAsAFailedStart)
     EXPECT_EQ(engine.status().recording, OutputState::stopped);
 }
 
+// guards against: an output that is slow to destroy holding up the event thread, and with it every
+// timer and event of the engine, such as the watchdog that ends a stuck stop
+// expected: while one output takes a second to be destroyed, a stuck stop of the other output is
+// still ended at its timeout
+// how: stop a recording whose destroy takes 1 s, and at once disarm a buffer that never stops
+// (timeout 200 ms), then time how long the buffer's timed_out takes
+TEST_F(ObsEngineTest, ASlowDestroyDoesNotDelayTheTimersOfTheOtherOutput)
+{
+    recording_->destroy_delay_ms = 1000;
+    engine_->start_recording();
+    engine_->arm_buffer();
+    control_->stall = true;
+
+    const auto before = Clock::now();
+    engine_->stop_recording();
+    engine_->disarm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
+    EXPECT_LT(Clock::now() - before, 700ms);
+    EXPECT_EQ(listener_.buffer_stops(), std::vector{StopReason::timed_out});
+}
+
 // guards against: a listener being destroyed while a callback into it is still running
 // expected: set_listener doesn't return until the running callback has
 // how: block a callback, replace the listener from another thread, and check that it waits

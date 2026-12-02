@@ -36,9 +36,10 @@ ObsEngine::ObsEngine(OutputFactories factories, const ObsEngineSettings& setting
 {
 }
 
-// stops the outputs first, so nothing is left to post to the event thread when the members go. an
-// output is destroyed either way (when it stops or at the timeout), and that ends a save still
-// waiting, so every accepted save is reported before this returns
+// stops the outputs first, then waits until every output handed to the reaper is destroyed and its
+// gone handler has run, so no task of the event thread can still submit to the reaper when the
+// members go. an output is destroyed either way (when it stops or at the timeout), and that ends a
+// save still waiting, so every accepted save is reported before this returns
 ObsEngine::~ObsEngine()
 {
     std::unique_lock lock{mutex_};
@@ -53,6 +54,9 @@ ObsEngine::~ObsEngine()
     lock.unlock();
     retire(std::move(buffer), &ObsEngine::on_buffer_output_gone);
     retire(std::move(recording), &ObsEngine::on_recording_output_gone);
+
+    lock.lock();
+    changed_.wait(lock, [this] { return buffer_.retiring == 0 && recording_.retiring == 0; });
 }
 
 // the lifecycle reserves the output while libobs starts it without the mutex, so a second arm
@@ -263,15 +267,23 @@ std::unique_ptr<OutputT> ObsEngine::take_output(Slot<OutputT>& slot)
     return std::move(slot.output);
 }
 
-// the stop is reported before the output is destroyed where a slow destroy mustn't hold the report
-// up, and after it where the report promises that the file is closed
+// the destroy runs on the reaper thread, so a slow or stuck one holds up neither the event thread
+// nor the timers. a stop is reported before the output is destroyed where a slow destroy mustn't
+// hold the report up, and as then, after it, where the report promises that the file is closed
 template <typename OutputT>
-void ObsEngine::retire(std::unique_ptr<OutputT> output, void (ObsEngine::*on_gone)())
+void ObsEngine::retire(std::unique_ptr<OutputT> output, void (ObsEngine::*on_gone)(), std::function<void()> then)
 {
-    if (output) {
-        output.reset();
-        events_.post([this, on_gone] { (this->*on_gone)(); });
+    if (!output) {
+        return;
     }
+    reaper_.submit(std::move(output), [this, on_gone, then = std::move(then)]() mutable {
+        events_.post([this, on_gone, then = std::move(then)] {
+            if (then) {
+                then();
+            }
+            (this->*on_gone)();
+        });
+    });
 }
 
 // an output counts until it is destroyed, not only while it runs
@@ -398,8 +410,10 @@ void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
     std::unique_ptr<RecordingOutput> output = take_output(recording_);
     lock.unlock();
 
-    retire(std::move(output), &ObsEngine::on_recording_output_gone);
-    notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, *reason); });
+    retire(std::move(output), &ObsEngine::on_recording_output_gone,
+           [this, info, reason = *reason] {
+               notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, reason); });
+           });
 }
 
 // the stuck output is destroyed after the report, so the report isn't held up by it; the file may
