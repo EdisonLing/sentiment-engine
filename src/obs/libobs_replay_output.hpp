@@ -4,7 +4,7 @@
 
 #include "obs/capture_sources.hpp"
 #include "obs/encoder_set.hpp"
-#include "obs/replay_output.hpp"
+#include "obs/output.hpp"
 
 #include <chrono>
 #include <filesystem>

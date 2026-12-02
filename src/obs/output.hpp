@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace sentiment::obs {
+
+// an output the engine drives: the replay buffer or a recording. ObsEngine holds the rules (who
+// may start, stop or save, and when to give up); the output does the work, so those rules can be
+// tested with a stand-in and the real one with libobs. the outputs share the engine's encoders
+class Output {
+public:
+    virtual ~Output() = default;
+
+    Output(const Output&) = delete;
+    Output& operator=(const Output&) = delete;
+
+    // starts the output, which may block while the encoders start. returns why it couldn't, or
+    // nothing when it started
+    virtual std::optional<std::string> start() = 0;
+
+    // after a failed start: switches to the next video encoder so start() can be tried again;
+    // false if there is none left
+    virtual bool use_fallback_encoder() = 0;
+
+    // asks the output to stop; it ends with the stopped event. never blocks
+    virtual void stop() = 0;
+
+protected:
+    Output() = default;
+};
+
+// what a replay output reports back. libobs calls these from its own threads while holding its
+// locks, so they only record what happened and post it on; they must not call the output
+struct ReplayOutputEvents {
+    // the output stopped, after stop() or by itself. code is the OBS_OUTPUT_* code libobs reports
+    // (success for a requested stop)
+    std::function<void(int code)> stopped;
+    // a clip save finished: the clip is written to the path
+    std::function<void(std::filesystem::path path)> saved;
+};
+
+// the replay buffer: the rolling in-memory recording that save() writes out as a clip
+class ReplayOutput : public Output {
+public:
+    // asks the output to save the footage up to now; it ends with the saved event, or never if the
+    // save fails (libobs only logs that). never blocks
+    virtual void save() = 0;
+};
+
+// creates a replay output that reports to the events. called once per arm
+using ReplayOutputFactory = std::function<std::unique_ptr<ReplayOutput>(ReplayOutputEvents)>;
+
+// what a recording output reports back; see ReplayOutputEvents
+struct RecordingOutputEvents {
+    // the output stopped, after stop() or by itself, with the OBS_OUTPUT_* code libobs reports. the
+    // file is closed by the time the output is destroyed
+    std::function<void(int code)> stopped;
+};
+
+// a recording of everything to one file
+class RecordingOutput : public Output {};
+
+// creates a recording output that writes to the file and reports to the events. called once per
+// recording
+using RecordingOutputFactory =
+    std::function<std::unique_ptr<RecordingOutput>(const std::filesystem::path& file, RecordingOutputEvents)>;
+
+} // namespace sentiment::obs

@@ -92,6 +92,7 @@ sentiment_add_layer_tests(obs
         fake_replay_output.cpp
         obs_engine_test.cpp
         output_lifecycle_test.cpp
+        recording_path_test.cpp
         stop_reason_test.cpp
     LIBRARIES
         sentiment-obs

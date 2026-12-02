@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "obs/replay_output.hpp"
+#include "obs/output.hpp"
 
 #include <atomic>
 #include <filesystem>

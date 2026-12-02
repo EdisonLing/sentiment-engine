@@ -6,7 +6,7 @@
 #include "obs/clip_save_lifecycle.hpp"
 #include "obs/event_thread.hpp"
 #include "obs/output_lifecycle.hpp"
-#include "obs/replay_output.hpp"
+#include "obs/output.hpp"
 
 #include <chrono>
 #include <condition_variable>
