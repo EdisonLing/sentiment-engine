@@ -102,6 +102,7 @@ target_compile_features(sentiment-app PUBLIC cxx_std_20)
 target_link_libraries(sentiment-app PUBLIC sentiment-core)
 
 add_library(sentiment-overlay-lib STATIC
+    src/overlay/engine_follower.cpp
     src/overlay/overlay_options.cpp
     src/overlay/overlay_state.cpp
 )
@@ -110,7 +111,7 @@ target_include_directories(sentiment-overlay-lib PUBLIC src)
 
 target_compile_features(sentiment-overlay-lib PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json)
+target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json PRIVATE sentiment-ipc)
 
 add_library(sentiment-config STATIC
     src/config/engine_config.cpp

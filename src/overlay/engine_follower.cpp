@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "overlay/engine_follower.hpp"
+
+#include "ipc/discovery.hpp"
+#include "ipc/engine_client.hpp"
+
+#include <exception>
+#include <utility>
+
+namespace sentiment::overlay {
+
+namespace {
+
+// how long each step of reaching the engine may take, which also bounds how long stopping can
+constexpr std::chrono::seconds kStepTimeout{2};
+
+// how often a quiet connection is checked for a stop request
+constexpr std::chrono::milliseconds kStopCheckInterval{100};
+
+} // namespace
+
+// the thread starts last, once everything it reads exists
+EngineFollower::EngineFollower(std::filesystem::path discovery_path, FollowerCallbacks callbacks,
+                               std::chrono::milliseconds retry_delay)
+    : discovery_path_{std::move(discovery_path)}
+    , callbacks_{std::move(callbacks)}
+    , retry_delay_{retry_delay}
+    , thread_{[this] { run(); }}
+{
+}
+
+// wakes a pause between attempts at once; a connection notices within the check interval
+EngineFollower::~EngineFollower()
+{
+    {
+        const std::lock_guard lock{mutex_};
+        stop_ = true;
+    }
+    stop_requested_.notify_all();
+    thread_.join();
+}
+
+// every failure (no discovery file, nothing listening, a broken connection) just means try again
+void EngineFollower::run()
+{
+    while (!stopping()) {
+        bool connected = false;
+        try {
+            follow_one_engine(connected);
+        } catch (const std::exception&) {
+            // expected while no engine is running, so it is not logged on every attempt
+        }
+        if (connected && !stopping()) {
+            callbacks_.disconnected();
+        }
+        std::unique_lock lock{mutex_};
+        stop_requested_.wait_for(lock, retry_delay_, [this] { return stop_; });
+    }
+}
+
+// the status is read first so the picture starts right, then events keep it current
+void EngineFollower::follow_one_engine(bool& connected)
+{
+    const ipc::DiscoveryInfo info = ipc::read_discovery_file(discovery_path_);
+    ipc::EngineClient client{info, kStepTimeout};
+    boost::json::value status = client.call("engine.status");
+    connected = true;
+    callbacks_.connected(std::move(status));
+
+    while (!stopping()) {
+        if (auto event = client.next_event(kStopCheckInterval)) {
+            callbacks_.event(std::move(*event));
+        }
+    }
+}
+
+// read under the lock the destructor sets it with
+bool EngineFollower::stopping() const
+{
+    const std::lock_guard lock{mutex_};
+    return stop_;
+}
+
+} // namespace sentiment::overlay

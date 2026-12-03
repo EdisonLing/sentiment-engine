@@ -107,10 +107,12 @@ sentiment_add_layer_tests(app
 
 sentiment_add_layer_tests(overlay
     SOURCES
+        engine_follower_test.cpp
         overlay_options_test.cpp
         overlay_state_test.cpp
     LIBRARIES
         sentiment-overlay-lib
+        sentiment-ipc
 )
 
 sentiment_add_layer_tests(config
