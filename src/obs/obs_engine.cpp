@@ -203,10 +203,14 @@ void ObsEngine::set_listener(core::EngineListener* listener)
 template <typename OutputT>
 OutputLifecycle::StartResult ObsEngine::reserve_start(Slot<OutputT>& slot, std::unique_lock<std::mutex>& lock)
 {
-    const Clock::time_point give_up = Clock::now() + settings_.destroy_timeout;
+    // set once there is an output to wait for, so the stop before it doesn't use up the time
+    std::optional<Clock::time_point> give_up;
     for (;;) {
         if (slot.retiring > 0) {
-            if (changed_.wait_until(lock, give_up) == std::cv_status::timeout && slot.retiring > 0) {
+            if (!give_up) {
+                give_up = Clock::now() + settings_.destroy_timeout;
+            }
+            if (changed_.wait_until(lock, *give_up) == std::cv_status::timeout && slot.retiring > 0) {
                 throw EngineError{EngineErrc::start_failed, "the previous output is still being closed"};
             }
             continue;
@@ -450,6 +454,7 @@ void ObsEngine::on_recording_output_stopped(std::uint64_t generation, int code)
     const core::RecordingInfo info{recording_path_,
                                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - recording_started_)};
     std::unique_ptr<RecordingOutput> output = take_output(recording_);
+    changed_.notify_all();
     lock.unlock();
 
     // normally reported once the output is destroyed. if that takes longer than the destroy
@@ -492,6 +497,7 @@ void ObsEngine::on_recording_stop_timeout()
     const core::RecordingInfo info{recording_path_,
                                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - recording_started_)};
     std::unique_ptr<RecordingOutput> output = take_output(recording_);
+    changed_.notify_all();
     lock.unlock();
 
     notify([&](core::EngineListener& listener) { listener.on_recording_stopped(info, *reason); });

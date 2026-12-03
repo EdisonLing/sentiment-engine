@@ -599,6 +599,58 @@ TEST_F(ObsEngineTest, GivesUpOnARecordingStopThatNeverFinishes)
     EXPECT_EQ(listener_.recordings().size(), 1u);
 }
 
+// guards against: a start that waits on a stop sleeping on after the stop ends, because nothing woke
+// it. with a destroy that never returns it would wait for good
+// expected: once the stop is over, by timeout or by libobs's report, the start waits no longer than
+// the destroy timeout for the old output, then fails
+// how: ask to start while the recording is stopping and make destroying it take far longer than the
+// destroy timeout, once for each way a stop ends. the destroy does end, so a missed wake-up shows as
+// a late success instead of a hang
+TEST_F(ObsEngineTest, AStartWaitingOnAStopGivesUpWhenTheOutputWontClose)
+{
+    ObsEngineSettings settings;
+    settings.stop_timeout = 300ms;
+    settings.destroy_timeout = 200ms;
+    settings.recordings_directory = directory_.path();
+    ObsEngine engine{make_fake_output_factories(control_, recording_), settings};
+    recording_->destroy_delay_ms = 1500;
+    recording_->answer_stop = false;
+
+    engine.start_recording();
+    engine.stop_recording();
+    EXPECT_EQ(error_of([&] { engine.start_recording(); }), EngineErrc::start_failed);
+
+    ASSERT_TRUE(wait_for([&] { return recording_->alive == 0; }));
+    std::this_thread::sleep_for(100ms);
+    engine.start_recording();
+    engine.stop_recording();
+    std::jthread report{[&] {
+        std::this_thread::sleep_for(100ms);
+        recording_->report_stopped(OBS_OUTPUT_SUCCESS);
+    }};
+    EXPECT_EQ(error_of([&] { engine.start_recording(); }), EngineErrc::start_failed);
+}
+
+// guards against: the time allowed for closing the old output being counted from the start request,
+// so a stop that takes long uses it all up and the start fails without having waited
+// expected: the destroy timeout is counted from the end of the stop
+// how: a stop that ends at its 600 ms timeout, a destroy timeout of 300 ms and a 100 ms destroy
+TEST_F(ObsEngineTest, AStartAfterASlowStopStillWaitsForTheOldOutput)
+{
+    ObsEngineSettings settings;
+    settings.stop_timeout = 600ms;
+    settings.destroy_timeout = 300ms;
+    settings.recordings_directory = directory_.path();
+    ObsEngine engine{make_fake_output_factories(control_, recording_), settings};
+    recording_->destroy_delay_ms = 100;
+    recording_->answer_stop = false;
+
+    engine.start_recording();
+    engine.stop_recording();
+    EXPECT_NO_THROW(engine.start_recording());
+    EXPECT_EQ(recording_->alive_at_last_create, 0);
+}
+
 // guards against: the shared encoders being changed under an output that runs, which would leave
 // two outputs on different encoders (or race on the encoder set)
 // expected: after a failed start, an output steps down to the next encoder only while the other
