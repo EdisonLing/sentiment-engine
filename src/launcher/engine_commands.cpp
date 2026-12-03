@@ -4,6 +4,8 @@
 
 #include "ipc/discovery.hpp"
 #include "ipc/engine_client.hpp"
+#include "ipc/json_rpc.hpp"
+#include "ipc/translator.hpp"
 
 #include <chrono>
 #include <exception>
@@ -23,6 +25,21 @@ void send_engine_command(const std::filesystem::path& discovery_path, const std:
 {
     ipc::EngineClient client{ipc::read_discovery_file(discovery_path), kCommandTimeout};
     client.call(method);
+}
+
+// stopping the recording first keeps its file whole
+bool request_engine_shutdown(const std::filesystem::path& discovery_path)
+{
+    try {
+        send_engine_command(discovery_path, "engine.shutdown");
+        return true;
+    } catch (const ipc::CommandError& error) {
+        if (error.code() != ipc::kEngineBusy) {
+            throw;
+        }
+        send_engine_command(discovery_path, "recording.stop");
+        return false;
+    }
 }
 
 // a missing or half-written file means no engine is known

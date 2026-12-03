@@ -10,6 +10,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/json.hpp>
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace net = boost::asio;
 using tcp = net::ip::tcp;
@@ -71,6 +73,51 @@ TEST_F(EngineCommandsTest, SendsTheCommandAndReadsThePid)
     }
     EXPECT_EQ(shutdowns_, 1);
     EXPECT_EQ(sentiment::launcher::discovered_engine_pid(discovery_), 4242u);
+}
+
+// guards against: Exit killing a recording once the engine refuses to shut down while recording
+// (the protocol's planned busy error)
+// expected: a busy answer makes the launcher stop the recording and ask again later
+// how: serve an engine that answers shutdown with busy and records what it is asked
+TEST(EngineShutdownTest, StopsTheRecordingWhenTheEngineIsBusy)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto discovery = directory.path() / "engine.json";
+    net::io_context ioc;
+    std::mutex mutex;
+    std::vector<std::string> asked;
+    auto listener = std::make_shared<sentiment::ipc::Listener>(
+        ioc, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0}, std::string{sentiment::test::kTestToken},
+        [&](std::string_view message, sentiment::ipc::ReplySender reply) {
+            const auto request = boost::json::parse(message);
+            const std::string method{request.at("method").as_string()};
+            {
+                const std::lock_guard lock{mutex};
+                asked.push_back(method);
+            }
+            boost::json::object answer{{"jsonrpc", "2.0"}, {"id", request.at("id")}};
+            if (method == "engine.shutdown") {
+                answer["error"] = boost::json::object{{"code", 10001}, {"message", "busy"}};
+            } else {
+                answer["result"] = nullptr;
+            }
+            reply(boost::json::serialize(answer));
+        });
+    listener->run();
+    const sentiment::ipc::DiscoveryFile file{
+        discovery, {.port = listener->port(), .token = std::string{sentiment::test::kTestToken}, .pid = 1, .protocol = 1}};
+    std::jthread server{[&ioc] { ioc.run(); }};
+
+    // caught here, so a failure still reaches the stop below and the server thread can be joined
+    EXPECT_NO_THROW(EXPECT_FALSE(sentiment::launcher::request_engine_shutdown(discovery)));
+    ioc.stop();
+    server.join();
+    EXPECT_EQ(asked, (std::vector<std::string>{"engine.shutdown", "recording.stop"}));
+}
+
+TEST_F(EngineCommandsTest, AcceptedShutdownIsReportedAsSuch)
+{
+    EXPECT_TRUE(sentiment::launcher::request_engine_shutdown(discovery_));
 }
 
 TEST_F(EngineCommandsTest, ReportsNoEngineAsAnErrorAndNoPid)

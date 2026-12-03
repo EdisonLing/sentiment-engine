@@ -2,7 +2,7 @@
 
 #include "ipc/discovery.hpp"
 #include "launcher/engine_commands.hpp"
-#include "launcher/program_supervisor.hpp"
+#include "launcher/launcher_controller.hpp"
 #include "launcher/tray_icon.hpp"
 #include "launcher/windows_program.hpp"
 #include "platform/filesystem.hpp"
@@ -24,7 +24,6 @@
 #include <string>
 #include <thread>
 #include <utility>
-#include <vector>
 
 namespace {
 
@@ -47,10 +46,6 @@ constexpr const wchar_t* kLoginItemName = L"Sentiment";
 constexpr const wchar_t* kConfigFileName = L"engine-config.json";
 constexpr const char* kLogName = "launcher";
 #endif
-
-// longer than the engine takes to finish its outputs (10 s each) and drop its clients (5 s)
-constexpr std::chrono::seconds kEngineStopTimeout{30};
-constexpr std::chrono::seconds kOverlayStopTimeout{5};
 
 // text for Windows from the narrow text of our messages
 std::wstring widen(const std::string& text)
@@ -115,9 +110,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line, int)
         launcher::WindowsProgramSettings engine_settings;
         engine_settings.executable = folder / "sentiment-engine.exe";
         // not tied to the launcher's life: ending it with us would cut off a recording
-        engine_settings.ask_to_stop = [&discovery] {
-            launcher::send_engine_command(discovery, "engine.shutdown");
-        };
+        engine_settings.ask_to_stop = [&discovery] { return launcher::request_engine_shutdown(discovery); };
         engine_settings.running_pid = [&discovery] { return launcher::discovered_engine_pid(discovery); };
         launcher::WindowsProgram engine_program{engine_settings};
 
@@ -127,90 +120,58 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line, int)
         overlay_settings.launch.end_with_parent = true;
         launcher::WindowsProgram overlay_program{overlay_settings};
 
-        launcher::ProgramSupervisor engine{"the engine", engine_program, kEngineStopTimeout, report};
-        launcher::ProgramSupervisor overlay{"the overlay", overlay_program, kOverlayStopTimeout, report};
         launcher::CommandSender commands{discovery, report};
         platform::LoginItem login{kLoginItemName};
-
-        bool quitting = false;
-        bool restart_engine = false;
-        const auto quit = [&] {
-            quitting = true;
-            engine.stop(Clock::now());
-            overlay.stop(Clock::now());
-        };
-        const auto running = [](const launcher::ProgramSupervisor& program) {
-            return program.state() == ProgramState::running || program.state() == ProgramState::stopping;
-        };
-
-        launcher::TrayIcon* icon = nullptr;
-        const auto menu = [&] {
-            const auto command = [&commands](const char* method) {
-                return [&commands, method] { commands.send(method); };
-            };
-            const bool starts_at_login = login.starts(executable);
-            return std::vector<launcher::MenuItem>{
-                {L"Save clip", command("buffer.save")},
-                {L"Start recording", command("recording.start")},
-                {L"Stop recording", command("recording.stop")},
-                {},
-                {L"Open settings file",
-                 [] { open_in_windows(platform::local_app_data_dir() / "Sentiment" / kConfigFileName); }},
-                {L"Open logs folder", [] { open_in_windows(platform::default_log_directory()); }},
-                // the engine reads its settings only when it starts
-                {L"Restart engine",
-                 [&] {
-                     engine.stop(Clock::now());
-                     restart_engine = true;
-                 }},
-                {L"Start at login",
-                 [&, starts_at_login] {
-                     try {
-                         if (starts_at_login) {
-                             login.disable();
-                         } else {
-                             login.enable(executable);
-                         }
-                     } catch (const std::exception& error) {
-                         report(std::string{"can't change start at login: "} + error.what());
+        launcher::LauncherController controller{
+            engine_program,
+            overlay_program,
+            {.command = [&commands](const std::string& method) { commands.send(method); },
+             .open_settings =
+                 [] { open_in_windows(platform::local_app_data_dir() / "Sentiment" / kConfigFileName); },
+             .open_logs = [] { open_in_windows(platform::default_log_directory()); },
+             .starts_at_login = [&] { return login.starts(executable); },
+             .set_start_at_login =
+                 [&](bool on) {
+                     if (on) {
+                         login.enable(executable);
+                     } else {
+                         login.disable();
                      }
-                 },
-                 starts_at_login},
-                {},
-                {L"Exit", quit},
-            };
-        };
+                 }},
+            report};
 
+        const auto now = [] { return Clock::now(); };
+        launcher::TrayIcon* icon = nullptr;
         const auto tick = [&] {
-            const Clock::time_point now = Clock::now();
-            engine.update(now);
-            overlay.update(now);
-            if (restart_engine && engine.state() == ProgramState::stopped && !quitting) {
-                restart_engine = false;
-                engine.start(now);
-            }
+            controller.update(now());
             if (const auto message = reports.take()) {
                 icon->notify(widen(*message));
             }
-            icon->set_tooltip(engine.state() == ProgramState::running ? L"Sentiment" : L"Sentiment (engine stopped)");
-            if (quitting && !running(engine) && !running(overlay)) {
+            icon->set_tooltip(controller.engine_state() == ProgramState::running ? L"Sentiment"
+                                                                                  : L"Sentiment (engine stopped)");
+            if (controller.finished()) {
                 ::PostQuitMessage(0);
             }
         };
-
         const auto close = [&](bool session_ending) {
-            quit();
-            // Windows ends the process once this returns, so wait here for the engine to finish
-            while (session_ending && running(engine)) {
-                std::this_thread::sleep_for(std::chrono::milliseconds{100});
-                engine.update(Clock::now());
+            if (session_ending) {
+                controller.end_session(now, [] { std::this_thread::sleep_for(std::chrono::milliseconds{100}); });
+            } else {
+                controller.quit(now());
             }
         };
 
-        launcher::TrayIcon tray{kWindowName, {menu, tick, close}};
+        // asked to hear of a sign-out before the programs we look after (the default is 0x280), so
+        // the engine can be asked to stop before Windows ends it
+        ::SetProcessShutdownParameters(0x300, 0);
+
+        launcher::TrayIcon tray{kWindowName,
+                                {.menu = [&] { return controller.menu(now); },
+                                 .tick = tick,
+                                 .close = close,
+                                 .failed = [&](const std::string& what) { report(what); }}};
         icon = &tray;
-        engine.start(Clock::now());
-        overlay.start(Clock::now());
+        controller.start(now());
 
         MSG message;
         while (::GetMessageW(&message, nullptr, 0, 0) > 0) {

@@ -60,24 +60,28 @@ TEST(WindowsProgramTest, StartsTheProgramAndEndsItWhenThereIsNoWayToAsk)
     EXPECT_TRUE(ended(program));
 }
 
-TEST(WindowsProgramTest, AsksTheProgramToStopAndEndsItIfAskingFails)
+// guards against: ending an engine that couldn't be asked or said no, which would cut off what it
+// is recording
+// expected: only a program with no way to ask is ended by a stop request
+// how: ask a running stand-in through functions that accept, decline and throw
+TEST(WindowsProgramTest, NeverEndsAProgramThatCanBeAsked)
 {
-    int asked = 0;
-    WindowsProgramSettings settings = stand_in(L"sleep");
-    settings.ask_to_stop = [&asked] { ++asked; };
-    WindowsProgram polite{settings};
-    polite.start();
-    polite.request_stop();
-    EXPECT_EQ(asked, 1);
-    EXPECT_FALSE(polite.exit_code());
-    polite.terminate();
-    EXPECT_TRUE(ended(polite));
-
-    settings.ask_to_stop = [] { throw std::runtime_error{"not listening"}; };
-    WindowsProgram deaf{settings};
-    deaf.start();
-    deaf.request_stop();
-    EXPECT_TRUE(ended(deaf));
+    for (const int behaviour : {0, 1, 2}) {
+        WindowsProgramSettings settings = stand_in(L"sleep");
+        settings.ask_to_stop = [behaviour]() -> bool {
+            if (behaviour == 2) {
+                throw std::runtime_error{"not listening"};
+            }
+            return behaviour == 0;
+        };
+        WindowsProgram program{settings};
+        program.start();
+        EXPECT_EQ(program.request_stop(), behaviour == 0);
+        std::this_thread::sleep_for(100ms);
+        EXPECT_FALSE(program.exit_code()) << behaviour;
+        program.terminate();
+        EXPECT_TRUE(ended(program));
+    }
 }
 
 // guards against: a restarted launcher starting a second engine, which exits at once, and leaving

@@ -18,6 +18,11 @@ namespace sentiment::launcher {
 // there is no engine, it can't be reached or it refuses
 void send_engine_command(const std::filesystem::path& discovery_path, const std::string& method);
 
+// asks the engine to shut down; true if it accepted. an engine that answers busy (it is recording)
+// is asked to stop the recording, and false is returned so the shutdown is asked again once that
+// has finished. throws like send_engine_command
+bool request_engine_shutdown(const std::filesystem::path& discovery_path);
+
 // the pid of the engine the discovery file describes, or nullopt if there is no usable file
 std::optional<std::uint32_t> discovered_engine_pid(const std::filesystem::path& discovery_path);
 

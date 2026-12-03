@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 
@@ -96,6 +97,23 @@ void copy_text(wchar_t (&field)[Size], const std::wstring& text)
 
 } // namespace
 
+// the handlers run inside DispatchMessage, where an exception has nowhere to go
+template <typename Call>
+void TrayIcon::guarded(Call&& call) noexcept
+{
+    try {
+        call();
+    } catch (const std::exception& error) {
+        try {
+            if (callbacks_.failed) {
+                callbacks_.failed(error.what());
+            }
+        } catch (...) {
+            // reporting failed too; carrying on is all that is left
+        }
+    }
+}
+
 struct TrayIcon::Messages {
     // finds the object behind the window and passes on what concerns it
     static LRESULT CALLBACK handle(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
@@ -111,20 +129,20 @@ struct TrayIcon::Messages {
         switch (message) {
         case kIconMessage:
             if (LOWORD(lparam) == WM_RBUTTONUP || LOWORD(lparam) == WM_LBUTTONUP) {
-                self->show_menu();
+                self->guarded([self] { self->show_menu(); });
             }
             return 0;
         case WM_TIMER:
-            self->callbacks_.tick();
+            self->guarded([self] { self->callbacks_.tick(); });
             return 0;
         case WM_CLOSE:
-            self->callbacks_.close(false);
+            self->guarded([self] { self->callbacks_.close(false); });
             return 0;
         case WM_QUERYENDSESSION:
             return TRUE;
         case WM_ENDSESSION:
             if (wparam != FALSE) {
-                self->callbacks_.close(true);
+                self->guarded([self] { self->callbacks_.close(true); });
             }
             return 0;
         default:

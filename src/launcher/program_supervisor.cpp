@@ -35,7 +35,8 @@ void ProgramSupervisor::stop(Clock::time_point now)
     if (state_ == ProgramState::running) {
         state_ = ProgramState::stopping;
         deadline_ = now + stop_timeout_;
-        program_.request_stop();
+        ask_again_ = now + kStopRetryDelay;
+        asked_to_stop_ = program_.request_stop();
     } else if (state_ != ProgramState::stopping) {
         state_ = ProgramState::stopped;
     }
@@ -61,6 +62,9 @@ void ProgramSupervisor::update(Clock::time_point now)
             report_(name_ + " didn't stop in time and is being ended");
             program_.terminate();
             deadline_ = now + stop_timeout_;
+        } else if (!asked_to_stop_ && now >= ask_again_) {
+            ask_again_ = now + kStopRetryDelay;
+            asked_to_stop_ = program_.request_stop();
         }
         return;
     }

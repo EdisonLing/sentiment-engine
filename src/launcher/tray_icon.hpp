@@ -27,6 +27,9 @@ public:
         // asked to close: by quit_running_launcher, or Windows ending the session. for the end of
         // a session the process goes as soon as this returns
         std::function<void(bool session_ending)> close;
+        // an exception from one of the others or from a menu line, which must not reach Windows;
+        // may be left empty
+        std::function<void(const std::string& what)> failed;
     };
 
     // shows the icon; window_name tells one build's launcher from another's. throws
@@ -57,6 +60,10 @@ private:
 
     // opens the menu at the mouse and runs the chosen line
     void show_menu();
+
+    // runs call, passing anything it throws to failed
+    template <typename Call>
+    void guarded(Call&& call) noexcept;
 
     Callbacks callbacks_;
     std::wstring tooltip_ = L"Sentiment";

@@ -183,4 +183,4 @@ a recording stopped and its file is closed, after `recording.stop` or on its own
 - params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`. `path` is the file `recording.start` returned, except that it ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`), and that file replaces the MP4
 
 ## Planned
-`engine.shutdown` will return `10001` busy while recording, and will wait for a clip save in progress before exiting
+`engine.shutdown` will return `10001` busy while recording, and will wait for a clip save in progress before exiting. a client that wants the engine gone then sends `recording.stop` and asks again after `recording.stopped` (`sentiment-launcher` already does)

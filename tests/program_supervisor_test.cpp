@@ -34,13 +34,18 @@ public:
         }
     }
     std::optional<std::uint32_t> exit_code() override { return code; }
-    void request_stop() noexcept override { ++stop_requests; }
+    bool request_stop() noexcept override
+    {
+        ++stop_requests;
+        return accepts_stop;
+    }
     void terminate() noexcept override { ++terminations; }
 
     int starts = 0;
     int stop_requests = 0;
     int terminations = 0;
     bool cannot_start = false;
+    bool accepts_stop = true;
     std::optional<std::uint32_t> code;
 };
 
@@ -153,6 +158,23 @@ TEST_F(ProgramSupervisorTest, AsksToStopAndForcesItOnlyAfterTheTimeout)
     EXPECT_EQ(supervisor_.state(), ProgramState::stopped);
     supervisor_.update(kStart + 1h);
     EXPECT_EQ(program_.starts, 1);
+}
+
+// an engine still starting up can't be asked yet; it must be asked again, not ended
+TEST_F(ProgramSupervisorTest, AsksAgainUntilTheStopRequestGetsThrough)
+{
+    program_.accepts_stop = false;
+    supervisor_.start(kStart);
+    supervisor_.stop(kStart);
+    supervisor_.update(kStart + 999ms);
+    EXPECT_EQ(program_.stop_requests, 1);
+    supervisor_.update(kStart + 1s);
+    EXPECT_EQ(program_.stop_requests, 2);
+    program_.accepts_stop = true;
+    supervisor_.update(kStart + 2s);
+    supervisor_.update(kStart + 5s);
+    EXPECT_EQ(program_.stop_requests, 3);
+    EXPECT_EQ(program_.terminations, 0);
 }
 
 TEST_F(ProgramSupervisorTest, CancelsAPendingRestartWhenStopped)

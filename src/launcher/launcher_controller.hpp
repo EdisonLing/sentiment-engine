@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "launcher/program_supervisor.hpp"
+#include "launcher/tray_icon.hpp"
+
+#include <chrono>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace sentiment::launcher {
+
+// longer than the engine takes to finish its outputs (10 s each) and drop its clients (5 s)
+inline constexpr std::chrono::seconds kEngineStopTimeout{30};
+inline constexpr std::chrono::seconds kOverlayStopTimeout{5};
+
+// what the menu does outside the controller
+struct LauncherActions {
+    // sends a command to the engine
+    std::function<void(const std::string& method)> command;
+    std::function<void()> open_settings;
+    std::function<void()> open_logs;
+    std::function<bool()> starts_at_login;
+    std::function<void(bool on)> set_start_at_login;
+};
+
+// what the launcher does, without its window: supervises the engine and the overlay, builds the
+// tray menu and carries out restarting and quitting. like the supervisors it is driven by the
+// time its owner passes in
+class LauncherController {
+public:
+    // report receives the problems worth telling the user
+    LauncherController(Program& engine, Program& overlay, LauncherActions actions,
+                       std::function<void(const std::string&)> report);
+
+    // starts both programs
+    void start(Clock::time_point now);
+
+    // supervises both and finishes a restart; call often
+    void update(Clock::time_point now);
+
+    // stops both; they are not started again
+    void quit(Clock::time_point now);
+
+    // stops the engine and starts it again once it has gone
+    void restart_engine(Clock::time_point now);
+
+    // quits and returns only when the engine has gone, since Windows ends the launcher as soon as
+    // the end of a session has been handled. now reads the clock and pause waits a moment
+    void end_session(const std::function<Clock::time_point()>& now, const std::function<void()>& pause);
+
+    // true once quit() has been called and both programs have gone
+    bool finished() const;
+
+    ProgramState engine_state() const { return engine_.state(); }
+
+    // the lines of the tray menu; now gives the time when a line is chosen
+    std::vector<MenuItem> menu(const std::function<Clock::time_point()>& now);
+
+private:
+    LauncherActions actions_;
+    std::function<void(const std::string&)> report_;
+    ProgramSupervisor engine_;
+    ProgramSupervisor overlay_;
+    bool restarting_engine_ = false;
+    bool quitting_ = false;
+};
+
+} // namespace sentiment::launcher

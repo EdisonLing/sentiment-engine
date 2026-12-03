@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ TEST(TrayIconTest, PassesOnQuitRequestsAndTheEndOfTheSession)
     const std::wstring name = L"Sentiment test launcher " + std::to_wstring(::GetCurrentProcessId());
     std::vector<bool> closes;
     const TrayIcon icon{name, {[] { return std::vector<sentiment::launcher::MenuItem>{}; }, [] {},
-                               [&closes](bool session_ending) { closes.push_back(session_ending); }}};
+                               [&closes](bool session_ending) { closes.push_back(session_ending); }, {}}};
 
     EXPECT_FALSE(sentiment::launcher::quit_running_launcher(name + L" other"));
     ASSERT_TRUE(sentiment::launcher::quit_running_launcher(name));
@@ -46,4 +47,22 @@ TEST(TrayIconTest, PassesOnQuitRequestsAndTheEndOfTheSession)
     EXPECT_EQ(closes.size(), 1u);
     ::SendMessageW(window, WM_ENDSESSION, TRUE, 0);
     EXPECT_EQ(closes, (std::vector<bool>{false, true}));
+}
+
+// guards against: an error in a menu action or on the timer unwinding through Windows' message
+// dispatch and taking the launcher down
+// expected: it is reported and the launcher carries on
+// how: give the window callbacks that throw and send it the messages
+TEST(TrayIconTest, ReportsWhatACallbackThrowsInsteadOfPassingItToWindows)
+{
+    std::vector<std::string> failures;
+    const TrayIcon icon{L"Sentiment test launcher failing " + std::to_wstring(::GetCurrentProcessId()),
+                        {[] { return std::vector<sentiment::launcher::MenuItem>{}; },
+                         [] { throw std::runtime_error{"tick"}; },
+                         [](bool) { throw std::runtime_error{"close"}; },
+                         [&failures](const std::string& what) { failures.push_back(what); }}};
+    const HWND window = static_cast<HWND>(icon.native_handle());
+    ::SendMessageW(window, WM_TIMER, 1, 0);
+    ::SendMessageW(window, WM_CLOSE, 0, 0);
+    EXPECT_EQ(failures, (std::vector<std::string>{"tick", "close"}));
 }

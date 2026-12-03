@@ -18,8 +18,9 @@ struct WindowsProgramSettings {
     // its arguments and whether it ends with the launcher; it starts in its own folder, which is
     // where libobs looks for its files
     platform::LaunchOptions launch;
-    // asks a running copy to stop; empty to end it at once, for a program with nothing to save
-    std::function<void()> ask_to_stop;
+    // asks a running copy to stop, returning false or throwing if it should be asked again;
+    // empty to end it at once, for a program with nothing to save
+    std::function<bool()> ask_to_stop;
     // the pid of a copy that may already be running; empty or nullopt if none is known
     std::function<std::optional<std::uint32_t>()> running_pid;
 };
@@ -35,8 +36,9 @@ public:
     // nullopt while it runs
     std::optional<std::uint32_t> exit_code() override;
 
-    // asks it to stop, or ends it if there is no way to ask or asking fails
-    void request_stop() noexcept override;
+    // asks it to stop, or ends it if there is no way to ask. a program that can be asked is never
+    // ended here: it may be saving something, so only the supervisor's timeout forces it
+    bool request_stop() noexcept override;
 
     // ends the process
     void terminate() noexcept override;

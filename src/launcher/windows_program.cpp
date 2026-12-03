@@ -41,18 +41,18 @@ std::optional<std::uint32_t> WindowsProgram::exit_code()
     return process_ ? process_->exit_code() : std::optional<std::uint32_t>{0};
 }
 
-// a stop that can't be asked for still has to happen
-void WindowsProgram::request_stop() noexcept
+// a failure to ask (not listening yet, or busy) is answered with false, to be asked again
+bool WindowsProgram::request_stop() noexcept
 {
-    if (settings_.ask_to_stop) {
-        try {
-            settings_.ask_to_stop();
-            return;
-        } catch (const std::exception&) {
-            // e.g. it never got far enough to listen
-        }
+    if (!settings_.ask_to_stop) {
+        terminate();
+        return true;
     }
-    terminate();
+    try {
+        return settings_.ask_to_stop();
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 // nothing to do if it was never started

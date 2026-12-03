@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "launcher/launcher_controller.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace std::chrono_literals;
+using sentiment::launcher::Clock;
+using sentiment::launcher::LauncherController;
+using sentiment::launcher::MenuItem;
+using sentiment::launcher::Program;
+using sentiment::launcher::ProgramState;
+
+const Clock::time_point kStart{1000s};
+
+// a program that ends when the test says so
+class FakeProgram : public Program {
+public:
+    void start() override
+    {
+        ++starts;
+        code.reset();
+    }
+    std::optional<std::uint32_t> exit_code() override { return code; }
+    bool request_stop() noexcept override
+    {
+        ++stop_requests;
+        return true;
+    }
+    void terminate() noexcept override { code = 1; }
+
+    int starts = 0;
+    int stop_requests = 0;
+    std::optional<std::uint32_t> code;
+};
+
+class LauncherControllerTest : public ::testing::Test {
+protected:
+    // the menu line with this label
+    MenuItem line(const std::wstring& label)
+    {
+        for (const MenuItem& item : controller_.menu([] { return kStart; })) {
+            if (item.label == label) {
+                return item;
+            }
+        }
+        throw std::runtime_error{"no such menu line"};
+    }
+
+    FakeProgram engine_;
+    FakeProgram overlay_;
+    std::vector<std::string> done_;
+    std::vector<std::string> reports_;
+    bool at_login_ = false;
+    bool refuse_login_ = false;
+    LauncherController controller_{
+        engine_,
+        overlay_,
+        {.command = [this](const std::string& method) { done_.push_back(method); },
+         .open_settings = [this] { done_.push_back("settings"); },
+         .open_logs = [this] { done_.push_back("logs"); },
+         .starts_at_login = [this] { return at_login_; },
+         .set_start_at_login =
+             [this](bool on) {
+                 if (refuse_login_) {
+                     throw std::runtime_error{"denied"};
+                 }
+                 at_login_ = on;
+             }},
+        [this](const std::string& message) { reports_.push_back(message); }};
+};
+
+} // namespace
+
+// guards against: a menu line wired to the wrong action
+// expected: each line does what its label says
+// how: choose every line that doesn't restart or quit and record what was asked
+TEST_F(LauncherControllerTest, EachMenuLineDoesWhatItSays)
+{
+    for (const wchar_t* label :
+         {L"Save clip", L"Start recording", L"Stop recording", L"Open settings file", L"Open logs folder"}) {
+        line(label).chosen();
+    }
+    EXPECT_EQ(done_, (std::vector<std::string>{"buffer.save", "recording.start", "recording.stop", "settings", "logs"}));
+}
+
+TEST_F(LauncherControllerTest, TogglesStartAtLoginAndShowsItsState)
+{
+    EXPECT_FALSE(line(L"Start at login").checked);
+    line(L"Start at login").chosen();
+    EXPECT_TRUE(at_login_);
+    EXPECT_TRUE(line(L"Start at login").checked);
+    line(L"Start at login").chosen();
+    EXPECT_FALSE(at_login_);
+
+    refuse_login_ = true;
+    EXPECT_NO_THROW(line(L"Start at login").chosen());
+    ASSERT_EQ(reports_.size(), 1u);
+}
+
+// guards against: Restart engine leaving the engine off, or starting a second one before the first
+// has gone
+// expected: the engine is asked to stop and started once, only after it has ended
+// how: choose the line and end the fake engine later
+TEST_F(LauncherControllerTest, RestartsTheEngineOnlyOnceTheOldOneHasGone)
+{
+    controller_.start(kStart);
+    line(L"Restart engine").chosen();
+    controller_.update(kStart + 1s);
+    EXPECT_EQ(engine_.stop_requests, 1);
+    EXPECT_EQ(engine_.starts, 1);
+
+    engine_.code = 0;
+    controller_.update(kStart + 2s);
+    controller_.update(kStart + 3s);
+    EXPECT_EQ(engine_.starts, 2);
+    EXPECT_EQ(overlay_.starts, 1);
+    EXPECT_EQ(controller_.engine_state(), ProgramState::running);
+}
+
+// guards against: the launcher closing while the engine is still finishing a file, and a restart
+// under way bringing the engine back after Exit
+// expected: not finished until both programs have ended, and nothing starts again
+// how: exit during a restart and end the programs one at a time
+TEST_F(LauncherControllerTest, FinishesOnlyWhenBothProgramsHaveGone)
+{
+    controller_.start(kStart);
+    EXPECT_FALSE(controller_.finished());
+    line(L"Restart engine").chosen();
+    line(L"Exit").chosen();
+    overlay_.code = 1;
+    controller_.update(kStart + 1s);
+    EXPECT_FALSE(controller_.finished());
+
+    engine_.code = 0;
+    controller_.update(kStart + 2s);
+    controller_.update(kStart + 3s);
+    EXPECT_TRUE(controller_.finished());
+    EXPECT_EQ(engine_.starts, 1);
+    line(L"Restart engine").chosen();
+    controller_.update(kStart + 4s);
+    EXPECT_EQ(engine_.starts, 1);
+}
+
+// guards against: Windows ending the launcher, and with it the wait, while the engine still writes
+// expected: end_session returns only after the engine has gone
+// how: count the pauses and let the fake engine end on the third
+TEST_F(LauncherControllerTest, WaitsForTheEngineWhenTheSessionEnds)
+{
+    controller_.start(kStart);
+    int pauses = 0;
+    controller_.end_session([] { return kStart; }, [this, &pauses] {
+        if (++pauses == 3) {
+            engine_.code = 0;
+        }
+    });
+    EXPECT_EQ(pauses, 3);
+    EXPECT_EQ(engine_.stop_requests, 1);
+}

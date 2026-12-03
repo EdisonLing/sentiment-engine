@@ -12,6 +12,9 @@
 
 namespace sentiment::launcher {
 
+// how long to wait before asking a program to stop again
+inline constexpr std::chrono::seconds kStopRetryDelay{1};
+
 // a program the supervisor looks after
 class Program {
 public:
@@ -24,8 +27,9 @@ public:
     // nullopt while it runs, otherwise what it ended with; only called after start
     virtual std::optional<std::uint32_t> exit_code() = 0;
 
-    // asks it to finish its work and end; may not throw
-    virtual void request_stop() noexcept = 0;
+    // asks it to finish its work and end. false if it couldn't be asked yet (or it refused for
+    // now), so it is worth asking again; may not throw
+    virtual bool request_stop() noexcept = 0;
 
     // ends it at once
     virtual void terminate() noexcept = 0;
@@ -82,6 +86,9 @@ private:
     Clock::time_point started_{};
     // when to restart, or when to give up waiting for a stop
     Clock::time_point deadline_{};
+    // whether the stop request got through, and if not, when to try again
+    bool asked_to_stop_ = false;
+    Clock::time_point ask_again_{};
 };
 
 } // namespace sentiment::launcher

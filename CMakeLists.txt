@@ -135,6 +135,7 @@ sentiment_use_obs_runtime(sentiment-overlay)
 
 add_library(sentiment-launcher-lib STATIC
     src/launcher/engine_commands.cpp
+    src/launcher/launcher_controller.cpp
     src/launcher/program_supervisor.cpp
     src/launcher/restart_policy.cpp
     src/launcher/tray_icon_windows.cpp
