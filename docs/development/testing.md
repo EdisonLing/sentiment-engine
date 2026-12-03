@@ -21,7 +21,7 @@ tests mirror the engine's layers, lowest first:
 | ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator` (over a `FakeEngine`), `event_publisher`, `discovery`, `session`, `listener`, `engine_client`, `ipc_integration` (server + real translator + discovery file) |
 | app | `sentiment-app` | `sentiment-app-tests` | `console_listener` (the lines printed for engine events, from several threads) |
 | config | `sentiment-config` | `sentiment-config-tests` | `engine_config` (every key, defaults, round trip, each refusal, first-run file creation) |
-| ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic) |
+| ctl | `sentiment-control` | `sentiment-ctl-tests` | `control` (sentiment-ctl's logic: every command against the real translator over a fake engine) |
 | obs | `sentiment-obs` | `sentiment-obs-tests` | `encoder_choice`, `stop_reason`, `output_lifecycle`, `clip_save_lifecycle`, `event_thread`, `output_reaper`, `file_finisher`, `mp4_duration`, `obs_engine`, `recording_path` (pure logic and threads, with stand-in outputs for the engine; only libobs's headers, never its DLLs) |
 | platform (+ live) | `sentiment-platform` | `sentiment-platform-live-tests` | `hotkey_live` (a registered hotkey, pressed with real key input: once per press, refused when taken, freed when destroyed; needs an interactive desktop) |
 | obs (+ media) | `sentiment-obs` | `sentiment-obs-media-tests` | `audio_extractor` (taking the audio out of small generated MP4 files with FFmpeg: exact packets, the right track, no partial files left, the media deleted only after success; needs its DLLs from the libobs runtime, never starts libobs) |

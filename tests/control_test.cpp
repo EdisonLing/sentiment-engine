@@ -150,3 +150,64 @@ TEST_F(ControlWithServerTest, ReportsRejectedTokenAsStale)
     EXPECT_NE(err_.str().find("stale"), std::string::npos) << err_.str();
     EXPECT_EQ(err_.str().find("Task Manager"), std::string::npos) << err_.str();
 }
+
+// guards against: a command that is accepted but reaches the wrong engine call, or prints
+// something the user can't read
+// expected: each command makes its engine call and prints "ok", or the engine's answer, and exits 0
+// how: run each against the real translator over a fake engine and compare the calls and the output
+TEST_F(ControlWithServerTest, EngineCommandsMakeTheirCallAndPrintTheAnswer)
+{
+    write_discovery(listener_->port(), std::string{sentiment::test::kTestToken}, ::GetCurrentProcessId());
+    const struct {
+        const char* command;
+        const char* call;
+    } commands[] = {{"arm", "arm_buffer"},
+                    {"disarm", "disarm_buffer"},
+                    {"save", "save_clip"},
+                    {"stop-recording", "stop_recording"}};
+    for (const auto& [command, call] : commands) {
+        engine_.calls.clear();
+        out_.str("");
+        EXPECT_EQ(run(command), 0) << command;
+        EXPECT_EQ(engine_.calls, std::vector<std::string>{call}) << command;
+        EXPECT_EQ(out_.str(), "ok\n") << command;
+    }
+
+    out_.str("");
+    EXPECT_EQ(run("start-recording"), 0);
+    EXPECT_EQ(out_.str(), "{\"path\":\"C:\\\\Videos\\\\recording.mp4\"}\n");
+
+    out_.str("");
+    engine_.engine_status = {sentiment::core::OutputState::active, sentiment::core::OutputState::stopped, false};
+    EXPECT_EQ(run("status"), 0);
+    EXPECT_EQ(out_.str(), "{\"buffer\":\"active\",\"recording\":\"stopped\",\"saving_clip\":false}\n");
+}
+
+// guards against: an engine refusal looking like success, or hiding why it was refused
+// expected: the refusal's message and code are printed to the error stream and the exit code is 1
+// how: make the fake engine refuse a save because the buffer isn't armed
+TEST_F(ControlWithServerTest, ShowsWhyTheEngineRefusedACommand)
+{
+    write_discovery(listener_->port(), std::string{sentiment::test::kTestToken}, ::GetCurrentProcessId());
+    engine_.failure = sentiment::core::EngineError{sentiment::core::EngineErrc::not_armed, "the buffer isn't armed"};
+    EXPECT_EQ(run("save"), 1);
+    EXPECT_NE(err_.str().find("the buffer isn't armed"), std::string::npos) << err_.str();
+    EXPECT_NE(err_.str().find("11002"), std::string::npos) << err_.str();
+}
+
+TEST_F(ControlTest, EngineCommandsFailWhenNotRunning)
+{
+    for (const char* command : {"status", "arm", "save", "start-recording"}) {
+        out_.str("");
+        EXPECT_EQ(run(command), 1) << command;
+        EXPECT_NE(out_.str().find("not running"), std::string::npos) << command;
+    }
+}
+
+TEST_F(ControlTest, UsageListsEveryCommand)
+{
+    EXPECT_EQ(run("nonsense"), 2);
+    for (const char* command : {"ping", "stop", "status", "arm", "disarm", "save", "start-recording", "stop-recording"}) {
+        EXPECT_NE(err_.str().find(command), std::string::npos) << command;
+    }
+}

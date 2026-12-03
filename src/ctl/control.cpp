@@ -15,6 +15,7 @@
 #include <exception>
 #include <filesystem>
 #include <ostream>
+#include <string>
 #include <string_view>
 
 namespace json = boost::json;
@@ -31,12 +32,51 @@ constexpr std::chrono::seconds kTimeout{5};
 // how long to wait for the engine to exit; longer than its 5 s grace period for closing clients
 constexpr std::chrono::seconds kExitTimeout{10};
 
+// a command that is one engine call whose result is printed
+struct EngineCall {
+    std::string_view command;
+    const char* method;
+    const char* help;
+};
+
+constexpr EngineCall kEngineCalls[] = {
+    {"status", "engine.status", "show what the replay buffer and the recording are doing"},
+    {"arm", "buffer.arm", "start the replay buffer"},
+    {"disarm", "buffer.disarm", "stop the replay buffer"},
+    {"save", "buffer.save", "save the buffered footage as a clip (the file arrives as an event)"},
+    {"start-recording", "recording.start", "start a recording and show its file"},
+    {"stop-recording", "recording.stop", "stop the recording"},
+};
+
+// the call for a command, or nullptr if it isn't one of them
+const EngineCall* find_engine_call(std::string_view command)
+{
+    for (const EngineCall& call : kEngineCalls) {
+        if (call.command == command) {
+            return &call;
+        }
+    }
+    return nullptr;
+}
+
 // prints how to use the tool
 void print_usage(std::ostream& err)
 {
     err << "usage: sentiment-ctl <command>\n"
         << "  ping  check that the engine is running and responding\n"
         << "  stop  shut the engine down gracefully and wait for it to exit\n";
+    for (const EngineCall& call : kEngineCalls) {
+        err << "  " << call.command << std::string(17 - call.command.size(), ' ') << call.help << "\n";
+    }
+}
+
+// makes one engine call and prints its result, or "ok" when it has none
+int engine_call(const DiscoveryInfo& info, const EngineCall& call, std::ostream& out)
+{
+    EngineClient client{info, kTimeout};
+    const json::value result = client.call(call.method);
+    out << (result.is_null() ? "ok" : json::serialize(result)) << "\n";
+    return 0;
 }
 
 // prints the engine's reply to engine.ping
@@ -78,7 +118,8 @@ int stop(const DiscoveryInfo& info, std::ostream& out, std::ostream& err)
 int run_command(std::string_view command, const std::filesystem::path& discovery_path,
                 std::ostream& out, std::ostream& err)
 {
-    if (command != "ping" && command != "stop") {
+    const EngineCall* call = find_engine_call(command);
+    if (command != "ping" && command != "stop" && call == nullptr) {
         print_usage(err);
         return 2;
     }
@@ -93,6 +134,9 @@ int run_command(std::string_view command, const std::filesystem::path& discovery
         const DiscoveryInfo info = ipc::read_discovery_file(discovery_path);
 
         try {
+            if (call != nullptr) {
+                return engine_call(info, *call, out);
+            }
             return command == "ping" ? ping(info, out) : stop(info, out, err);
         } catch (const boost::system::system_error& e) {
             // a crashed engine leaves its file behind, but nothing listens on its port anymore
