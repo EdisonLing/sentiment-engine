@@ -212,3 +212,12 @@ add_test(NAME EngineManifest
 )
 
 set_tests_properties(EngineManifest PROPERTIES LABELS "app")
+
+# the programs find each other by being in one folder
+add_test(NAME ProgramFolder
+    COMMAND ${CMAKE_COMMAND}
+        "-DPROGRAMS=$<TARGET_FILE:sentiment-engine>|$<TARGET_FILE:sentiment-ctl>|$<TARGET_FILE:sentiment-overlay>"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_program_folder.cmake
+)
+
+set_tests_properties(ProgramFolder PROPERTIES LABELS "app")

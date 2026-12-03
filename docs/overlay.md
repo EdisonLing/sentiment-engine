@@ -2,7 +2,7 @@
 `sentiment-overlay` is a small separate program that shows what the engine is doing in a corner of the screen, like the indicator of ShadowPlay or ReLive. it is a client of the engine like any other: it finds it through the discovery file, talks [the protocol](protocol.md), and the engine runs the same without it
 
 ```
-build\Debug\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet]
+build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet]
 ```
 
 ## what it shows

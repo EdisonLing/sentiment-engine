@@ -63,7 +63,8 @@ add_custom_target(sentiment-obs-runtime
     VERBATIM
 )
 
-# builds target into the libobs runtime folder, next to the DLLs it loads
+# builds target into the libobs runtime folder, next to the DLLs it loads. every program we ship
+# goes there too, so they sit together as an installed copy would and can find each other
 function(sentiment_use_obs_runtime target)
     set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${SENTIMENT_OBS_RUNDIR}/bin/64bit")
     add_dependencies(${target} sentiment-obs-runtime)
@@ -127,6 +128,8 @@ target_link_libraries(sentiment-overlay PRIVATE sentiment-overlay-lib sentiment-
 
 target_compile_definitions(sentiment-overlay PRIVATE
     WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
+
+sentiment_use_obs_runtime(sentiment-overlay)
 
 add_library(sentiment-config STATIC
     src/config/engine_config.cpp
@@ -213,6 +216,8 @@ add_executable(sentiment-ctl
 )
 
 target_link_libraries(sentiment-ctl PRIVATE sentiment-control)
+
+sentiment_use_obs_runtime(sentiment-ctl)
 
 if(SENTIMENT_BUILD_TESTS)
     enable_testing()

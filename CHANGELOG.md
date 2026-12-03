@@ -3,6 +3,9 @@ what changed for users and client authors in each version. versions are `major.m
 
 ## Unreleased
 
+### Changed
+- all programs are built into one folder, `build\rundir\<config>\bin\64bit`
+
 ## 0.1.0 - 2026-12-03
 first version: headless clipping on Windows, protocol version 1
 
