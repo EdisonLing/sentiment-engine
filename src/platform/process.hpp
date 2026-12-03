@@ -21,6 +21,9 @@ std::filesystem::path executable_path();
 // whoever started it can tell that apart from a failure
 inline constexpr int kAlreadyRunningExitCode = 3;
 
+// exit code of an engine that can't use its settings file, which starting it again won't fix
+inline constexpr int kUnusableSettingsExitCode = 4;
+
 // how a program is started
 struct LaunchOptions {
     // the folder it starts in; empty for this process's

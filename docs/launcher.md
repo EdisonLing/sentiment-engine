@@ -15,6 +15,7 @@ Start at login is off until you turn it on. it is a per-user entry (no admin rig
 
 ## what it looks after
 - a program that crashes is started again after 1, 2 and then 4 seconds. after three restarts without a minute of healthy running it gives up and shows a notification; Restart engine tries again
+- an engine that can't use its settings file is not retried: the notification says so, and the engine's log names the problem
 - a program that ends normally stays stopped, so `sentiment-ctl stop` or Ctrl+C isn't undone
 - an engine that is already running is taken over, not duplicated. an overlay started by hand is left alone, and the launcher says it can't manage it
 - Exit and `--quit` ask the engine to stop and wait for it, so a recording is finished properly; it is ended by force only after 30 seconds

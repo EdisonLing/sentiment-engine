@@ -65,6 +65,8 @@ void print_usage(std::ostream& err)
     err << "usage: sentiment-ctl <command>\n"
         << "  ping  check that the engine is running and responding\n"
         << "  stop  shut the engine down gracefully and wait for it to exit\n";
+    err << "  watch [--count <n>] [--timeout <seconds>]\n"
+        << "                   print the engine's events as they arrive\n";
     for (const EngineCall& call : kEngineCalls) {
         err << "  " << call.command << std::string(17 - call.command.size(), ' ') << call.help << "\n";
     }
@@ -158,6 +160,31 @@ int run_command(std::string_view command, const std::filesystem::path& discovery
     } catch (const ipc::CommandError& e) {
         err << "engine refused: " << e.what() << " (code " << e.code() << ")\n";
         return 1;
+    } catch (const std::exception& e) {
+        err << "error: " << e.what() << "\n";
+        return 1;
+    }
+}
+
+// short waits, so the time limit is kept even while nothing happens
+int watch_events(const std::filesystem::path& discovery_path, std::size_t count, std::chrono::seconds timeout,
+                 std::ostream& out, std::ostream& err)
+{
+    try {
+        EngineClient client{ipc::read_discovery_file(discovery_path), kTimeout};
+        const auto give_up = std::chrono::steady_clock::now() + timeout;
+        std::size_t seen = 0;
+        while (count == 0 || seen < count) {
+            if (timeout.count() > 0 && std::chrono::steady_clock::now() >= give_up) {
+                return count == 0 ? 0 : 1;
+            }
+            if (const auto event = client.next_event(std::chrono::milliseconds{100})) {
+                // flushed, so a script reading the output sees each event as it happens
+                out << json::serialize(*event) << std::endl;
+                ++seen;
+            }
+        }
+        return 0;
     } catch (const std::exception& e) {
         err << "error: " << e.what() << "\n";
         return 1;

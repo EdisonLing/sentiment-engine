@@ -7,6 +7,7 @@
 
 #include <obs.h>
 
+#include <iostream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -49,6 +50,9 @@ EncoderSet::EncoderSet(const ObsContext& /*context*/, const EncoderSettings& set
         throw std::runtime_error{"libobs offers no H.264 video encoder that can be created"};
     }
 
+    // which hardware, if any, is doing the work is the first question about a performance report
+    std::cout << "video encoder: " << candidates_[current_] << std::endl;
+
     obs_data_t* audio_settings = obs_data_create();
     obs_data_set_int(audio_settings, "bitrate", settings_.audio_bitrate_kbps);
     audio_.reset(obs_audio_encoder_create("ffmpeg_aac", "sentiment audio encoder", audio_settings, 0, nullptr));
@@ -75,6 +79,7 @@ bool EncoderSet::use_next_video_encoder()
         if (EncoderPtr encoder = create_video_encoder(candidates_[next])) {
             video_ = std::move(encoder);
             current_ = next;
+            std::cout << "video encoder: " << candidates_[current_] << " (the one before failed)" << std::endl;
             return true;
         }
     }

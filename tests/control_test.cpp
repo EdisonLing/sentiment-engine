@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <atomic>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -211,3 +213,38 @@ TEST_F(ControlTest, UsageListsEveryCommand)
         EXPECT_NE(err_.str().find(command), std::string::npos) << command;
     }
 }
+
+TEST_F(ControlWithServerTest, WatchPrintsEventsUntilItHasTheNumberAsked)
+{
+    write_discovery(listener_->port(), std::string{sentiment::test::kTestToken}, 1);
+    std::atomic<bool> done = false;
+    int result = -1;
+    std::jthread watcher{[this, &done, &result] {
+        result = sentiment::ctl::watch_events(path_, 2, std::chrono::seconds{10}, out_, err_);
+        done = true;
+    }};
+    // events from before the client connects are not kept, so they are sent until it has enough
+    while (!done) {
+        listener_->broadcast(R"({"jsonrpc":"2.0","method":"buffer.armed","params":{}})");
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    watcher.join();
+    EXPECT_EQ(result, 0) << err_.str();
+    const std::string line = R"({"jsonrpc":"2.0","method":"buffer.armed","params":{}})" "\n";
+    EXPECT_EQ(out_.str(), line + line);
+}
+
+TEST_F(ControlWithServerTest, WatchGivesUpAtTheTimeLimit)
+{
+    write_discovery(listener_->port(), std::string{sentiment::test::kTestToken}, 1);
+    EXPECT_EQ(sentiment::ctl::watch_events(path_, 1, std::chrono::seconds{1}, out_, err_), 1);
+    EXPECT_EQ(sentiment::ctl::watch_events(path_, 0, std::chrono::seconds{1}, out_, err_), 0);
+    EXPECT_EQ(out_.str(), "");
+}
+
+TEST_F(ControlTest, WatchFailsWhenNoEngineIsRunning)
+{
+    EXPECT_EQ(sentiment::ctl::watch_events(path_, 1, std::chrono::seconds{1}, out_, err_), 1);
+    EXPECT_NE(err_.str(), "");
+}
+

@@ -8,6 +8,7 @@
 #include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
+#include "ipc/wire_format.hpp"
 #include "obs/capture_sources.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/obs_context.hpp"
@@ -75,10 +76,11 @@ int main()
 
         // read first, so a config the engine can't use is reported before anything starts
         const std::filesystem::path config_path = sentiment::config::default_config_path();
+        std::cout << "sentiment-engine " << SENTIMENT_VERSION << "\n"
+                  << "config: " << sentiment::ipc::path_text(config_path) << "\n"
+                  << "log: " << sentiment::ipc::path_text(log.path()) << std::endl;
         const sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
             config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
-        std::cout << "config: " << config_path.string() << "\n"
-                  << "log: " << log.path().string() << std::endl;
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
@@ -189,6 +191,9 @@ int main()
         // the publisher and the listener go out of scope before the engine, which may still
         // report events while it finishes its outputs
         engine.set_listener(&console);
+    } catch (const sentiment::config::ConfigError& e) {
+        std::cerr << "fatal: " << e.what() << "\n";
+        return sentiment::platform::kUnusableSettingsExitCode;
     } catch (const std::exception& e) {
         std::cerr << "fatal: " << e.what() << "\n";
         return 1;

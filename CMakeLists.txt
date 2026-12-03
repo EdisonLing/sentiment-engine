@@ -240,6 +240,8 @@ target_link_libraries(sentiment-engine PRIVATE sentiment-app sentiment-config se
 # runtime folder: build/rundir/<config>/bin/64bit/sentiment-engine.exe
 sentiment_use_obs_runtime(sentiment-engine)
 
+target_compile_definitions(sentiment-engine PRIVATE SENTIMENT_VERSION="${PROJECT_VERSION}")
+
 add_library(sentiment-control STATIC
     src/ctl/control.cpp
 )

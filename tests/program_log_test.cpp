@@ -144,6 +144,19 @@ TEST(ProgramLogTest, RemovesOnlyItsOwnOldestFiles)
     EXPECT_EQ(files_in(directory.path()), expected);
 }
 
+// a path's narrow form can't hold every name, and converting one throws on Windows
+TEST(ProgramLogTest, IsNotStoppedByFileNamesOutsideTheCodePage)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto folder = directory.path() / L"\u65e5\u672c";
+    std::filesystem::create_directories(folder);
+    std::ofstream{folder / L"\u8a18\u9332.log"} << "x";
+    std::ostringstream out;
+    std::ostringstream err;
+    const ProgramLog log{folder, "engine", out, err};
+    EXPECT_FALSE(log.path().empty());
+}
+
 // a program must start even where it can't write logs
 TEST(ProgramLogTest, LeavesTheStreamsAloneWhenThereIsNoFolderForTheFile)
 {

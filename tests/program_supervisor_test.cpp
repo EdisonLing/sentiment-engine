@@ -138,6 +138,19 @@ TEST_F(ProgramSupervisorTest, DoesNotRetryAProgramThatIsAlreadyRunningElsewhere)
     EXPECT_EQ(program_.starts, 1);
 }
 
+// a typo in the settings file: retrying would only bury the reason under restart messages
+TEST_F(ProgramSupervisorTest, DoesNotRetryAProgramWithUnusableSettings)
+{
+    supervisor_.start(kStart);
+    program_.code = sentiment::platform::kUnusableSettingsExitCode;
+    supervisor_.update(kStart + 1s);
+    supervisor_.update(kStart + 1h);
+    EXPECT_EQ(supervisor_.state(), ProgramState::failed);
+    EXPECT_EQ(program_.starts, 1);
+    ASSERT_EQ(reports_.size(), 1u);
+    EXPECT_NE(reports_[0].find("settings file"), std::string::npos);
+}
+
 // guards against: a requested stop being taken for a crash, or a recording cut off by ending the
 // program too soon, or a hung one never ending
 // expected: the program is asked first and ended by force only after the timeout; however it then

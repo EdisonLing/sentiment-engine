@@ -76,6 +76,9 @@ void ProgramSupervisor::update(Clock::time_point now)
     } else if (*code == platform::kAlreadyRunningExitCode) {
         state_ = ProgramState::failed;
         report_(name_ + " is already running somewhere the launcher can't manage");
+    } else if (*code == platform::kUnusableSettingsExitCode) {
+        state_ = ProgramState::failed;
+        report_(name_ + " can't use its settings file: see its log, fix the file, then restart it");
     } else {
         failed_run(now, "ended with code " + std::to_string(*code));
     }

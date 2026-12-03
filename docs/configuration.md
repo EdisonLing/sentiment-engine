@@ -3,7 +3,7 @@ the engine reads one json file when it starts, so a change takes effect the next
 
 - file: `%LOCALAPPDATA%\Sentiment\engine-config.json` (`engine-config-dev.json` for dev builds)
 - first run: if the file doesn't exist the engine creates it with the defaults below, so there is a file to edit
-- a key you leave out keeps its default. a key the engine doesn't know, a value of the wrong type or out of range, or a folder that isn't an absolute path stops the engine from starting, with a message that names the file and the key (a typo would otherwise be ignored without a trace)
+- a key you leave out keeps its default. a key the engine doesn't know, a value of the wrong type or out of range, or a folder that isn't an absolute path stops the engine from starting (exit code 4), with a message that names the file and the key (a typo would otherwise be ignored without a trace)
 - write backslashes in paths twice (`"C:\\Videos\\Clips"`), as json requires
 
 | key | default | meaning |

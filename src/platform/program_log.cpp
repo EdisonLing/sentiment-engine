@@ -34,10 +34,10 @@ std::string now_as(const char* format)
 // makes are touched, and one that can't be removed (still open) is left
 void remove_old_logs(const std::filesystem::path& directory, const std::string& program, std::size_t keep)
 {
-    const std::regex name{program + R"(-\d{8}-\d{6}-\d+\.log)"};
+    const std::wregex name{std::wstring{program.begin(), program.end()} + LR"(-\d{8}-\d{6}-\d+\.log)"};
     std::vector<std::filesystem::path> logs;
     for (const auto& entry : std::filesystem::directory_iterator{directory}) {
-        if (entry.is_regular_file() && std::regex_match(entry.path().filename().string(), name)) {
+        if (entry.is_regular_file() && std::regex_match(entry.path().filename().native(), name)) {
             logs.push_back(entry.path());
         }
     }
