@@ -49,7 +49,7 @@ function Get-Events([scriptblock]$action, $count) {
     try {
         Start-Sleep 1
         & $action | Out-Null
-        $watch.WaitForExit()
+        if (-not $watch.WaitForExit(30000)) { throw "sentiment-ctl watch did not end" }
         return @(Get-Content $out | ForEach-Object { $_ | ConvertFrom-Json })
     }
     finally {
@@ -60,7 +60,7 @@ function Get-Events([scriptblock]$action, $count) {
 }
 
 # the brightness range of one frame; a flat frame (a black clip) has none
-function Test-Picture($what, $file, $arguments) {
+function Test-Picture($what, $file, $arguments, [switch]$ReportOnly) {
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
         Write-Host "skip  $what shows a picture: ffmpeg not found"
         return
@@ -71,7 +71,7 @@ function Test-Picture($what, $file, $arguments) {
         if ($line -match "signalstats\.(YMIN|YMAX|YAVG)=([\d.]+)") { $values[$Matches[1]] = [double]$Matches[2] }
     }
     Write-Host "      $what brightness: min $($values.YMIN), average $($values.YAVG), max $($values.YMAX)"
-    Assert-That "$what shows a picture" (($values.YMAX - $values.YMIN) -gt 10)
+    if (-not $ReportOnly) { Assert-That "$what shows a picture" (($values.YMAX - $values.YMIN) -gt 10) }
 }
 
 # the Windows key codes for a hotkey written as in the settings file, modifiers first
@@ -116,20 +116,29 @@ function Test-UnusableSettings {
     $kept = "$settings.kept-by-check"
     if (Test-Path $kept) { throw "$kept is left from an earlier run: restore your settings from it" }
     $existed = Test-Path $settings
-    if ($existed) { Move-Item $settings $kept }
     $out = New-TemporaryFile
     $err = New-TemporaryFile
+    $moved = $false
     try {
+        # absent on a PC where Sentiment never ran
+        New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
+        if ($existed) {
+            Move-Item $settings $kept
+            $moved = $true
+        }
         Set-Content $settings "{ not json" -Encoding ascii
         $engine = Start-Process (Join-Path $bin "sentiment-engine.exe") -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
         # PowerShell 5.1 only keeps the exit code if the handle was asked for
         $null = $engine.Handle
-        if (-not $engine.WaitForExit(20000)) { $engine.Kill() }
-        Assert-That "an engine with broken settings ends with code 4" ($engine.ExitCode -eq 4)
+        $ended = $engine.WaitForExit(20000)
+        if (-not $ended) { $engine.Kill(); $engine.WaitForExit() }
+        Assert-That "an engine with broken settings ends with code 4" ($ended -and $engine.ExitCode -eq 4)
     }
     finally {
-        Remove-Item $settings, $out, $err
-        if ($existed) { Move-Item $kept $settings }
+        # the broken file is only removed once the real one is safely aside, or never existed
+        if ($moved) { Move-Item $kept $settings -Force }
+        elseif (-not $existed) { Remove-Item $settings -ErrorAction SilentlyContinue }
+        Remove-Item $out, $err -ErrorAction SilentlyContinue
     }
 }
 
@@ -163,8 +172,7 @@ try {
     if ($saved[0].method -eq "clip.saved") {
         # the first frame is only reported: the last one says whether capture works
         if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
-            Write-Host "      first frame:"
-            Test-Picture "the clip's start" $clip @()
+            Test-Picture "the clip's start" $clip @() -ReportOnly
         }
         Test-Picture "the clip's end" $clip @("-sseof", "-0.5")
         Remove-Item -LiteralPath $clip
@@ -192,18 +200,19 @@ try {
     if ($started.path -and (Test-Path -LiteralPath $started.path)) { Remove-Item -LiteralPath $started.path }
 
     $engine = Get-Id "engine"
-    Stop-Process -Id $engine -Force
-    Assert-That "a crashed engine is restarted" (Wait-Until { (Get-Id "engine") -and (Get-Id "engine") -ne $engine -and (Test-Armed) })
+    if ($engine) { Stop-Process -Id $engine -Force }
+    Assert-That "a crashed engine is restarted" (Wait-Until { $engine -and (Get-Id "engine") -and (Get-Id "engine") -ne $engine -and (Test-Armed) })
 
     $engine = Get-Id "engine"
     Stop-Process -Name sentiment-launcher -Force
     Assert-That "the overlay ends with a crashed launcher" (Wait-Until { -not (Get-Id "overlay") })
-    Assert-That "the engine keeps running" ((Get-Id "engine") -eq $engine)
+    Wait-Until { -not (Get-Id "launcher") } | Out-Null
+    Assert-That "the engine keeps running" ($engine -and (Get-Id "engine") -eq $engine)
 
     Start-Process $launcher
     Assert-That "a new launcher starts the overlay again" (Wait-Until { Get-Id "overlay" })
     Start-Sleep 3
-    Assert-That "and takes over the same engine" (@(Get-Process sentiment-engine).Count -eq 1 -and (Get-Id "engine") -eq $engine)
+    Assert-That "and takes over the same engine" ($engine -and @(Get-Process sentiment-engine -ErrorAction SilentlyContinue).Count -eq 1 -and (Get-Id "engine") -eq $engine)
 
     & $launcher --quit
     Assert-That "quitting ends all three" (Wait-Until { -not (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAction SilentlyContinue) } 40)
@@ -214,7 +223,7 @@ catch {
     Assert-That "the check ran to the end ($_)" $false
 }
 finally {
-    if (Get-Process sentiment-launcher -ErrorAction SilentlyContinue) { & $launcher --quit; Start-Sleep 5 }
+    if (Get-Process sentiment-launcher -ErrorAction SilentlyContinue) { & $launcher --quit; Wait-Until { -not (Get-Process sentiment-engine, sentiment-launcher -ErrorAction SilentlyContinue) } 40 | Out-Null }
 }
 
 if ($script:failed) { Write-Host "$($script:failed) check(s) failed"; exit 1 }
