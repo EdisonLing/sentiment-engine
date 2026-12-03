@@ -52,6 +52,7 @@ sentiment_add_layer_tests(core
     SOURCES
         engine_interface_test.cpp
         event_fan_out_test.cpp
+        scoped_listener_test.cpp
     LIBRARIES
         sentiment-core
 )

@@ -4,6 +4,7 @@
 #include "config/engine_config.hpp"
 #include "core/engine_error.hpp"
 #include "core/event_fan_out.hpp"
+#include "core/scoped_listener.hpp"
 #include "ipc/discovery.hpp"
 #include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
@@ -171,7 +172,8 @@ int main()
             listener->broadcast(std::move(message));
         }};
         sentiment::core::EventFanOut events{{&console, &publisher}};
-        engine.set_listener(&events);
+        // taken back before events and publisher go, also when something below throws
+        const sentiment::core::ScopedListener events_scope{engine, events, &console};
 
         // written only once the server is listening, so clients never find a dead port
         const sentiment::ipc::DiscoveryFile discovery{
@@ -187,10 +189,6 @@ int main()
                   << "discovery file: %LOCALAPPDATA%\\Sentiment\\" << discovery.path().filename().string()
                   << std::endl;
         ioc.run();
-
-        // the publisher and the listener go out of scope before the engine, which may still
-        // report events while it finishes its outputs
-        engine.set_listener(&console);
     } catch (const sentiment::config::ConfigError& e) {
         std::cerr << "fatal: " << e.what() << "\n";
         return sentiment::platform::kUnusableSettingsExitCode;
