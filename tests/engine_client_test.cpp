@@ -13,6 +13,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -157,4 +158,56 @@ TEST(EngineClient, ConnectFailsWhenNothingListens)
     }
     EXPECT_THROW(EngineClient(DiscoveryInfo{.port = port, .token = "token"}, kTimeout),
                  boost::system::system_error);
+}
+
+// guards against: events pushed by the engine never reaching a client that is only listening, or
+// a wait that ends without one breaking the connection so the next event is lost
+// expected: next_event returns the pushed events in order; a wait with nothing pushed returns
+// nothing and a later wait still receives the event
+// how: wait on a quiet connection, then push two events and read them
+TEST_F(EngineClientTest, NextEventReturnsPushedEventsAndSurvivesAnEmptyWait)
+{
+    EngineClient client{info(), kTimeout};
+    client.call("test.echo", json::object{{"a", 1}});
+
+    EXPECT_FALSE(client.next_event(std::chrono::milliseconds{100}));
+    EXPECT_FALSE(client.next_event(std::chrono::milliseconds{50}));
+
+    session_.lock()->send(R"({"jsonrpc": "2.0", "method": "test.first", "params": {"n": 1}})");
+    session_.lock()->send(R"({"jsonrpc": "2.0", "method": "test.second"})");
+    const auto first = client.next_event(kTimeout);
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->at("method"), "test.first");
+    EXPECT_EQ(first->at("params"), json::parse(R"({"n": 1})"));
+    const auto second = client.next_event(kTimeout);
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->at("method"), "test.second");
+}
+
+// guards against: an engine that shuts down looking like a quiet one, so a listening client waits
+// forever on a dead connection instead of reconnecting
+// expected: next_event throws a system_error once the engine closes the connection
+// how: close the session from the server side, then wait for an event
+TEST_F(EngineClientTest, NextEventThrowsWhenTheEngineClosesTheConnection)
+{
+    EngineClient client{info(), kTimeout};
+    session_.lock()->close();
+    EXPECT_THROW(client.next_event(kTimeout), boost::system::system_error);
+}
+
+TEST_F(EngineClientTest, CallAfterNextEventIsRefused)
+{
+    EngineClient client{info(), kTimeout};
+    EXPECT_FALSE(client.next_event(std::chrono::milliseconds{20}));
+    EXPECT_THROW(client.call("test.echo"), std::logic_error);
+}
+
+TEST_F(EngineClientTest, NextEventSkipsRepliesNobodyIsWaitingFor)
+{
+    EngineClient client{info(), kTimeout};
+    session_.lock()->send(R"({"jsonrpc": "2.0", "id": 99, "result": "late"})");
+    session_.lock()->send(R"({"jsonrpc": "2.0", "method": "test.after"})");
+    const auto event = client.next_event(kTimeout);
+    ASSERT_TRUE(event);
+    EXPECT_EQ(event->at("method"), "test.after");
 }

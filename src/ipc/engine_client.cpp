@@ -8,6 +8,8 @@
 #include <boost/beast/http.hpp>
 #include <boost/json.hpp>
 
+#include <algorithm>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -79,6 +81,9 @@ EngineClient::~EngineClient()
 // one request in flight at a time; replies are matched by id, so events in between are skipped
 json::value EngineClient::call(std::string_view method, json::value params)
 {
+    if (event_read_open_) {
+        throw std::logic_error{"EngineClient: call() after next_event()"};
+    }
     const std::int64_t id = next_id_++;
     json::object request{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}};
     if (!params.is_null()) {
@@ -113,6 +118,40 @@ json::value EngineClient::call(std::string_view method, json::value params)
                                json::value_to<std::string>(error->at("message"))};
         }
         return object.at("result");
+    }
+}
+
+// the read is started once and kept open across waits: run_for stops handling at the deadline but
+// cancels nothing, and cancelling a websocket read would leave the stream unusable
+std::optional<json::value> EngineClient::next_event(std::chrono::steady_clock::duration wait)
+{
+    const auto deadline = std::chrono::steady_clock::now() + wait;
+    for (;;) {
+        if (!event_read_open_) {
+            beast::get_lowest_layer(ws_).expires_never();
+            event_buffer_.clear();
+            event_read_done_ = false;
+            ws_.async_read(event_buffer_, [this](beast::error_code ec, std::size_t) {
+                event_error_ = ec;
+                event_read_done_ = true;
+            });
+            event_read_open_ = true;
+        }
+
+        ioc_.restart();
+        ioc_.run_for(std::max(deadline - std::chrono::steady_clock::now(), std::chrono::steady_clock::duration::zero()));
+        if (!event_read_done_) {
+            return std::nullopt;
+        }
+        event_read_open_ = false;
+        throw_if_failed(event_error_, "receive");
+
+        json::value message = json::parse(beast::buffers_to_string(event_buffer_.data()));
+        const json::object& object = message.as_object();
+        if (object.if_contains("id") == nullptr && object.if_contains("method") != nullptr) {
+            return message;
+        }
+        // a reply nobody waits for: look at the next message, within the same wait
     }
 }
 

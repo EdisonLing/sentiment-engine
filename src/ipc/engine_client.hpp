@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace sentiment::ipc {
@@ -34,6 +35,14 @@ public:
     // boost::system::system_error on failure or timeout
     boost::json::value call(std::string_view method, boost::json::value params = nullptr);
 
+    // waits up to wait for the next event (a notification the engine pushed) and returns it, or
+    // nothing if none came. a wait that ends without an event loses nothing: the read stays open
+    // for the next call. replies to earlier calls that turn up are skipped. throws
+    // boost::system::system_error when the connection ends or breaks (e.g. the engine shut down),
+    // and std::logic_error if a call() comes after the first next_event, since the client then
+    // has a read open that a call's own read would collide with
+    std::optional<boost::json::value> next_event(std::chrono::steady_clock::duration wait);
+
 private:
     // runs the operations started on ioc_ until they finish; the stream's deadline bounds them
     void run_pending();
@@ -42,6 +51,12 @@ private:
     boost::beast::websocket::stream<boost::beast::tcp_stream> ws_;
     std::chrono::steady_clock::duration timeout_;
     std::int64_t next_id_ = 1;
+
+    // the read next_event keeps open between calls, with where it puts its result
+    boost::beast::flat_buffer event_buffer_;
+    boost::beast::error_code event_error_;
+    bool event_read_open_ = false;
+    bool event_read_done_ = false;
 };
 
 } // namespace sentiment::ipc
