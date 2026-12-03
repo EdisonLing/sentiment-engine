@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "ipc/discovery.hpp"
+#include "overlay/badge_image.hpp"
+#include "overlay/engine_follower.hpp"
+#include "overlay/overlay_options.hpp"
+#include "overlay/overlay_state.hpp"
+#include "overlay/overlay_window.hpp"
+#include "platform/instance_lock.hpp"
+
+#include <boost/json/value.hpp>
+
+#include <windows.h>
+
+#include <atomic>
+#include <exception>
+#include <iostream>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+namespace overlay = sentiment::overlay;
+
+// one overlay per user and build, like the engine
+#ifdef SENTIMENT_DEV_BUILD
+constexpr const char* kInstanceLockName = "Sentiment.Overlay.Dev";
+#else
+constexpr const char* kInstanceLockName = "Sentiment.Overlay";
+#endif
+
+// how often the window catches up with what the follower learned, and notices run out
+constexpr UINT kRefreshMilliseconds = 100;
+
+// the thread running the message loop, so Ctrl+C can end it
+std::atomic<DWORD> g_main_thread = 0;
+
+// ends the message loop on Ctrl+C, closing the console and the like
+BOOL WINAPI on_console_event(DWORD)
+{
+    ::PostThreadMessageW(g_main_thread, WM_QUIT, 0, 0);
+    return TRUE;
+}
+
+} // namespace
+
+// shows the engine's state in a corner of the screen until Ctrl+C
+int main(int argc, char* argv[])
+{
+    const std::vector<std::string> arguments{argv + 1, argv + argc};
+    for (const std::string& argument : arguments) {
+        if (argument == "--help") {
+            std::cout << overlay::overlay_usage();
+            return 0;
+        }
+    }
+    try {
+        const overlay::OverlayOptions options = overlay::parse_overlay_options(arguments);
+        const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
+        if (!lock.acquired()) {
+            std::cerr << "sentiment-overlay is already running\n";
+            return 1;
+        }
+
+        const overlay::GdiplusSession gdiplus;
+        overlay::OverlayWindow window{options};
+
+        // the follower's thread writes the state and the window thread reads it
+        std::mutex mutex;
+        overlay::OverlayState state{options.show_armed_dot};
+        const overlay::EngineFollower follower{
+            sentiment::ipc::default_discovery_path(),
+            {
+                .connected =
+                    [&](boost::json::value status) {
+                        const std::lock_guard guard{mutex};
+                        state.on_connected(status);
+                    },
+                .event =
+                    [&](boost::json::value notification) {
+                        const std::lock_guard guard{mutex};
+                        state.on_event(notification, overlay::Clock::now());
+                    },
+                .disconnected =
+                    [&] {
+                        const std::lock_guard guard{mutex};
+                        state.on_disconnected();
+                    },
+            }};
+
+        g_main_thread = ::GetCurrentThreadId();
+        ::SetConsoleCtrlHandler(&on_console_event, TRUE);
+        std::cout << "overlay running; Ctrl+C to stop" << std::endl;
+
+        ::SetTimer(nullptr, 0, kRefreshMilliseconds, nullptr);
+        MSG message;
+        while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
+            if (message.message == WM_TIMER) {
+                overlay::Badge badge;
+                {
+                    const std::lock_guard guard{mutex};
+                    badge = state.badge(overlay::Clock::now());
+                }
+                window.show(badge);
+            }
+            ::DispatchMessageW(&message);
+        }
+        ::SetConsoleCtrlHandler(&on_console_event, FALSE);
+    } catch (const overlay::OptionsError& error) {
+        std::cerr << error.what() << "\n" << overlay::overlay_usage();
+        return 2;
+    } catch (const std::exception& error) {
+        std::cerr << "fatal: " << error.what() << "\n";
+        return 1;
+    }
+}

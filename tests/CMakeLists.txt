@@ -107,12 +107,26 @@ sentiment_add_layer_tests(app
 
 sentiment_add_layer_tests(overlay
     SOURCES
+        badge_image_test.cpp
         engine_follower_test.cpp
         overlay_options_test.cpp
         overlay_state_test.cpp
     LIBRARIES
         sentiment-overlay-lib
         sentiment-ipc
+)
+
+# a real window on the screen; the one that looks at what is under the mouse needs an unlocked
+# desktop and skips without one
+sentiment_add_layer_tests(overlay
+    NAME overlay-live
+    SOURCES
+        overlay_window_live_test.cpp
+        ${PROJECT_SOURCE_DIR}/src/sentiment-engine.manifest
+    LIBRARIES
+        sentiment-overlay-lib
+    LABELS live
+    PROPERTIES RUN_SERIAL TRUE
 )
 
 sentiment_add_layer_tests(config

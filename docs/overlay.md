@@ -1,0 +1,18 @@
+# overlay
+`sentiment-overlay` is a small separate program that shows what the engine is doing in a corner of the screen, like the indicator of ShadowPlay or ReLive. it is a client of the engine like any other: it finds it through the discovery file, talks [the protocol](protocol.md), and the engine runs the same without it
+
+```
+build\Debug\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet]
+```
+
+## what it shows
+- a white dot while the replay buffer is armed, a red dot while a recording runs, nothing while neither (or while no engine is running)
+- a short notice beside the dot when a clip is saved (with its length), a recording is saved, or something fails (the buffer or a recording stopping by itself, a clip that couldn't be written). failures stay longer
+
+`--quiet` draws the dot only while recording (notices still show). `--monitor` counts in Windows's list, which isn't necessarily the order of the engine's `monitor_index`; the primary monitor is the default
+
+## how it behaves
+- clicks and keys go to whatever is under it, and it never takes the focus or appears in the task bar or Alt+Tab
+- it is excluded from screen capture, so it never appears in your clips or screenshots
+- it starts before or after the engine, and reconnects if the engine restarts. one overlay runs per user; Ctrl+C stops it
+- it can't draw over a game in exclusive full screen (that takes code inside the game, which anti-cheat tools object to). borderless-windowed games and normal programs work

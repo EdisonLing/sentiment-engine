@@ -102,16 +102,31 @@ target_compile_features(sentiment-app PUBLIC cxx_std_20)
 target_link_libraries(sentiment-app PUBLIC sentiment-core)
 
 add_library(sentiment-overlay-lib STATIC
+    src/overlay/badge_image_windows.cpp
     src/overlay/engine_follower.cpp
     src/overlay/overlay_options.cpp
     src/overlay/overlay_state.cpp
+    src/overlay/overlay_window_windows.cpp
 )
 
 target_include_directories(sentiment-overlay-lib PUBLIC src)
 
 target_compile_features(sentiment-overlay-lib PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json PRIVATE sentiment-ipc)
+target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json PRIVATE sentiment-ipc gdiplus gdi32 user32)
+
+target_compile_definitions(sentiment-overlay-lib PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+# the manifest makes the overlay DPI aware, so it places and sizes itself in real pixels
+add_executable(sentiment-overlay
+    src/overlay/main.cpp
+    src/sentiment-engine.manifest
+)
+
+target_link_libraries(sentiment-overlay PRIVATE sentiment-overlay-lib sentiment-ipc sentiment-platform Boost::json)
+
+target_compile_definitions(sentiment-overlay PRIVATE
+    WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
 
 add_library(sentiment-config STATIC
     src/config/engine_config.cpp

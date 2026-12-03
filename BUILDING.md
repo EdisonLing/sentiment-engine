@@ -42,6 +42,8 @@ The engine runs from there because libobs finds its data and plugins relative to
 
 Stop it with Ctrl+C, or from another terminal with `build\Debug\sentiment-ctl.exe stop`. If a build fails to link because `sentiment-engine.exe` is in use, run that command first. `sentiment-ctl` also has `ping`, `status`, `arm`, `disarm`, `save`, `start-recording` and `stop-recording`; run it with no arguments for the list.
 
+`build\Debug\sentiment-overlay.exe` shows the engine's state in a corner of the screen (see [docs/overlay.md](docs/overlay.md)).
+
 ## Test
 
 ```
