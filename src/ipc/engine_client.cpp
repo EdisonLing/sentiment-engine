@@ -24,11 +24,29 @@ namespace sentiment::ipc {
 
 namespace {
 
+// a system_error whose text is only the step and the reason. boost's own adds the source file and
+// function it came from, which would end up in notifications and on the terminal
+class ConnectionError : public boost::system::system_error {
+public:
+    // keeps the code for callers and builds the text once
+    ConnectionError(beast::error_code ec, const std::string& step)
+        : boost::system::system_error{ec}
+        , text_{step + ": " + ec.message()}
+    {
+    }
+
+    // the step and the reason
+    const char* what() const noexcept override { return text_.c_str(); }
+
+private:
+    std::string text_;
+};
+
 // throws ec as a system_error naming the step that failed
 void throw_if_failed(beast::error_code ec, const char* step)
 {
     if (ec) {
-        throw boost::system::system_error{ec, step};
+        throw ConnectionError{ec, step};
     }
 }
 
@@ -57,7 +75,7 @@ EngineClient::EngineClient(const DiscoveryInfo& info, std::chrono::steady_clock:
     ws_.async_handshake(response, "127.0.0.1", "/", [&ec](beast::error_code result) { ec = result; });
     run_pending();
     if (ec == websocket::error::upgrade_declined) {
-        throw boost::system::system_error{
+        throw ConnectionError{
             ec, "engine refused the connection (HTTP " + std::to_string(response.result_int()) + ")"};
     }
     throw_if_failed(ec, "handshake");

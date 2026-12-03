@@ -15,6 +15,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Fixed
 - the engine failing to start when a folder name has characters outside the Windows code page
+- connection errors from `sentiment-ctl` showing source file paths and function names
 
 ## 0.1.0 - 2026-12-03
 first version: headless clipping on Windows, protocol version 1

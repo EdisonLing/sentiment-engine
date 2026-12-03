@@ -147,6 +147,20 @@ TEST_F(EngineClientTest, ConnectRejectsWrongToken)
     EXPECT_THROW(EngineClient(info("wrong-token"), kTimeout), boost::system::system_error);
 }
 
+// these messages are shown to users, and boost's own carry source paths and function names
+TEST_F(EngineClientTest, ErrorsSayOnlyTheStepAndTheReason)
+{
+    try {
+        EngineClient client{info("wrong-token"), kTimeout};
+        FAIL() << "connected with a wrong token";
+    } catch (const boost::system::system_error& error) {
+        const std::string text = error.what();
+        EXPECT_EQ(text.rfind("engine refused the connection (HTTP 401): ", 0), 0u) << text;
+        EXPECT_EQ(text.find('['), std::string::npos) << text;
+        EXPECT_EQ(text.find(" at "), std::string::npos) << text;
+    }
+}
+
 TEST(EngineClient, ConnectFailsWhenNothingListens)
 {
     // bind a free port, then release it so nothing listens there

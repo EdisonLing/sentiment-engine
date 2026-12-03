@@ -2,7 +2,8 @@
 
 # checks the built programs working together for real: the launcher starting them, saving and
 # recording, restarting after a crash, taking over after its own crash and quitting. it captures
-# your screen for a few seconds and deletes the two files it makes. run it from anywhere, with the
+# your screen for a few seconds and deletes the two files it makes, and swaps a broken file in for
+# your settings for a moment. run it from anywhere, with the
 # PC unlocked and nothing of Sentiment running:
 #   powershell -ExecutionPolicy Bypass -File scripts\check-launcher.ps1
 # add -PressKeys to also press your clip hotkey, as the keyboard would. the keys also reach
@@ -45,12 +46,17 @@ function Test-Armed {
 function Get-Events([scriptblock]$action, $count) {
     $out = New-TemporaryFile
     $watch = Start-Process $ctl "watch --count $count --timeout 20" -RedirectStandardOutput $out -PassThru -NoNewWindow
-    Start-Sleep 1
-    & $action | Out-Null
-    $watch.WaitForExit()
-    $events = @(Get-Content $out | ForEach-Object { $_ | ConvertFrom-Json })
-    Remove-Item $out
-    return $events
+    try {
+        Start-Sleep 1
+        & $action | Out-Null
+        $watch.WaitForExit()
+        return @(Get-Content $out | ForEach-Object { $_ | ConvertFrom-Json })
+    }
+    finally {
+        # still running only if something above failed
+        if (-not $watch.HasExited) { $watch.Kill(); $watch.WaitForExit() }
+        Remove-Item $out
+    }
 }
 
 # the brightness range of one frame; a flat frame (a black clip) has none
@@ -103,6 +109,30 @@ function Send-Keys($codes) {
     }
 }
 
+# the launcher relies on this exit code to not keep restarting an engine with a typo in its
+# settings. the real settings file is set aside while a broken one takes its place
+function Test-UnusableSettings {
+    $settings = "$env:LOCALAPPDATA\Sentiment\engine-config$suffix.json"
+    $kept = "$settings.kept-by-check"
+    if (Test-Path $kept) { throw "$kept is left from an earlier run: restore your settings from it" }
+    $existed = Test-Path $settings
+    if ($existed) { Move-Item $settings $kept }
+    $out = New-TemporaryFile
+    $err = New-TemporaryFile
+    try {
+        Set-Content $settings "{ not json" -Encoding ascii
+        $engine = Start-Process (Join-Path $bin "sentiment-engine.exe") -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+        # PowerShell 5.1 only keeps the exit code if the handle was asked for
+        $null = $engine.Handle
+        if (-not $engine.WaitForExit(20000)) { $engine.Kill() }
+        Assert-That "an engine with broken settings ends with code 4" ($engine.ExitCode -eq 4)
+    }
+    finally {
+        Remove-Item $settings, $out, $err
+        if ($existed) { Move-Item $kept $settings }
+    }
+}
+
 if (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAction SilentlyContinue) {
     Write-Host "Sentiment is already running; close it first"
     exit 2
@@ -111,6 +141,7 @@ if (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAc
 try {
     # from another folder, as a login entry starts it
     Set-Location $env:TEMP
+    Test-UnusableSettings
     Start-Process $launcher
     Assert-That "the launcher starts an armed engine" (Wait-Until { Test-Armed })
     Assert-That "and the overlay" (Wait-Until { Get-Id "overlay" })
