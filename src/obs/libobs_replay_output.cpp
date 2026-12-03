@@ -70,8 +70,11 @@ void LibobsReplayOutput::on_saved_signal(void* data, calldata_t* /*params*/)
     proc_handler_call(obs_output_get_proc_handler(self->handle_.get()), "get_last_replay", &result);
     const char* path = nullptr;
     calldata_get_string(&result, "path", &path);
-    self->events_.saved(path ? std::filesystem::path{std::u8string{reinterpret_cast<const char8_t*>(path)}}
-                             : std::filesystem::path{});
+    std::filesystem::path clip =
+        path ? std::filesystem::path{std::u8string{reinterpret_cast<const char8_t*>(path)}} : std::filesystem::path{};
+    // libobs joins the folder and file name with forward slashes; clients get a Windows path
+    clip.make_preferred();
+    self->events_.saved(std::move(clip));
     calldata_free(&result);
 }
 

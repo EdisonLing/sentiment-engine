@@ -96,6 +96,8 @@ void record_and_save_a_clip(const LibobsSettings& settings, ClipFolder& folder)
         const std::filesystem::path clip = listener.clips()[0].path;
         EXPECT_EQ(clip.parent_path().lexically_normal(), folder.path().lexically_normal());
         EXPECT_EQ(clip.extension(), ".mp4");
+        // a Windows path all the way through, not libobs's forward slashes
+        EXPECT_EQ(clip.native().find(L'/'), std::wstring::npos) << clip.string();
         EXPECT_GT(std::filesystem::file_size(clip), 10'000u);
         EXPECT_TRUE(looks_like_mp4(clip));
         // the buffer had about 4 s, and a clip is never longer than what was recorded
