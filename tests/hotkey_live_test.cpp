@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "interactive_desktop.hpp"
 #include "platform/hotkey.hpp"
 
 #include <gtest/gtest.h>
@@ -59,6 +60,7 @@ void press_test_hotkey()
 // how: register the combination, send the real key presses with SendInput, count the calls
 TEST(GlobalHotkeyLiveTest, RunsTheFunctionOncePerPressUntilDestroyed)
 {
+    SKIP_WITHOUT_INTERACTIVE_DESKTOP();
     std::atomic<int> presses = 0;
     {
         GlobalHotkey hotkey{kTestHotkey, [&] { ++presses; }};
@@ -82,6 +84,7 @@ TEST(GlobalHotkeyLiveTest, RunsTheFunctionOncePerPressUntilDestroyed)
 // how: register twice, press the keys, destroy the first, register a third
 TEST(GlobalHotkeyLiveTest, RefusesACombinationThatIsTakenAndFreesItWhenDestroyed)
 {
+    SKIP_WITHOUT_INTERACTIVE_DESKTOP();
     std::atomic<int> presses = 0;
     auto first = std::make_unique<GlobalHotkey>(kTestHotkey, [&] { ++presses; });
 
@@ -104,6 +107,7 @@ TEST(GlobalHotkeyLiveTest, RefusesACombinationThatIsTakenAndFreesItWhenDestroyed
 // how: the function throws on its first call and counts on the second
 TEST(GlobalHotkeyLiveTest, KeepsWorkingAfterTheFunctionThrows)
 {
+    SKIP_WITHOUT_INTERACTIVE_DESKTOP();
     std::atomic<int> calls = 0;
     GlobalHotkey hotkey{kTestHotkey, [&] {
                             if (++calls == 1) {

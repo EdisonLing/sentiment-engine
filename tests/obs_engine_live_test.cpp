@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "interactive_desktop.hpp"
 #include "log_capture.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/obs_context.hpp"
@@ -198,6 +199,7 @@ TEST(ObsEngineLiveTest, SavesARealClipWithSoftwareEncoding)
 // needs a desktop with something on it, as every live test needs a monitor
 TEST(ObsEngineLiveTest, SavedClipShowsTheScreenAtTheConfiguredSize)
 {
+    SKIP_WITHOUT_INTERACTIVE_DESKTOP();
     ClipFolder folder;
     LibobsSettings settings;
     settings.clip_directory = folder.path();
