@@ -133,7 +133,8 @@ try {
         $settings = Get-Content "$env:LOCALAPPDATA\Sentiment\engine-config$suffix.json" -Raw | ConvertFrom-Json
         $hotkey = if ($settings.save_clip_hotkey) { $settings.save_clip_hotkey } else { "ctrl+alt+f10" }
         $codes = Get-KeyCodes $hotkey
-        $pressed = Get-Events { Send-Keys $codes } 1
+        # kept as a list: PowerShell 5.1 gives a single event back as one object with no Count
+        $pressed = @(Get-Events { Send-Keys $codes } 1)
         $saved = $pressed.Count -gt 0 -and $pressed[0].method -eq "clip.saved"
         Assert-That "pressing $hotkey saves a clip" $saved
         if ($saved) { Remove-Item -LiteralPath $pressed[0].params.path }
