@@ -1,0 +1,27 @@
+# Changelog
+what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
+
+## Unreleased
+
+## 0.1.0 - 2026-12-03
+first version: headless clipping on Windows, protocol version 1
+
+### Added
+- capture of one monitor with desktop audio and microphone, using libobs 33.0.3
+- replay buffer that saves the last 30 seconds (1 to 600) as an MP4, and normal recordings
+- global clip hotkey (Ctrl+Alt+F10 by default), working without any client
+- hardware H.264 encoding (NVIDIA, AMD, Intel) with x264 as the fallback, and a setting to turn vendors off
+- output size and frame rate settings; the monitor is scaled to fit, keeping its shape
+- black video when no monitor can be captured, optionally keeping only the audio as M4A
+- JSON config file, created with the defaults on the first run
+- JSON-RPC 2.0 control over a local websocket with token authentication and a discovery file, with commands for status, the buffer, recordings and shutdown, and events for what happens
+- `sentiment-ctl`, a command-line client
+- `sentiment-overlay`, an on-screen indicator that is click-through and left out of captures
+
+### Known limitations
+- Windows only, and only built from source (no packages yet)
+- the engine and overlay are started by hand, from different build folders, and print to their consoles; there is no log file
+- config changes take effect when the engine restarts
+- the overlay doesn't show over exclusive full screen games, and armed and recording look the same
+- arming and starting a recording hold up other clients' commands while the encoders start
+- `engine.shutdown` doesn't yet refuse while recording
