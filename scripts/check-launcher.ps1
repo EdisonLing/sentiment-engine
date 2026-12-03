@@ -51,6 +51,21 @@ function Get-Events($command, $count) {
     return $events
 }
 
+# the brightness range of one frame; a flat frame (a black clip) has none
+function Test-Picture($what, $file, $arguments) {
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        Write-Host "skip  $what shows a picture: ffmpeg not found"
+        return
+    }
+    $stats = & ffmpeg -v error @arguments -i $file -frames:v 1 -vf "signalstats,metadata=print:file=-" -f null -
+    $values = @{}
+    foreach ($line in $stats) {
+        if ($line -match "signalstats\.(YMIN|YMAX|YAVG)=([\d.]+)") { $values[$Matches[1]] = [double]$Matches[2] }
+    }
+    Write-Host "      $what brightness: min $($values.YMIN), average $($values.YAVG), max $($values.YMAX)"
+    Assert-That "$what shows a picture" (($values.YMAX - $values.YMIN) -gt 10)
+}
+
 if (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAction SilentlyContinue) {
     Write-Host "Sentiment is already running; close it first"
     exit 2
@@ -67,7 +82,15 @@ try {
     $saved = Get-Events "save" 1
     $clip = $saved[0].params.path
     Assert-That "saving writes a clip" ($saved[0].method -eq "clip.saved" -and (Test-Path -LiteralPath $clip))
-    if ($saved[0].method -eq "clip.saved") { Remove-Item -LiteralPath $clip }
+    if ($saved[0].method -eq "clip.saved") {
+        # the first frame is only reported: the last one says whether capture works
+        if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+            Write-Host "      first frame:"
+            Test-Picture "the clip's start" $clip @()
+        }
+        Test-Picture "the clip's end" $clip @("-sseof", "-0.5")
+        Remove-Item -LiteralPath $clip
+    }
 
     $started = & $ctl start-recording | ConvertFrom-Json
     Start-Sleep 3
