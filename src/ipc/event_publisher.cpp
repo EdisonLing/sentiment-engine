@@ -16,6 +16,18 @@ EventPublisher::EventPublisher(std::function<void(std::string)> send)
 {
 }
 
+// the event has no params
+void EventPublisher::on_buffer_armed()
+{
+    send_(notification("buffer.armed", {}));
+}
+
+// the file being written
+void EventPublisher::on_recording_started(const core::RecordingInfo& recording)
+{
+    send_(notification("recording.started", {{"path", path_text(recording.path)}}));
+}
+
 // the length goes out in milliseconds
 void EventPublisher::on_clip_saved(const core::ClipInfo& clip)
 {

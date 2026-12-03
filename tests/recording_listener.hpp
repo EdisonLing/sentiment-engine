@@ -5,6 +5,7 @@
 #include "core/engine_listener.hpp"
 
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -13,11 +14,28 @@ namespace sentiment::test {
 // keeps every event the engine reports; callbacks come from engine threads, so it is locked
 class RecordingListener : public core::EngineListener {
 public:
+    // counts the arming
+    void on_buffer_armed() override
+    {
+        const std::lock_guard lock{mutex_};
+        ++buffers_armed_;
+        order_.push_back("buffer.armed");
+    }
+
+    // keeps the recording
+    void on_recording_started(const core::RecordingInfo& recording) override
+    {
+        const std::lock_guard lock{mutex_};
+        recordings_started_.push_back(recording);
+        order_.push_back("recording.started");
+    }
+
     // keeps the clip
     void on_clip_saved(const core::ClipInfo& clip) override
     {
         const std::lock_guard lock{mutex_};
         clips_.push_back(clip);
+        order_.push_back("clip.saved");
     }
 
     // keeps the failure
@@ -25,6 +43,7 @@ public:
     {
         const std::lock_guard lock{mutex_};
         save_failures_.push_back(failure);
+        order_.push_back("clip.save_failed");
     }
 
     // keeps the reason
@@ -32,6 +51,7 @@ public:
     {
         const std::lock_guard lock{mutex_};
         buffer_stops_.push_back(reason);
+        order_.push_back("buffer.stopped");
     }
 
     // keeps the recording and the reason
@@ -39,6 +59,28 @@ public:
     {
         const std::lock_guard lock{mutex_};
         recordings_.push_back({recording, reason});
+        order_.push_back("recording.stopped");
+    }
+
+    // the names of the events reported so far, in the order they arrived
+    std::vector<std::string> order() const
+    {
+        const std::lock_guard lock{mutex_};
+        return order_;
+    }
+
+    // how often the buffer was reported armed
+    int buffers_armed() const
+    {
+        const std::lock_guard lock{mutex_};
+        return buffers_armed_;
+    }
+
+    // the recordings reported started so far
+    std::vector<core::RecordingInfo> recordings_started() const
+    {
+        const std::lock_guard lock{mutex_};
+        return recordings_started_;
     }
 
     // what was reported so far, oldest first
@@ -70,6 +112,9 @@ public:
     }
 
 private:
+    std::vector<std::string> order_;
+    int buffers_armed_ = 0;
+    std::vector<core::RecordingInfo> recordings_started_;
     mutable std::mutex mutex_;
     std::vector<std::pair<core::RecordingInfo, core::StopReason>> recordings_;
     std::vector<core::ClipInfo> clips_;

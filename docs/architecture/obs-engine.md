@@ -13,6 +13,7 @@
 ## rules
 - the replay buffer and a recording are independent: either can run alone or both at once, each with its own state, and a clip can be saved while recording
 - a start may block while encoders start, with no lock held. a second start of the same output is refused meanwhile
+- a successful start is announced (`on_buffer_armed`, `on_recording_started`) on the event thread, which keeps it ahead of the events of a stop that follows right away; a failed start announces nothing
 - a failed start steps down to the next video encoder and retries, but only while the other output is idle: the encoders are shared, and replacing one under a running output is unsafe
 - a stop is a request that ends with libobs's stop signal. if it hasn't ended after the stop timeout, the engine reports the stop as `timed_out` and lets go of the output; a late signal of that run is ignored (every run has a generation number)
 - a recording stop is reported after its output is destroyed, which is when the file is closed. if libobs hasn't finished destroying it by the destroy timeout, the stop is reported as `timed_out` instead (the file may be incomplete). a buffer stop is reported before the destroy, so a slow destroy doesn't hold it up

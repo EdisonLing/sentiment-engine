@@ -96,6 +96,8 @@ void ObsEngine::arm_buffer()
         output.reset();
         throw EngineError{EngineErrc::start_failed, *failure};
     }
+    // posted, so it stays in order with the events of a stop that follows right away
+    events_.post([this] { notify([](core::EngineListener& listener) { listener.on_buffer_armed(); }); });
 }
 
 // libobs is called with the mutex held: stop and save only queue the request
@@ -167,6 +169,9 @@ core::RecordingInfo ObsEngine::start_recording()
     }
     recording_path_ = path;
     recording_started_ = Clock::now();
+    events_.post([this, path] {
+        notify([&](core::EngineListener& listener) { listener.on_recording_started(core::RecordingInfo{path}); });
+    });
     return core::RecordingInfo{path};
 }
 

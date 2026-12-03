@@ -148,7 +148,17 @@ stops the recording, ending with `recording.stopped` once the file is closed
 - a command's reply always arrives before any event it causes (e.g. `recording.start`'s reply before a `recording.stopped` from a failure right after starting)
 
 ## Events
-JSON-RPC notifications (no `id`) sent to every connected client, whether or not it asked for the thing that happened: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`. a client sees only events from after it connected, so it should call `engine.status` first
+JSON-RPC notifications (no `id`) sent to every connected client, whether or not it asked for the thing that happened: `{"jsonrpc": "2.0", "method": "clip.saved", "params": {...}}`. a client sees only events from after it connected, so it should call `engine.status` first; the start events (`buffer.armed`, `recording.started`) and the stop events then keep its picture of the engine current
+
+### `buffer.armed`
+the replay buffer started, after `buffer.arm` (or the engine's own start-up) succeeded. it comes after that command's reply
+
+- params: `{}`
+
+### `recording.started`
+a recording started, after `recording.start` succeeded and its reply was sent
+
+- params: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
 
 ### `buffer.stopped`
 the replay buffer stopped, after `buffer.disarm` or on its own

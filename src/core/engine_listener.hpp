@@ -14,6 +14,13 @@ public:
     // listeners are destroyed through this base
     virtual ~EngineListener() = default;
 
+    // the replay buffer started, after arm_buffer returned (so a listener never hears it before
+    // the call that caused it is done)
+    virtual void on_buffer_armed() {}
+
+    // a recording started, after start_recording returned; the path is the file being written
+    virtual void on_recording_started(const RecordingInfo& /*recording*/) {}
+
     // a clip accepted by save_clip was written
     virtual void on_clip_saved(const ClipInfo& /*clip*/) {}
 

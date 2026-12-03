@@ -28,12 +28,17 @@ TEST(EventFanOutTest, PassesEveryEventToEveryListener)
     RecordingListener second;
     EventFanOut fan_out{{&first, &second}};
 
+    fan_out.on_buffer_armed();
+    fan_out.on_recording_started({"r.mp4", 0ms});
     fan_out.on_clip_saved({"clip.mp4", 5000ms});
     fan_out.on_clip_save_failed(SaveFailure::timed_out);
     fan_out.on_buffer_stopped(StopReason::disk_full);
     fan_out.on_recording_stopped({"r.mp4", 7000ms}, StopReason::unknown);
 
     for (const RecordingListener* listener : {&first, &second}) {
+        EXPECT_EQ(listener->buffers_armed(), 1);
+        ASSERT_EQ(listener->recordings_started().size(), 1u);
+        EXPECT_EQ(listener->recordings_started()[0].path, "r.mp4");
         ASSERT_EQ(listener->clips().size(), 1u);
         EXPECT_EQ(listener->clips()[0].path, "clip.mp4");
         EXPECT_EQ(listener->clips()[0].duration, 5000ms);

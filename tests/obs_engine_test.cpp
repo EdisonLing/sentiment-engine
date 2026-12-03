@@ -103,6 +103,27 @@ TEST_F(ObsEngineTest, ArmsAndDisarmsWithOneStopEvent)
     EXPECT_TRUE(wait_for([&] { return control_->alive == 0; }));
 }
 
+// guards against: a client never learning that the buffer started (so a status badge stays dark),
+// hearing it twice, hearing it for a start that failed, or hearing it after the stop that followed
+// expected: one buffer.armed per successful arm, none for a failed one, and it comes before the
+// stop of an output that fails right after starting
+// how: arm, fail the output at once and compare the order of events; then fail an arm for good
+TEST_F(ObsEngineTest, ReportsEachSuccessfulArmOnceAndBeforeALaterStop)
+{
+    engine_->arm_buffer();
+    control_->report_stopped(OBS_OUTPUT_ENCODE_ERROR);
+    ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
+    EXPECT_EQ(listener_.order(), (std::vector<std::string>{"buffer.armed", "buffer.stopped"}));
+    ASSERT_TRUE(wait_for([&] { return control_->alive == 0; }));
+
+    control_->failing_starts = 1;
+    control_->fallbacks = 0;
+    EXPECT_THROW(engine_->arm_buffer(), EngineError);
+    EXPECT_FALSE(engine_->status().buffer == OutputState::active);
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(listener_.buffers_armed(), 1);
+}
+
 TEST_F(ObsEngineTest, RefusesCallsThatDontFitTheState)
 {
     EXPECT_EQ(error_of([&] { engine_->disarm_buffer(); }), EngineErrc::not_armed);
@@ -417,6 +438,28 @@ TEST_F(ObsEngineTest, StartsAndStopsARecordingWithItsPath)
     EXPECT_EQ(listener_.recordings()[0].second, StopReason::requested);
     EXPECT_EQ(engine_->status().recording, OutputState::stopped);
     EXPECT_EQ(recording_->alive, 0);
+}
+
+// guards against: a client never learning that a recording started, or being told for one that
+// failed to start, or in the wrong order with its stop
+// expected: one recording.started with the path start_recording returned, before the stop
+// how: record, stop, and compare the events; then fail a start with an unusable folder
+TEST_F(ObsEngineTest, ReportsEachStartedRecordingWithItsPath)
+{
+    const core::RecordingInfo started = engine_->start_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings_started().empty(); }));
+    ASSERT_EQ(listener_.recordings_started().size(), 1u);
+    EXPECT_EQ(listener_.recordings_started()[0].path, started.path);
+
+    engine_->stop_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.recordings().empty(); }));
+    EXPECT_EQ(listener_.order(), (std::vector<std::string>{"recording.started", "recording.stopped"}));
+
+    recording_->failing_starts = 1;
+    recording_->fallbacks = 0;
+    EXPECT_THROW(engine_->start_recording(), EngineError);
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(listener_.recordings_started().size(), 1u);
 }
 
 TEST_F(ObsEngineTest, RefusesRecordingCallsThatDontFitTheState)

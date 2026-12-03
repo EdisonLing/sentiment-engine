@@ -20,6 +20,22 @@ public:
     {
     }
 
+    // passes the arming on
+    void on_buffer_armed() override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_buffer_armed();
+        }
+    }
+
+    // passes the recording on
+    void on_recording_started(const RecordingInfo& recording) override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_recording_started(recording);
+        }
+    }
+
     // passes the clip on
     void on_clip_saved(const ClipInfo& clip) override
     {

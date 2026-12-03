@@ -38,19 +38,24 @@ protected:
 // how: report each event and compare the whole notification
 TEST_F(EventPublisherTest, SendsEachEventAsTheDocumentedNotification)
 {
+    publisher_.on_buffer_armed();
+    publisher_.on_recording_started({"C:\\Videos\\r.mp4", 0ms});
     publisher_.on_clip_saved({"C:\\Videos\\clip.mp4", 30000ms});
     publisher_.on_clip_save_failed(SaveFailure::timed_out);
     publisher_.on_buffer_stopped(StopReason::encoder_failed);
     publisher_.on_recording_stopped({"C:\\Videos\\r.mp4", 120000ms}, StopReason::requested);
 
-    ASSERT_EQ(messages_.size(), 4u);
-    EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "clip.saved",
+    ASSERT_EQ(messages_.size(), 6u);
+    EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "buffer.armed", "params": {}})"));
+    EXPECT_EQ(sent(1), json::parse(R"({"jsonrpc": "2.0", "method": "recording.started",
+        "params": {"path": "C:\\Videos\\r.mp4"}})"));
+    EXPECT_EQ(sent(2), json::parse(R"({"jsonrpc": "2.0", "method": "clip.saved",
         "params": {"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}})"));
-    EXPECT_EQ(sent(1), json::parse(R"({"jsonrpc": "2.0", "method": "clip.save_failed",
+    EXPECT_EQ(sent(3), json::parse(R"({"jsonrpc": "2.0", "method": "clip.save_failed",
         "params": {"reason": "timed_out"}})"));
-    EXPECT_EQ(sent(2), json::parse(R"({"jsonrpc": "2.0", "method": "buffer.stopped",
+    EXPECT_EQ(sent(4), json::parse(R"({"jsonrpc": "2.0", "method": "buffer.stopped",
         "params": {"reason": "encoder_failed"}})"));
-    EXPECT_EQ(sent(3), json::parse(R"({"jsonrpc": "2.0", "method": "recording.stopped",
+    EXPECT_EQ(sent(5), json::parse(R"({"jsonrpc": "2.0", "method": "recording.stopped",
         "params": {"path": "C:\\Videos\\r.mp4", "duration_ms": 120000, "reason": "requested"}})"));
 }
 

@@ -17,6 +17,12 @@ public:
     // thread-safe, return quickly and not throw
     explicit EventPublisher(std::function<void(std::string)> send);
 
+    // buffer.armed
+    void on_buffer_armed() override;
+
+    // recording.started
+    void on_recording_started(const core::RecordingInfo& recording) override;
+
     // clip.saved
     void on_clip_saved(const core::ClipInfo& clip) override;
 
