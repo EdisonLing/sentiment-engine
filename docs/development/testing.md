@@ -67,3 +67,7 @@ checked by hand when the code they cover changes:
 - Ctrl+C handling (signals can't be sent from the test runner): one Ctrl+C shuts down and removes the discovery file; a second one during shutdown exits at once
 - a full engine process stopped by `sentiment-ctl stop`, then relinked
 - a client that isn't built on Beast (PowerShell `ClientWebSocket`), to catch interop issues like stray headers
+
+## Checking the programs together
+`scripts\check-launcher.ps1` runs the built launcher, engine and overlay as a user would: it starts them, saves a clip, records, kills the engine and then the launcher, quits, and checks each result. it is not part of `ctest`, since it needs an unlocked desktop, takes over the dev engine and captures the screen (it deletes the files it makes). run it before a release
+
