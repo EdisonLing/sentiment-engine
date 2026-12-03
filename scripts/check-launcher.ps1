@@ -5,7 +5,9 @@
 # your screen for a few seconds and deletes the two files it makes. run it from anywhere, with the
 # PC unlocked and nothing of Sentiment running:
 #   powershell -ExecutionPolicy Bypass -File scripts\check-launcher.ps1
-param([string]$Config = "Debug")
+# add -PressKeys to also press your clip hotkey, as the keyboard would. the keys also reach
+# whatever window has the focus, so leave the keyboard alone while it runs
+param([string]$Config = "Debug", [switch]$PressKeys)
 
 $bin = Join-Path (Split-Path $PSScriptRoot) "build\rundir\$Config\bin\64bit"
 $ctl = Join-Path $bin "sentiment-ctl.exe"
@@ -39,12 +41,12 @@ function Test-Armed {
     (& $ctl status 2>$null) -match '"buffer":"active"'
 }
 
-# runs a command and returns the first events that follow it
-function Get-Events($command, $count) {
+# runs the action and returns the first events that follow it
+function Get-Events([scriptblock]$action, $count) {
     $out = New-TemporaryFile
     $watch = Start-Process $ctl "watch --count $count --timeout 20" -RedirectStandardOutput $out -PassThru -NoNewWindow
     Start-Sleep 1
-    if ($command) { & $ctl $command | Out-Null }
+    & $action | Out-Null
     $watch.WaitForExit()
     $events = @(Get-Content $out | ForEach-Object { $_ | ConvertFrom-Json })
     Remove-Item $out
@@ -66,6 +68,41 @@ function Test-Picture($what, $file, $arguments) {
     Assert-That "$what shows a picture" (($values.YMAX - $values.YMIN) -gt 10)
 }
 
+# the Windows key codes for a hotkey written as in the settings file, modifiers first
+function Get-KeyCodes($hotkey) {
+    $named = @{ ctrl = 0x11; control = 0x11; alt = 0x12; shift = 0x10; win = 0x5B; space = 0x20; enter = 0x0D
+        tab = 0x09; escape = 0x1B; esc = 0x1B; insert = 0x2D; delete = 0x2E; home = 0x24; end = 0x23
+        pageup = 0x21; pagedown = 0x22; up = 0x26; down = 0x28; left = 0x25; right = 0x27; printscreen = 0x2C }
+    $modifiers = @()
+    $keys = @()
+    foreach ($word in $hotkey.ToLower().Split("+").Trim()) {
+        if ($word -in "ctrl", "control", "alt", "shift", "win") { $modifiers += $named[$word] }
+        elseif ($named.ContainsKey($word)) { $keys += $named[$word] }
+        elseif ($word -match "^f(\d{1,2})$") { $keys += 0x6F + [int]$Matches[1] }
+        elseif ($word -match "^[a-z0-9]$") { $keys += [int][char]$word.ToUpper() }
+        else { throw "unknown key '$word' in the hotkey" }
+    }
+    return $modifiers + $keys
+}
+
+# presses the keys together and lets them go again, as real keyboard input
+function Send-Keys($codes) {
+    if (-not ("Keyboard" -as [type])) {
+        Add-Type -TypeDefinition 'public static class Keyboard {
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+        }'
+    }
+    try {
+        foreach ($code in $codes) { [Keyboard]::keybd_event($code, 0, 0, [UIntPtr]::Zero) }
+        Start-Sleep -Milliseconds 100
+    }
+    finally {
+        # released even after an error, or a modifier would stay held down
+        for ($i = $codes.Count - 1; $i -ge 0; $i--) { [Keyboard]::keybd_event($codes[$i], 0, 2, [UIntPtr]::Zero) }
+    }
+}
+
 if (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAction SilentlyContinue) {
     Write-Host "Sentiment is already running; close it first"
     exit 2
@@ -79,7 +116,7 @@ try {
     Assert-That "and the overlay" (Wait-Until { Get-Id "overlay" })
 
     Start-Sleep 3
-    $saved = Get-Events "save" 1
+    $saved = Get-Events { & $ctl save } 1
     $clip = $saved[0].params.path
     Assert-That "saving writes a clip" ($saved[0].method -eq "clip.saved" -and (Test-Path -LiteralPath $clip))
     if ($saved[0].method -eq "clip.saved") {
@@ -92,9 +129,21 @@ try {
         Remove-Item -LiteralPath $clip
     }
 
+    if ($PressKeys) {
+        $settings = Get-Content "$env:LOCALAPPDATA\Sentiment\engine-config$suffix.json" -Raw | ConvertFrom-Json
+        $hotkey = if ($settings.save_clip_hotkey) { $settings.save_clip_hotkey } else { "ctrl+alt+f10" }
+        $codes = Get-KeyCodes $hotkey
+        $pressed = Get-Events { Send-Keys $codes } 1
+        $saved = $pressed.Count -gt 0 -and $pressed[0].method -eq "clip.saved"
+        Assert-That "pressing $hotkey saves a clip" $saved
+        if ($saved) { Remove-Item -LiteralPath $pressed[0].params.path }
+    } else {
+        Write-Host "skip  the clip hotkey: run with -PressKeys"
+    }
+
     $started = & $ctl start-recording | ConvertFrom-Json
     Start-Sleep 3
-    $stopped = Get-Events "stop-recording" 1
+    $stopped = Get-Events { & $ctl stop-recording } 1
     Assert-That "a recording starts and stops as asked" (
         $stopped[0].method -eq "recording.stopped" -and $stopped[0].params.reason -eq "requested" -and
         (Test-Path -LiteralPath $started.path))
