@@ -2,6 +2,7 @@
 building and testing live at the repo root ([BUILDING.md](../BUILDING.md), [TESTING.md](../TESTING.md))
 
 ### Using the engine
+- [launcher.md](launcher.md): `sentiment-launcher`, which runs the engine and overlay from the notification area
 - [configuration.md](configuration.md): the config file and every setting in it
 - [overlay.md](overlay.md): the on-screen indicator, `sentiment-overlay`
 - [protocol.md](protocol.md): finding, connecting to and commanding a running engine

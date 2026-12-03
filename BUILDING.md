@@ -44,6 +44,8 @@ Stop it with Ctrl+C, or from another terminal with `build\rundir\Debug\bin\64bit
 
 `build\rundir\Debug\bin\64bit\sentiment-overlay.exe` shows the engine's state in a corner of the screen (see [docs/overlay.md](docs/overlay.md)).
 
+`sentiment-launcher.exe` in the same folder runs both for you from the notification area (see [docs/launcher.md](docs/launcher.md)). Close it with `--quit` before building, or the build can't replace the running programs.
+
 ## Test
 
 ```

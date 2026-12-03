@@ -133,6 +133,38 @@ target_compile_definitions(sentiment-overlay PRIVATE
 
 sentiment_use_obs_runtime(sentiment-overlay)
 
+add_library(sentiment-launcher-lib STATIC
+    src/launcher/engine_commands.cpp
+    src/launcher/program_supervisor.cpp
+    src/launcher/restart_policy.cpp
+    src/launcher/tray_icon_windows.cpp
+    src/launcher/windows_program.cpp
+)
+
+target_include_directories(sentiment-launcher-lib PUBLIC src)
+
+target_compile_features(sentiment-launcher-lib PUBLIC cxx_std_20)
+
+target_link_libraries(sentiment-launcher-lib PUBLIC sentiment-platform PRIVATE sentiment-ipc gdi32 shell32 user32)
+
+target_compile_definitions(sentiment-launcher-lib PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+# a windowed program, so no console appears at login
+add_executable(sentiment-launcher WIN32
+    src/launcher/main.cpp
+    src/sentiment-engine.manifest
+)
+
+target_link_libraries(sentiment-launcher PRIVATE sentiment-launcher-lib sentiment-ipc sentiment-platform shell32)
+
+target_compile_definitions(sentiment-launcher PRIVATE
+    WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
+
+sentiment_use_obs_runtime(sentiment-launcher)
+
+# it starts these from its own folder
+add_dependencies(sentiment-launcher sentiment-overlay)
+
 add_library(sentiment-config STATIC
     src/config/engine_config.cpp
 )

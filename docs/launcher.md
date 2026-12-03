@@ -1,0 +1,23 @@
+# launcher
+`sentiment-launcher` runs the engine and the overlay for you, with an icon in the notification area instead of console windows. it is the program to start; the others still run on their own
+
+```
+build\rundir\Debug\bin\64bit\sentiment-launcher.exe          start
+build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit   close the running one
+```
+
+it starts `sentiment-engine` and `sentiment-overlay` from its own folder, so the three have to stay together. one launcher runs per user
+
+## the menu
+click the icon (a red dot): save clip, start and stop recording, open the settings file, open the logs folder, restart the engine (it reads its settings only when it starts), start at login, and Exit
+
+Start at login is off until you turn it on. it is a per-user entry (no admin rights) that points at the launcher you turned it on from
+
+## what it looks after
+- a program that crashes is started again after 1, 2 and then 4 seconds. after three restarts without a minute of healthy running it gives up and shows a notification; Restart engine tries again
+- a program that ends normally stays stopped, so `sentiment-ctl stop` or Ctrl+C isn't undone
+- an engine that is already running is taken over, not duplicated. an overlay started by hand is left alone, and the launcher says it can't manage it
+- Exit, `--quit` and signing out of Windows ask the engine to stop and wait for it, so a recording is finished properly; it is ended by force only after 30 seconds
+- if the launcher itself crashes, the overlay closes with it but the engine keeps running, so a recording isn't cut off. starting the launcher again takes the engine over
+
+what happens is written to `launcher-*.log` in the [logs folder](configuration.md#logs)

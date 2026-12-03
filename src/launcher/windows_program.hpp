@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "launcher/program_supervisor.hpp"
+#include "platform/process.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+
+namespace sentiment::launcher {
+
+// how one of our programs is run
+struct WindowsProgramSettings {
+    std::filesystem::path executable;
+    // its arguments and whether it ends with the launcher; it starts in its own folder, which is
+    // where libobs looks for its files
+    platform::LaunchOptions launch;
+    // asks a running copy to stop; empty to end it at once, for a program with nothing to save
+    std::function<void()> ask_to_stop;
+    // the pid of a copy that may already be running; empty or nullopt if none is known
+    std::function<std::optional<std::uint32_t>()> running_pid;
+};
+
+// a Program that is a real Windows process
+class WindowsProgram : public Program {
+public:
+    explicit WindowsProgram(WindowsProgramSettings settings);
+
+    // takes over a running copy of the same executable if there is one, otherwise starts one
+    void start() override;
+
+    // nullopt while it runs
+    std::optional<std::uint32_t> exit_code() override;
+
+    // asks it to stop, or ends it if there is no way to ask or asking fails
+    void request_stop() noexcept override;
+
+    // ends the process
+    void terminate() noexcept override;
+
+private:
+    WindowsProgramSettings settings_;
+    std::optional<platform::ProcessHandle> process_;
+};
+
+} // namespace sentiment::launcher

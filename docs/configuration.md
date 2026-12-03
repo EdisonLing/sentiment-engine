@@ -27,6 +27,6 @@ the engine reads one json file when it starts, so a change takes effect the next
 `<Videos>` is the user's videos folder.
 
 ### Logs
-the engine and the overlay copy what they print to `%LOCALAPPDATA%\Sentiment\logs`, one file per run (`engine-<date>-<time>-<pid>.log`, with `-dev` after the name for dev builds); the newest 10 of each are kept. they hold file paths from your PC, so look through one before sharing it
+the engine, overlay and launcher copy what they print to `%LOCALAPPDATA%\Sentiment\logs`, one file per run (`engine-<date>-<time>-<pid>.log`, likewise `overlay-` and `launcher-`, with `-dev` after the name for dev builds); the newest 10 of each are kept. they hold file paths from your PC, so look through one before sharing it
 
 the size, rate and monitor take effect at the next start: libobs sets its video size once per run. at startup the engine prints the picture size and every monitor libobs sees (with its real size and position), marking the captured one, so you can pick `monitor_index`. the limits are those of H.264 hardware encoders, which the engine uses

@@ -7,7 +7,7 @@ ctest --preset debug
 ```
 
 ### Run some tests
-by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`, `obs`). `-L` is a regex, so labels never contain one another; `-L "^ipc$"` matches exactly
+by layer: `ctest --preset debug -L ipc` (layers: `core`, `platform`, `ipc`, `ctl`, `obs`, `overlay`, `launcher`). `-L` is a regex, so labels never contain one another; `-L "^ipc$"` matches exactly
 
 tests that need a GPU, a display and capture devices are also labeled `live`; skip them with `-LE live` (e.g. on a machine without a GPU)
 

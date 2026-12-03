@@ -139,6 +139,25 @@ sentiment_add_layer_tests(overlay
     PROPERTIES RUN_SERIAL TRUE
 )
 
+sentiment_add_layer_tests(launcher
+    SOURCES
+        engine_commands_test.cpp
+        program_supervisor_test.cpp
+        restart_policy_test.cpp
+        tray_icon_test.cpp
+        windows_program_test.cpp
+    LIBRARIES
+        sentiment-launcher-lib
+        sentiment-ipc
+    # the program and tray tests start processes and windows
+    PROPERTIES RUN_SERIAL TRUE
+)
+
+add_dependencies(sentiment-launcher-tests sentiment-test-program)
+# where the stand-in is built
+target_compile_definitions(sentiment-launcher-tests PRIVATE
+    SENTIMENT_TEST_PROGRAM="$<TARGET_FILE:sentiment-test-program>")
+
 sentiment_add_layer_tests(config
     SOURCES
         engine_config_test.cpp
@@ -212,7 +231,7 @@ add_test(NAME LayerIncludes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_layer_includes.cmake
 )
 
-set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs;config;app;overlay")
+set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs;config;app;overlay;launcher")
 
 # the engine's manifest must make it DPI aware, or libobs's screen capture records black frames
 add_test(NAME EngineManifest
@@ -226,7 +245,7 @@ set_tests_properties(EngineManifest PROPERTIES LABELS "app")
 # the programs find each other by being in one folder
 add_test(NAME ProgramFolder
     COMMAND ${CMAKE_COMMAND}
-        "-DPROGRAMS=$<TARGET_FILE:sentiment-engine>|$<TARGET_FILE:sentiment-ctl>|$<TARGET_FILE:sentiment-overlay>"
+        "-DPROGRAMS=$<TARGET_FILE:sentiment-engine>|$<TARGET_FILE:sentiment-ctl>|$<TARGET_FILE:sentiment-overlay>|$<TARGET_FILE:sentiment-launcher>"
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_program_folder.cmake
 )
 

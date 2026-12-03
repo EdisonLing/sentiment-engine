@@ -4,9 +4,11 @@ what changed for users and client authors in each version. versions are `major.m
 ## Unreleased
 
 ### Added
+- `sentiment-launcher`: runs the engine and overlay with a tray icon and menu, restarts them after a crash, and can start at login
 - log files for the engine and overlay in `%LOCALAPPDATA%\Sentiment\logs`
 
 ### Changed
+- the engine and overlay exit with code 3 when another copy is already running
 - all programs are built into one folder, `build\rundir\<config>\bin\64bit`
 
 ## 0.1.0 - 2026-12-03
