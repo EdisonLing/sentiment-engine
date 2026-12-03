@@ -70,7 +70,7 @@ int main()
         const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
         if (!lock.acquired()) {
             std::cerr << "sentiment-engine is already running\n";
-            return 1;
+            return sentiment::platform::kAlreadyRunningExitCode;
         }
 
         // read first, so a config the engine can't use is reported before anything starts

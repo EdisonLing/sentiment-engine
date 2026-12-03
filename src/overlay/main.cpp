@@ -7,6 +7,7 @@
 #include "overlay/overlay_state.hpp"
 #include "overlay/overlay_window.hpp"
 #include "platform/instance_lock.hpp"
+#include "platform/process.hpp"
 #include "platform/program_log.hpp"
 
 #include <boost/json/value.hpp>
@@ -66,7 +67,7 @@ int main(int argc, char* argv[])
         const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
         if (!lock.acquired()) {
             std::cerr << "sentiment-overlay is already running\n";
-            return 1;
+            return sentiment::platform::kAlreadyRunningExitCode;
         }
 
         const overlay::GdiplusSession gdiplus;

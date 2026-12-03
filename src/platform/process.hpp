@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace sentiment::platform {
 
@@ -15,12 +17,29 @@ std::uint32_t current_process_id();
 // full path of this process's executable; files shipped next to it are found from here
 std::filesystem::path executable_path();
 
+// exit code of a program that did nothing because another copy of it is already running, so
+// whoever started it can tell that apart from a failure
+inline constexpr int kAlreadyRunningExitCode = 3;
+
+// how a program is started
+struct LaunchOptions {
+    // the folder it starts in; empty for this process's
+    std::filesystem::path working_directory;
+    std::vector<std::wstring> arguments;
+    // end it when this process ends, even by a crash
+    bool end_with_parent = false;
+};
+
 // open handle to a process, for waiting until it exits; while the handle is open the OS can't
 // give the pid to another process, so open it before asking the process to exit
 class ProcessHandle {
 public:
     // opens the process with this pid; nullopt if no such process exists or it can't be opened
     static std::optional<ProcessHandle> open(std::uint32_t pid);
+
+    // starts the program with no console window of its own; throws std::system_error if Windows
+    // can't start it
+    static ProcessHandle start(const std::filesystem::path& program, const LaunchOptions& options = {});
 
     // closes the handle; the process itself keeps running
     ~ProcessHandle();
@@ -36,6 +55,18 @@ public:
 
     // waits until the process exits or timeout passes; true if it exited
     bool wait_for_exit(std::chrono::milliseconds timeout) const;
+
+    // the process's id
+    std::uint32_t id() const;
+
+    // what the process ended with, or nullopt while it runs
+    std::optional<std::uint32_t> exit_code() const;
+
+    // the executable it runs, or an empty path if Windows won't say
+    std::filesystem::path program_path() const;
+
+    // ends the process at once, losing whatever it hadn't saved; does nothing if it has ended
+    void terminate() const;
 
 private:
     // takes ownership of an open handle

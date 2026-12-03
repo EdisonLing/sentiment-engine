@@ -44,6 +44,10 @@ function(sentiment_add_layer_tests layer)
     )
 endfunction()
 
+# a stand-in the tests start and stop in place of the real programs
+add_executable(sentiment-test-program test_program.cpp)
+target_link_libraries(sentiment-test-program PRIVATE sentiment-platform)
+
 sentiment_add_layer_tests(core
     SOURCES
         engine_interface_test.cpp
@@ -54,15 +58,20 @@ sentiment_add_layer_tests(core
 
 sentiment_add_layer_tests(platform
     SOURCES
+        child_process_test.cpp
         filesystem_test.cpp
         hotkey_test.cpp
         instance_lock_test.cpp
+        login_item_test.cpp
         process_test.cpp
         program_log_test.cpp
         secure_random_test.cpp
     LIBRARIES
         sentiment-platform
 )
+
+add_dependencies(sentiment-platform-tests sentiment-test-program)
+target_link_libraries(sentiment-platform-tests PRIVATE advapi32)
 
 # real key presses through the input queue, so they need an interactive desktop and run one at a
 # time (a registered combination is global)
