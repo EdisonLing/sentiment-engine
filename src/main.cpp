@@ -16,6 +16,7 @@
 #include "platform/hotkey.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/process.hpp"
+#include "platform/program_log.hpp"
 #include "platform/secure_random.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -42,8 +43,10 @@ namespace {
 // dev and release builds use separate names, so a dev engine never collides with an installed one
 #ifdef SENTIMENT_DEV_BUILD
 constexpr std::string_view kInstanceLockName = "Sentiment.Engine.Dev";
+constexpr const char* kLogName = "engine-dev";
 #else
 constexpr std::string_view kInstanceLockName = "Sentiment.Engine";
+constexpr const char* kLogName = "engine";
 #endif
 
 // 32 random bytes can't be guessed
@@ -59,6 +62,9 @@ constexpr std::chrono::seconds kShutdownGrace{5};
 // and runs the event loop until a shutdown finishes
 int main()
 {
+    // outside the try, so the fatal message below reaches the file too
+    const sentiment::platform::ProgramLog log{sentiment::platform::default_log_directory(), kLogName, std::cout,
+                                              std::cerr};
     try {
         // declared first so it's released last, after the discovery file is removed
         const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
@@ -71,7 +77,8 @@ int main()
         const std::filesystem::path config_path = sentiment::config::default_config_path();
         const sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
             config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
-        std::cout << "config: " << config_path.string() << std::endl;
+        std::cout << "config: " << config_path.string() << "\n"
+                  << "log: " << log.path().string() << std::endl;
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down

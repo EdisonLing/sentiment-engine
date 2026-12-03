@@ -7,6 +7,7 @@
 #include "overlay/overlay_state.hpp"
 #include "overlay/overlay_window.hpp"
 #include "platform/instance_lock.hpp"
+#include "platform/program_log.hpp"
 
 #include <boost/json/value.hpp>
 
@@ -27,8 +28,10 @@ namespace overlay = sentiment::overlay;
 // one overlay per user and build, like the engine
 #ifdef SENTIMENT_DEV_BUILD
 constexpr const char* kInstanceLockName = "Sentiment.Overlay.Dev";
+constexpr const char* kLogName = "overlay-dev";
 #else
 constexpr const char* kInstanceLockName = "Sentiment.Overlay";
+constexpr const char* kLogName = "overlay";
 #endif
 
 // how often the window catches up with what the follower learned, and notices run out
@@ -56,6 +59,8 @@ int main(int argc, char* argv[])
             return 0;
         }
     }
+    const sentiment::platform::ProgramLog log{sentiment::platform::default_log_directory(), kLogName, std::cout,
+                                              std::cerr};
     try {
         const overlay::OverlayOptions options = overlay::parse_overlay_options(arguments);
         const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};

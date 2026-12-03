@@ -3,6 +3,9 @@ what changed for users and client authors in each version. versions are `major.m
 
 ## Unreleased
 
+### Added
+- log files for the engine and overlay in `%LOCALAPPDATA%\Sentiment\logs`
+
 ### Changed
 - all programs are built into one folder, `build\rundir\<config>\bin\64bit`
 
