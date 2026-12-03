@@ -16,6 +16,9 @@ using Clock = std::chrono::steady_clock;
 inline constexpr std::chrono::seconds kSuccessNoticeDuration{4};
 inline constexpr std::chrono::seconds kFailureNoticeDuration{8};
 
+// the dot flashes so it is noticed: lit for the first half of each period, dark for the second
+inline constexpr std::chrono::milliseconds kDotBlinkPeriod{1000};
+
 // what the small indicator in the corner shows
 enum class Dot {
     // nothing: the engine isn't running, or it is running but neither the buffer nor a recording is
@@ -39,6 +42,8 @@ struct Notice {
 struct Badge {
     Dot dot = Dot::none;
     std::optional<Notice> notice;
+    // false in the dark half of a flash; the dot keeps its place, so a notice doesn't move
+    bool dot_lit = true;
 
     bool operator==(const Badge&) const = default;
 };

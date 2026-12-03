@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
 
 namespace sentiment::overlay {
@@ -21,6 +22,9 @@ struct FollowerCallbacks {
     std::function<void(boost::json::value notification)> event;
     // the engine that was reached is gone
     std::function<void()> disconnected;
+    // an engine answered but refused what the overlay asked, e.g. an older build; called once
+    // until an engine is reached. may be left empty
+    std::function<void(std::string message)> problem;
 };
 
 // stays connected to whichever engine is running, on its own thread: it reads the discovery file,
@@ -56,6 +60,8 @@ private:
     std::chrono::milliseconds retry_delay_;
     mutable std::mutex mutex_;
     std::condition_variable stop_requested_;
+    // the problem last reported, so retrying doesn't repeat it; only the thread touches it
+    std::string reported_problem_;
     bool stop_ = false;
     std::thread thread_;
 };

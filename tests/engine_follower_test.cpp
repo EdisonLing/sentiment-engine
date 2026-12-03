@@ -85,6 +85,7 @@ public:
             .connected = [this](json::value status) { add("connected " + std::string{status.at("buffer").as_string()}); },
             .event = [this](json::value event) { add("event " + std::string{event.at("method").as_string()}); },
             .disconnected = [this] { add("disconnected"); },
+            .problem = [this](std::string message) { add("problem " + message); },
         };
     }
 
@@ -159,6 +160,45 @@ TEST(EngineFollowerTest, WaitsForTheEngineAndReconnectsAfterItRestarts)
     RunningEngine second{discovery};
     EXPECT_EQ(reports.wait_for(3),
               (std::vector<std::string>{"connected stopped", "disconnected", "connected stopped"}));
+}
+
+// guards against: an overlay that shows nothing and says nothing when the running engine is too old
+// to answer it
+// expected: the refusal is reported once, not on every retry
+// how: serve an engine that answers every request with "method not found" and wait through retries
+TEST(EngineFollowerTest, SaysOnceThatTheEngineRefusedIt)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto discovery = directory.path() / "engine.json";
+    net::io_context ioc;
+    auto listener = std::make_shared<sentiment::ipc::Listener>(
+        ioc, tcp::endpoint{net::ip::make_address("127.0.0.1"), 0}, std::string{sentiment::test::kTestToken},
+        [](std::string_view message, sentiment::ipc::ReplySender reply) {
+            const json::value request = json::parse(message);
+            reply(json::serialize(json::object{
+                {"jsonrpc", "2.0"},
+                {"id", request.at("id")},
+                {"error", json::object{{"code", -32601}, {"message", "method not found"}}}}));
+        });
+    listener->run();
+    const sentiment::ipc::DiscoveryFile file{
+        discovery, sentiment::ipc::DiscoveryInfo{.port = listener->port(),
+                                                 .token = std::string{sentiment::test::kTestToken},
+                                                 .pid = 1,
+                                                 .protocol = 1}};
+    std::jthread server{[&ioc] { ioc.run(); }};
+
+    Reports reports;
+    {
+        const EngineFollower follower{discovery, reports.callbacks(), 20ms};
+        reports.wait_for(1);
+        std::this_thread::sleep_for(300ms);
+    }
+    ioc.stop();
+
+    const std::vector<std::string> seen = reports.wait_for(1);
+    ASSERT_EQ(seen.size(), 1u);
+    EXPECT_NE(seen[0].find("method not found"), std::string::npos) << seen[0];
 }
 
 // guards against: closing the overlay hanging, whether or not an engine is there

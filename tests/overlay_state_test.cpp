@@ -88,6 +88,19 @@ TEST(OverlayStateTest, QuietModeDrawsTheDotOnlyWhileRecording)
     EXPECT_EQ(state.badge(kStart).dot, Dot::recording);
 }
 
+// the clock is passed in, so both halves of a flash are checked without waiting
+TEST(OverlayStateTest, FlashesTheDotOnceASecondWhileSomethingRuns)
+{
+    OverlayState state;
+    state.on_connected(status("active", "stopped"));
+    EXPECT_TRUE(state.badge(kStart).dot_lit);
+    EXPECT_TRUE(state.badge(kStart + 499ms).dot_lit);
+    EXPECT_FALSE(state.badge(kStart + 500ms).dot_lit);
+    EXPECT_FALSE(state.badge(kStart + 999ms).dot_lit);
+    EXPECT_TRUE(state.badge(kStart + 1s).dot_lit);
+    EXPECT_EQ(state.badge(kStart + 500ms).dot, Dot::armed);
+}
+
 // guards against: a notice that never goes away or vanishes at once, and one that hides a newer one
 // expected: a saved clip shows its length for 4 seconds; a failure stays 8; a newer notice replaces
 // the one on the screen

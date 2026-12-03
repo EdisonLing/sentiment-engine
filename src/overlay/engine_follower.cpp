@@ -4,6 +4,7 @@
 
 #include "ipc/discovery.hpp"
 #include "ipc/engine_client.hpp"
+#include "ipc/json_rpc.hpp"
 
 #include <exception>
 #include <utility>
@@ -48,6 +49,13 @@ void EngineFollower::run()
         bool connected = false;
         try {
             follow_one_engine(connected);
+        } catch (const ipc::CommandError& error) {
+            const std::string message = std::string{"the engine refused engine.status: "} + error.what() +
+                                        " (is it an older build?)";
+            if (callbacks_.problem && message != reported_problem_) {
+                reported_problem_ = message;
+                callbacks_.problem(message);
+            }
         } catch (const std::exception&) {
             // expected while no engine is running, so it is not logged on every attempt
         }
@@ -66,6 +74,7 @@ void EngineFollower::follow_one_engine(bool& connected)
     ipc::EngineClient client{info, kStepTimeout};
     boost::json::value status = client.call("engine.status");
     connected = true;
+    reported_problem_.clear();
     callbacks_.connected(std::move(status));
 
     while (!stopping()) {

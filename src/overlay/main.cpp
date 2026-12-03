@@ -88,6 +88,7 @@ int main(int argc, char* argv[])
                         const std::lock_guard guard{mutex};
                         state.on_disconnected();
                     },
+                .problem = [](std::string message) { std::cerr << message << std::endl; },
             }};
 
         g_main_thread = ::GetCurrentThreadId();

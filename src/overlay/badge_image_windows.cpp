@@ -33,8 +33,7 @@ constexpr double kNoticePadding = 12;
 constexpr double kMargin = 16;
 
 // colours as alpha, red, green, blue
-const Gdiplus::Color kArmedDot{220, 240, 240, 240};
-const Gdiplus::Color kRecordingDot{255, 232, 56, 56};
+const Gdiplus::Color kDotColor{255, 232, 56, 56};
 const Gdiplus::Color kDotOutline{170, 0, 0, 0};
 const Gdiplus::Color kNoticeBackground{215, 24, 24, 28};
 const Gdiplus::Color kFailureBackground{225, 112, 28, 28};
@@ -109,11 +108,11 @@ BadgeImage render_badge(const Badge& badge, Corner corner, double scale)
     const int dot_x = dot_on_left ? 0 : image.width - dot_box;
     const int notice_x = dot_on_left ? dot_box + gap : 0;
 
-    if (badge.dot != Dot::none) {
+    if (badge.dot != Dot::none && badge.dot_lit) {
         const float size = static_cast<float>(kDotSize * scale);
         const float x = static_cast<float>(dot_x) + (static_cast<float>(dot_box) - size) / 2;
         const float y = (static_cast<float>(image.height) - size) / 2;
-        const Gdiplus::SolidBrush fill{badge.dot == Dot::recording ? kRecordingDot : kArmedDot};
+        const Gdiplus::SolidBrush fill{kDotColor};
         const Gdiplus::Pen outline{kDotOutline, static_cast<Gdiplus::REAL>(1.5 * scale)};
         graphics.FillEllipse(&fill, x, y, size, size);
         graphics.DrawEllipse(&outline, x, y, size, size);

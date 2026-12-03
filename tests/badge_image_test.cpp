@@ -44,28 +44,32 @@ TEST_F(BadgeImageTest, DrawsNothingForAnEmptyBadge)
     EXPECT_TRUE(render_badge(Badge{}, Corner::top_left, 1).empty());
 }
 
-// guards against: an invisible indicator, an opaque box around it hiding the screen, or armed and
-// recording looking alike
-// expected: the dot is solid in the middle and clear in the corners; recording is red, armed is not
+// guards against: an invisible indicator, or an opaque box around it hiding the screen
+// expected: the dot is solid red in the middle and clear in the corners, armed or recording
 // how: render each and read the pixels
-TEST_F(BadgeImageTest, DrawsASolidDotOnAClearBackground)
+TEST_F(BadgeImageTest, DrawsASolidRedDotOnAClearBackground)
 {
-    const BadgeImage armed = render_badge(Badge{Dot::armed, {}}, Corner::top_left, 1);
-    const BadgeImage recording = render_badge(Badge{Dot::recording, {}}, Corner::top_left, 1);
-    ASSERT_FALSE(armed.empty());
-    ASSERT_FALSE(recording.empty());
+    for (const Dot dot : {Dot::armed, Dot::recording}) {
+        const BadgeImage image = render_badge(Badge{dot, {}}, Corner::top_left, 1);
+        ASSERT_FALSE(image.empty());
+        EXPECT_EQ(channel(pixel_at(image, 0, 0), 24), 0);
+        EXPECT_EQ(channel(pixel_at(image, image.width - 1, image.height - 1), 24), 0);
 
-    EXPECT_EQ(channel(pixel_at(armed, 0, 0), 24), 0);
-    EXPECT_EQ(channel(pixel_at(recording, recording.width - 1, recording.height - 1), 24), 0);
+        const std::uint32_t middle = pixel_at(image, image.width / 2, image.height / 2);
+        EXPECT_EQ(channel(middle, 24), 255);
+        EXPECT_GT(channel(middle, 16), 200);
+        EXPECT_LT(channel(middle, 8), 100);
+    }
+}
 
-    const std::uint32_t red = pixel_at(recording, recording.width / 2, recording.height / 2);
-    EXPECT_EQ(channel(red, 24), 255);
-    EXPECT_GT(channel(red, 16), 200);
-    EXPECT_LT(channel(red, 8), 100);
-
-    const std::uint32_t white = pixel_at(armed, armed.width / 2, armed.height / 2);
-    EXPECT_GT(channel(white, 8), 150);
-    EXPECT_GT(channel(white, 0), 150);
+// the picture keeps its size so a notice beside the dot doesn't jump as it flashes
+TEST_F(BadgeImageTest, LeavesTheDotsPlaceClearInTheDarkHalfOfAFlash)
+{
+    const BadgeImage lit = render_badge(Badge{Dot::armed, {}}, Corner::top_left, 1);
+    const BadgeImage dark = render_badge(Badge{Dot::armed, {}, false}, Corner::top_left, 1);
+    EXPECT_EQ(dark.width, lit.width);
+    EXPECT_EQ(dark.height, lit.height);
+    EXPECT_EQ(channel(pixel_at(dark, dark.width / 2, dark.height / 2), 24), 0);
 }
 
 TEST_F(BadgeImageTest, PutsTheNoticeBesideTheDotTowardsTheMiddleOfTheScreen)

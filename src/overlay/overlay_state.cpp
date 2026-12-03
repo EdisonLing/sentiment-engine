@@ -133,6 +133,9 @@ Badge OverlayState::badge(Clock::time_point now) const
     } else if (buffer_armed_ && show_armed_dot_) {
         badge.dot = Dot::armed;
     }
+    if (badge.dot != Dot::none) {
+        badge.dot_lit = now.time_since_epoch() % kDotBlinkPeriod < kDotBlinkPeriod / 2;
+    }
     if (notice_ && now < notice_until_) {
         badge.notice = notice_;
     }
