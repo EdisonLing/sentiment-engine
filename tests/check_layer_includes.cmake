@@ -11,7 +11,7 @@ endif()
 
 # layers each layer may include from, itself included; mirrors the library links in
 # CMakeLists.txt. a new folder in src/ fails until it gets a rule here
-set(layers core platform ipc ctl obs config app)
+set(layers core platform ipc ctl obs config app overlay)
 set(allowed_core core)
 set(allowed_platform platform)
 set(allowed_ipc ipc platform core)
@@ -19,6 +19,7 @@ set(allowed_ctl ctl ipc platform)
 set(allowed_obs obs core platform)
 set(allowed_config config obs core platform)
 set(allowed_app app core)
+set(allowed_overlay overlay ipc platform core)
 
 file(GLOB_RECURSE files RELATIVE "${SOURCE_DIR}"
     "${SOURCE_DIR}/*.cpp" "${SOURCE_DIR}/*.hpp" "${SOURCE_DIR}/*.h"

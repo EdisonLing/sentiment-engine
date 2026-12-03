@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "overlay/overlay_state.hpp"
+
+#include <boost/json.hpp>
+
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace json = boost::json;
+
+namespace sentiment::overlay {
+
+namespace {
+
+// the text value of a key in an object, or an empty view if it is missing or not text
+std::string_view text_of(const json::value& object, std::string_view key)
+{
+    if (const json::object* fields = object.if_object()) {
+        if (const json::value* value = fields->if_contains(key)) {
+            if (const json::string* text = value->if_string()) {
+                return std::string_view{text->data(), text->size()};
+            }
+        }
+    }
+    return {};
+}
+
+// the whole number value of a key in an object, or 0 if it is missing or not a whole number
+std::int64_t number_of(const json::value& object, std::string_view key)
+{
+    if (const json::object* fields = object.if_object()) {
+        if (const json::value* value = fields->if_contains(key)) {
+            if (value->is_int64()) {
+                return value->as_int64();
+            }
+        }
+    }
+    return 0;
+}
+
+// what a stop reason means to the person looking at the screen
+std::string reason_text(std::string_view reason)
+{
+    if (reason == "bad_path") {
+        return "the output folder can't be used";
+    }
+    if (reason == "disk_full") {
+        return "the disk is full";
+    }
+    if (reason == "encoder_failed") {
+        return "the encoder failed";
+    }
+    if (reason == "unsupported") {
+        return "not supported on this PC";
+    }
+    if (reason == "timed_out") {
+        return "it took too long to stop";
+    }
+    return "unknown reason";
+}
+
+} // namespace
+
+// keeps the choice about the permanent mark
+OverlayState::OverlayState(bool show_armed_dot)
+    : show_armed_dot_{show_armed_dot}
+{
+}
+
+// the status says what is already running; it is read defensively, as it comes from outside
+void OverlayState::on_connected(const json::value& status)
+{
+    connected_ = true;
+    buffer_armed_ = text_of(status, "buffer") == "active";
+    recording_ = text_of(status, "recording") == "active";
+    notice_.reset();
+}
+
+// forgets everything, so a stale mark isn't left on the screen for an engine that is gone
+void OverlayState::on_disconnected()
+{
+    connected_ = false;
+    buffer_armed_ = false;
+    recording_ = false;
+    notice_.reset();
+}
+
+// one branch per event the overlay shows; the rest is ignored
+void OverlayState::on_event(const json::value& notification, Clock::time_point now)
+{
+    const std::string_view method = text_of(notification, "method");
+    const json::value* params = notification.is_object() ? notification.as_object().if_contains("params") : nullptr;
+    const json::value empty;
+    const json::value& values = params != nullptr ? *params : empty;
+
+    if (method == "buffer.armed") {
+        buffer_armed_ = true;
+    } else if (method == "buffer.stopped") {
+        buffer_armed_ = false;
+        const std::string_view reason = text_of(values, "reason");
+        if (reason != "requested") {
+            show_notice("Replay buffer stopped: " + reason_text(reason), true, now);
+        }
+    } else if (method == "recording.started") {
+        recording_ = true;
+    } else if (method == "recording.stopped") {
+        recording_ = false;
+        const std::string_view reason = text_of(values, "reason");
+        if (reason == "requested") {
+            show_notice("Recording saved", false, now);
+        } else {
+            show_notice("Recording stopped: " + reason_text(reason), true, now);
+        }
+    } else if (method == "clip.saved") {
+        const std::int64_t seconds = (number_of(values, "duration_ms") + 500) / 1000;
+        show_notice(seconds > 0 ? "Clip saved (" + std::to_string(seconds) + " s)" : "Clip saved", false, now);
+    } else if (method == "clip.save_failed") {
+        show_notice("Clip could not be saved", true, now);
+    }
+}
+
+// nothing at all while the engine is away; the notice only until its time is up
+Badge OverlayState::badge(Clock::time_point now) const
+{
+    Badge badge;
+    if (!connected_) {
+        return badge;
+    }
+    if (recording_) {
+        badge.dot = Dot::recording;
+    } else if (buffer_armed_ && show_armed_dot_) {
+        badge.dot = Dot::armed;
+    }
+    if (notice_ && now < notice_until_) {
+        badge.notice = notice_;
+    }
+    return badge;
+}
+
+// a newer notice replaces the one on the screen
+void OverlayState::show_notice(std::string text, bool failure, Clock::time_point now)
+{
+    notice_ = Notice{std::move(text), failure};
+    notice_until_ = now + (failure ? kFailureNoticeDuration : kSuccessNoticeDuration);
+}
+
+} // namespace sentiment::overlay

@@ -105,6 +105,14 @@ sentiment_add_layer_tests(app
         sentiment-app
 )
 
+sentiment_add_layer_tests(overlay
+    SOURCES
+        overlay_options_test.cpp
+        overlay_state_test.cpp
+    LIBRARIES
+        sentiment-overlay-lib
+)
+
 sentiment_add_layer_tests(config
     SOURCES
         engine_config_test.cpp
@@ -178,7 +186,7 @@ add_test(NAME LayerIncludes
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_layer_includes.cmake
 )
 
-set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs;config;app")
+set_tests_properties(LayerIncludes PROPERTIES LABELS "core;platform;ipc;ctl;obs;config;app;overlay")
 
 # the engine's manifest must make it DPI aware, or libobs's screen capture records black frames
 add_test(NAME EngineManifest
