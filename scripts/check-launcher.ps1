@@ -116,7 +116,7 @@ try {
     Assert-That "and the overlay" (Wait-Until { Get-Id "overlay" })
 
     Start-Sleep 3
-    $saved = Get-Events { & $ctl save } 1
+    $saved = @(Get-Events { & $ctl save } 1)
     $clip = $saved[0].params.path
     Assert-That "saving writes a clip" ($saved[0].method -eq "clip.saved" -and (Test-Path -LiteralPath $clip))
     if ($saved[0].method -eq "clip.saved") {
@@ -144,7 +144,7 @@ try {
 
     $started = & $ctl start-recording | ConvertFrom-Json
     Start-Sleep 3
-    $stopped = Get-Events { & $ctl stop-recording } 1
+    $stopped = @(Get-Events { & $ctl stop-recording } 1)
     Assert-That "a recording starts and stops as asked" (
         $stopped[0].method -eq "recording.stopped" -and $stopped[0].params.reason -eq "requested" -and
         (Test-Path -LiteralPath $started.path))
@@ -167,6 +167,10 @@ try {
     & $launcher --quit
     Assert-That "quitting ends all three" (Wait-Until { -not (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAction SilentlyContinue) } 40)
     Assert-That "and removes the discovery file" (-not (Test-Path $discovery))
+}
+catch {
+    # without this an error skips the remaining checks and the run still counts as passed
+    Assert-That "the check ran to the end ($_)" $false
 }
 finally {
     if (Get-Process sentiment-launcher -ErrorAction SilentlyContinue) { & $launcher --quit; Start-Sleep 5 }

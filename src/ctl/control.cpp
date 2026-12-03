@@ -7,6 +7,8 @@
 #include "ipc/json_rpc.hpp"
 #include "platform/process.hpp"
 
+#include <charconv>
+#include <cstdint>
 #include <boost/asio/error.hpp>
 #include <boost/beast/websocket/error.hpp>
 #include <boost/json.hpp>
@@ -166,11 +168,39 @@ int run_command(std::string_view command, const std::filesystem::path& discovery
     }
 }
 
+// from_chars takes no sign, spaces or trailing text, unlike stoul, which turns -1 into a huge number
+int run_watch(const std::vector<std::string_view>& options, const std::filesystem::path& discovery_path,
+              std::ostream& out, std::ostream& err)
+{
+    std::uint32_t count = 0;
+    std::uint32_t timeout = 0;
+    for (std::size_t i = 0; i < options.size(); i += 2) {
+        std::uint32_t* target = options[i] == "--count" ? &count : options[i] == "--timeout" ? &timeout : nullptr;
+        bool read = false;
+        if (target != nullptr && i + 1 < options.size()) {
+            const std::string_view text = options[i + 1];
+            const char* end = text.data() + text.size();
+            const auto result = std::from_chars(text.data(), end, *target);
+            read = result.ec == std::errc{} && result.ptr == end;
+        }
+        if (!read) {
+            err << "usage: sentiment-ctl watch [--count <n>] [--timeout <seconds>]\n";
+            return 2;
+        }
+    }
+    return watch_events(discovery_path, count, std::chrono::seconds{timeout}, out, err);
+}
+
 // short waits, so the time limit is kept even while nothing happens
 int watch_events(const std::filesystem::path& discovery_path, std::size_t count, std::chrono::seconds timeout,
                  std::ostream& out, std::ostream& err)
 {
     try {
+        // said the same way as by the other commands
+        if (!std::filesystem::exists(discovery_path)) {
+            out << "not running\n";
+            return 1;
+        }
         EngineClient client{ipc::read_discovery_file(discovery_path), kTimeout};
         const auto give_up = std::chrono::steady_clock::now() + timeout;
         std::size_t seen = 0;

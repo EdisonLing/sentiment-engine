@@ -242,9 +242,20 @@ TEST_F(ControlWithServerTest, WatchGivesUpAtTheTimeLimit)
     EXPECT_EQ(out_.str(), "");
 }
 
+// -1 or 5x being taken as some other number would make a script wait for the wrong thing
+TEST_F(ControlTest, WatchRefusesOptionsItCannotRead)
+{
+    for (const std::vector<std::string_view>& options :
+         {std::vector<std::string_view>{"--count", "-1"}, {"--count", "5x"}, {"--timeout", ""},
+          {"--timeout", "99999999999"}, {"--count"}, {"--other", "1"}}) {
+        EXPECT_EQ(sentiment::ctl::run_watch(options, path_, out_, err_), 2);
+    }
+    EXPECT_EQ(sentiment::ctl::run_watch({"--count", "1", "--timeout", "1"}, path_, out_, err_), 1);
+}
+
 TEST_F(ControlTest, WatchFailsWhenNoEngineIsRunning)
 {
     EXPECT_EQ(sentiment::ctl::watch_events(path_, 1, std::chrono::seconds{1}, out_, err_), 1);
-    EXPECT_NE(err_.str(), "");
+    EXPECT_EQ(out_.str(), "not running\n");
 }
 
