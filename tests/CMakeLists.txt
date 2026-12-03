@@ -142,6 +142,7 @@ sentiment_add_layer_tests(overlay
 
 sentiment_add_layer_tests(launcher
     SOURCES
+        command_line_test.cpp
         engine_commands_test.cpp
         launcher_controller_test.cpp
         program_supervisor_test.cpp

@@ -146,6 +146,16 @@ try {
     Assert-That "the launcher starts an armed engine" (Wait-Until { Test-Armed })
     Assert-That "and the overlay" (Wait-Until { Get-Id "overlay" })
 
+    # a refused second copy must not make a log, or repeated ones would push the real logs out
+    $logs = "$env:LOCALAPPDATA\Sentiment\logs"
+    $before = @(Get-ChildItem $logs -Filter "engine$suffix-2*.log" | ForEach-Object Name) -join ","
+    $second = Start-Process (Join-Path $bin "sentiment-engine.exe") -PassThru -WindowStyle Hidden
+    $null = $second.Handle
+    if (-not $second.WaitForExit(20000)) { $second.Kill(); $second.WaitForExit() }
+    $after = @(Get-ChildItem $logs -Filter "engine$suffix-2*.log" | ForEach-Object Name) -join ","
+    Assert-That "a second engine is refused with code 3" ($second.ExitCode -eq 3)
+    Assert-That "and leaves the logs alone" ($before -eq $after)
+
     Start-Sleep 3
     $saved = @(Get-Events { & $ctl save } 1)
     $clip = $saved[0].params.path

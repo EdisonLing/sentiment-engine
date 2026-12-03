@@ -134,6 +134,7 @@ target_compile_definitions(sentiment-overlay PRIVATE
 sentiment_use_obs_runtime(sentiment-overlay)
 
 add_library(sentiment-launcher-lib STATIC
+    src/launcher/command_line_windows.cpp
     src/launcher/engine_commands.cpp
     src/launcher/launcher_controller.cpp
     src/launcher/program_supervisor.cpp

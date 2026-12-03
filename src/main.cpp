@@ -65,8 +65,7 @@ constexpr std::chrono::seconds kShutdownGrace{5};
 int main()
 {
     // outside the try, so the fatal message below reaches the file too
-    const sentiment::platform::ProgramLog log{sentiment::platform::default_log_directory(), kLogName, std::cout,
-                                              std::cerr};
+    std::optional<sentiment::platform::ProgramLog> log;
     try {
         // declared first so it's released last, after the discovery file is removed
         const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
@@ -74,12 +73,14 @@ int main()
             std::cerr << "sentiment-engine is already running\n";
             return sentiment::platform::kAlreadyRunningExitCode;
         }
+        // only the instance that runs makes a log file, so refused starts never push real ones out
+        log.emplace(sentiment::platform::default_log_directory(), kLogName, std::cout, std::cerr);
 
         // read first, so a config the engine can't use is reported before anything starts
         const std::filesystem::path config_path = sentiment::config::default_config_path();
         std::cout << "sentiment-engine " << SENTIMENT_VERSION << "\n"
                   << "config: " << sentiment::ipc::path_text(config_path) << "\n"
-                  << "log: " << sentiment::ipc::path_text(log.path()) << std::endl;
+                  << "log: " << sentiment::ipc::path_text(log->path()) << std::endl;
         const sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
             config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
 

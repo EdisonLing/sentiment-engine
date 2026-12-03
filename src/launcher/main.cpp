@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ipc/discovery.hpp"
+#include "launcher/command_line.hpp"
 #include "launcher/engine_commands.hpp"
 #include "launcher/launcher_controller.hpp"
 #include "launcher/tray_icon.hpp"
@@ -89,17 +90,20 @@ private:
 
 // starts the engine and the overlay from its own folder, keeps them running and shows the tray
 // icon until Exit. "--quit" closes the running launcher
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
-    if (std::wstring{command_line} == L"--quit") {
+    if (launcher::is_quit_request(::GetCommandLineW())) {
         return launcher::quit_running_launcher(kWindowName) ? 0 : 1;
     }
-    const platform::ProgramLog log{platform::default_log_directory(), kLogName, std::cout, std::cerr};
+    // outside the try, so the fatal message below reaches the file too
+    std::optional<platform::ProgramLog> log;
     try {
         const platform::InstanceLock lock{kInstanceLockName};
         if (!lock.acquired()) {
             return platform::kAlreadyRunningExitCode;
         }
+        // only the instance that runs makes a log file, so refused starts never push real ones out
+        log.emplace(platform::default_log_directory(), kLogName, std::cout, std::cerr);
         const std::filesystem::path executable = platform::executable_path();
         const std::filesystem::path folder = executable.parent_path();
         const std::filesystem::path discovery = sentiment::ipc::default_discovery_path();

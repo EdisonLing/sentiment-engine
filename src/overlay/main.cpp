@@ -18,6 +18,7 @@
 #include <exception>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -60,8 +61,8 @@ int main(int argc, char* argv[])
             return 0;
         }
     }
-    const sentiment::platform::ProgramLog log{sentiment::platform::default_log_directory(), kLogName, std::cout,
-                                              std::cerr};
+    // outside the try, so the fatal message below reaches the file too
+    std::optional<sentiment::platform::ProgramLog> log;
     try {
         const overlay::OverlayOptions options = overlay::parse_overlay_options(arguments);
         const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
@@ -69,6 +70,8 @@ int main(int argc, char* argv[])
             std::cerr << "sentiment-overlay is already running\n";
             return sentiment::platform::kAlreadyRunningExitCode;
         }
+        // only the instance that runs makes a log file, so refused starts never push real ones out
+        log.emplace(sentiment::platform::default_log_directory(), kLogName, std::cout, std::cerr);
 
         const overlay::GdiplusSession gdiplus;
         overlay::OverlayWindow window{options};
