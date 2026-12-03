@@ -15,7 +15,8 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Fixed
 - a possible crash when the engine failed partway through starting, for example if it couldn't write its discovery file
-- starting a recording or the buffer while the last one was stopping could wait forever if closing it got stuck, or fail without waiting after a slow stop
+- starting a recording while the last one was stopping could wait forever if closing it got stuck
+- starting a recording or the buffer right after a slow stop could fail without waiting for the old output to close
 - the engine failing to start when a folder name has characters outside the Windows code page
 - connection errors from `sentiment-ctl` showing source file paths and function names
 

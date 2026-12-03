@@ -142,6 +142,19 @@ function Test-UnusableSettings {
     }
 }
 
+# a refused second copy must not make a log, or repeated ones would push the real logs out
+function Test-SecondCopy($name) {
+    $logs = "$env:LOCALAPPDATA\Sentiment\logs"
+    $before = @(Get-ChildItem $logs -Filter "$name$suffix-2*.log" | ForEach-Object Name) -join ","
+    $second = Start-Process (Join-Path $bin "sentiment-$name.exe") -PassThru -WindowStyle Hidden
+    # asked for now, or PowerShell 5.1 loses the exit code
+    $null = $second.Handle
+    if (-not $second.WaitForExit(20000)) { $second.Kill(); $second.WaitForExit() }
+    $after = @(Get-ChildItem $logs -Filter "$name$suffix-2*.log" | ForEach-Object Name) -join ","
+    Assert-That "a second $name is refused with code 3" ($second.ExitCode -eq 3)
+    Assert-That "and leaves the $name logs alone" ($before -eq $after)
+}
+
 if (Get-Process sentiment-engine, sentiment-overlay, sentiment-launcher -ErrorAction SilentlyContinue) {
     Write-Host "Sentiment is already running; close it first"
     exit 2
@@ -155,15 +168,7 @@ try {
     Assert-That "the launcher starts an armed engine" (Wait-Until { Test-Armed })
     Assert-That "and the overlay" (Wait-Until { Get-Id "overlay" })
 
-    # a refused second copy must not make a log, or repeated ones would push the real logs out
-    $logs = "$env:LOCALAPPDATA\Sentiment\logs"
-    $before = @(Get-ChildItem $logs -Filter "engine$suffix-2*.log" | ForEach-Object Name) -join ","
-    $second = Start-Process (Join-Path $bin "sentiment-engine.exe") -PassThru -WindowStyle Hidden
-    $null = $second.Handle
-    if (-not $second.WaitForExit(20000)) { $second.Kill(); $second.WaitForExit() }
-    $after = @(Get-ChildItem $logs -Filter "engine$suffix-2*.log" | ForEach-Object Name) -join ","
-    Assert-That "a second engine is refused with code 3" ($second.ExitCode -eq 3)
-    Assert-That "and leaves the logs alone" ($before -eq $after)
+    foreach ($name in "engine", "launcher", "overlay") { Test-SecondCopy $name }
 
     Start-Sleep 3
     $saved = @(Get-Events { & $ctl save } 1)
