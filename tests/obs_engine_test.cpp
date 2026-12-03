@@ -651,6 +651,22 @@ TEST_F(ObsEngineTest, AStartAfterASlowStopStillWaitsForTheOldOutput)
     EXPECT_EQ(recording_->alive_at_last_create, 0);
 }
 
+// guards against: an output whose start failed being destroyed on the caller's thread, which a stuck
+// libobs would hang, or being forgotten while it still holds the encoders
+// expected: the failed start returns without waiting for the destroy, and the next start waits for it
+// how: fail a start of an output that takes 600 ms to destroy, time the failure, then start again
+TEST_F(ObsEngineTest, AFailedStartDestroysItsOutputInTheBackground)
+{
+    control_->destroy_delay_ms = 600;
+    control_->failing_starts = 1;
+    const auto before = Clock::now();
+    EXPECT_EQ(error_of([&] { engine_->arm_buffer(); }), EngineErrc::start_failed);
+    EXPECT_LT(Clock::now() - before, 400ms);
+
+    engine_->arm_buffer();
+    EXPECT_EQ(control_->alive_at_last_create, 0);
+}
+
 // guards against: the shared encoders being changed under an output that runs, which would leave
 // two outputs on different encoders (or race on the encoder set)
 // expected: after a failed start, an output steps down to the next encoder only while the other

@@ -94,7 +94,8 @@ private:
     std::optional<std::string> start_output(Slot<OutputT>& slot, std::unique_ptr<OutputT>& output, Make make);
 
     // under the lock: settles a start that ended with failure or not. keeps the output on success
-    // and returns nothing; otherwise returns the reason the start failed
+    // and returns nothing; otherwise returns the reason the start failed, leaving the output, counted
+    // as retiring, for the caller to retire
     template <typename OutputT>
     std::optional<std::string> settle_start(Slot<OutputT>& slot, std::unique_ptr<OutputT>& output,
                                             std::optional<std::string> failure, const char* name);

@@ -93,7 +93,7 @@ void ObsEngine::arm_buffer()
     failure = settle_start(buffer_, output, std::move(failure), "replay buffer");
     if (failure) {
         lock.unlock();
-        output.reset();
+        retire(std::move(output), &ObsEngine::on_buffer_output_gone);
         throw EngineError{EngineErrc::start_failed, *failure};
     }
     // posted, so it stays in order with the events of a stop that follows right away
@@ -143,7 +143,8 @@ core::RecordingInfo ObsEngine::start_recording()
     std::optional<std::string> failure;
     try {
         path = unique_recording_path(settings_.recordings_directory, local_time_now());
-    } catch (const std::filesystem::filesystem_error& error) {
+    } catch (const std::exception& error) {
+        // anything thrown here must still settle the start, or recording stays reserved for good
         failure = std::string{"can't use the recordings folder: "} + error.what();
     }
     std::unique_ptr<RecordingOutput> output;
@@ -164,7 +165,7 @@ core::RecordingInfo ObsEngine::start_recording()
     failure = settle_start(recording_, output, std::move(failure), "recording");
     if (failure) {
         lock.unlock();
-        output.reset();
+        retire(std::move(output), &ObsEngine::on_recording_output_gone);
         throw EngineError{EngineErrc::start_failed, *failure};
     }
     recording_path_ = path;
@@ -255,6 +256,10 @@ std::optional<std::string> ObsEngine::settle_start(Slot<OutputT>& slot, std::uni
     } else {
         slot.output = std::move(output);
         return std::nullopt;
+    }
+    // the caller retires it: until it is gone it still holds the encoders
+    if (output) {
+        ++slot.retiring;
     }
     changed_.notify_all();
     return failure;
