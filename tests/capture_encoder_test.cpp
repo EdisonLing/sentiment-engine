@@ -13,6 +13,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using sentiment::obs::CaptureSettings;
 using sentiment::obs::CaptureSources;
@@ -38,7 +39,62 @@ bool channel_has_source(std::uint32_t channel)
     return present;
 }
 
+// the scene item on the video channel that holds the monitor, or nullptr; the caller releases
+// nothing, as the item belongs to the scene
+obs_sceneitem_t* monitor_item_on_video_channel()
+{
+    obs_source_t* source = obs_get_output_source(0);
+    obs_scene_t* scene = source ? obs_scene_from_source(source) : nullptr;
+    obs_sceneitem_t* item = nullptr;
+    if (scene != nullptr) {
+        obs_scene_enum_items(
+            scene,
+            [](obs_scene_t*, obs_sceneitem_t* found, void* result) {
+                *static_cast<obs_sceneitem_t**>(result) = found;
+                return false;
+            },
+            &item);
+    }
+    obs_source_release(source);
+    return item;
+}
+
 } // namespace
+
+// guards against: a monitor bigger or smaller than the video canvas being shown at its own size,
+// so a 4K screen is cropped to its corner in a 1080p clip
+// expected: the monitor sits in a scene item that scales it to fit the canvas (inner bounds the
+// size of the canvas), centered, so any monitor shows whole at any canvas size
+// how: capture at a canvas of 1280 x 720 and read the item's bounds back from libobs
+TEST(CaptureSourcesTest, FitsTheMonitorToTheCanvas)
+{
+    const ObsContext context{VideoSettings{1280, 720, 30}};
+    const CaptureSources sources{context, CaptureSettings{}};
+    obs_sceneitem_t* item = monitor_item_on_video_channel();
+    ASSERT_NE(item, nullptr);
+
+    vec2 bounds{};
+    obs_sceneitem_get_bounds(item, &bounds);
+    vec2 position{};
+    obs_sceneitem_get_pos(item, &position);
+    EXPECT_EQ(obs_sceneitem_get_bounds_type(item), OBS_BOUNDS_SCALE_INNER);
+    EXPECT_FLOAT_EQ(bounds.x, 1280.0f);
+    EXPECT_FLOAT_EQ(bounds.y, 720.0f);
+    EXPECT_FLOAT_EQ(position.x, 640.0f);
+    EXPECT_FLOAT_EQ(position.y, 360.0f);
+}
+
+// the monitors libobs lists are the ones monitor_index counts in, each with a name that says what
+// it is
+TEST(CaptureSourcesTest, ListsTheMonitorsWithTheirNames)
+{
+    const ObsContext context{VideoSettings{}};
+    const std::vector<std::string> names = sentiment::obs::monitor_names();
+    ASSERT_FALSE(names.empty());
+    for (const std::string& name : names) {
+        EXPECT_FALSE(name.empty());
+    }
+}
 
 TEST(CaptureSourcesTest, CapturesAMonitorAndPutsSourcesOnTheChannels)
 {

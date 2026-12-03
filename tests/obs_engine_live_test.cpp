@@ -5,6 +5,7 @@
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
 #include "recording_listener.hpp"
+#include "test_media.hpp"
 
 #include <gtest/gtest.h>
 #include <util/bmem.h>
@@ -186,6 +187,34 @@ TEST(ObsEngineLiveTest, SavesARealClipWithSoftwareEncoding)
     settings.clip_directory = folder.path();
     settings.encoder.disabled_vendors = {EncoderVendor::nvidia, EncoderVendor::amd, EncoderVendor::intel};
     record_and_save_a_clip(settings, folder);
+}
+
+// guards against: a clip that is a valid file but shows nothing (black frames, as when screen
+// capture is refused) or only part of the screen (a monitor larger than the canvas cropped to its
+// corner), and a clip whose size isn't the one asked for
+// expected: the first frame has the configured size, and its brightness is spread like a real
+// desktop's, not flat like a black frame (every pixel 16) or an empty canvas
+// how: save a real clip at a size that isn't the default, decode its first frame and measure it.
+// needs a desktop with something on it, as every live test needs a monitor
+TEST(ObsEngineLiveTest, SavedClipShowsTheScreenAtTheConfiguredSize)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
+    const ObsContext context{VideoSettings{1280, 720, 30}};
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(context, settings)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+    std::this_thread::sleep_for(3s);
+    engine.save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+    ASSERT_EQ(listener.clips().size(), 1u);
+
+    const sentiment::test::FrameStats frame = sentiment::test::read_first_frame_stats(listener.clips()[0].path);
+    EXPECT_EQ(frame.width, 1280);
+    EXPECT_EQ(frame.height, 720);
+    EXPECT_GT(frame.luma_deviation, 3.0) << "the frame looks flat: mean luma " << frame.mean_luma;
 }
 
 // number of files in the folder, 0 if it doesn't exist

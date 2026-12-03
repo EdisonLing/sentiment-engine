@@ -154,10 +154,16 @@ sentiment_add_layer_tests(obs
         capture_encoder_test.cpp
         obs_context_test.cpp
         obs_engine_live_test.cpp
+        test_media.cpp
+        # the engine's manifest: without its DPI awareness screen capture records black frames
+        ${PROJECT_SOURCE_DIR}/src/sentiment-engine.manifest
     LIBRARIES
         sentiment-obs
         sentiment-platform
         OBS::libobs
+        ffmpeg::avformat
+        ffmpeg::avcodec
+        ffmpeg::avutil
     LABELS live
     # libobs is one per process and the tests share the GPU and capture devices, so they run
     # one at a time

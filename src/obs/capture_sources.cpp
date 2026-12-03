@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sentiment::obs {
@@ -20,23 +21,47 @@ constexpr std::uint32_t kVideoChannel = 0;
 constexpr std::uint32_t kDesktopAudioChannel = 1;
 constexpr std::uint32_t kMicrophoneChannel = 2;
 
-// the device ids of the monitors that can be captured, in libobs's order
-std::vector<std::string> monitor_ids()
+// what libobs lists for the monitors that can be captured, in its order
+struct MonitorEntry {
+    std::string id;
+    std::string name;
+};
+
+// the capturable monitors
+std::vector<MonitorEntry> monitor_entries()
 {
-    std::vector<std::string> ids;
+    std::vector<MonitorEntry> entries;
     obs_properties_t* properties = obs_get_source_properties("monitor_capture");
     if (properties == nullptr) {
-        return ids;
+        return entries;
     }
     if (obs_property_t* list = obs_properties_get(properties, "monitor_id")) {
         for (std::size_t i = 0; i < obs_property_list_item_count(list); ++i) {
             if (!obs_property_list_item_disabled(list, i)) {
-                ids.emplace_back(obs_property_list_item_string(list, i));
+                entries.push_back({obs_property_list_item_string(list, i), obs_property_list_item_name(list, i)});
             }
         }
     }
     obs_properties_destroy(properties);
-    return ids;
+    return entries;
+}
+
+// puts the source in a new scene that scales it to fit the video canvas, keeping its aspect ratio
+// and centering it, so a monitor of any size shows whole instead of cropped to the canvas's corner
+ScenePtr scene_fitting_canvas(obs_source* source)
+{
+    obs_video_info video{};
+    obs_get_video_info(&video);
+    ScenePtr scene{obs_scene_create_private("sentiment scene")};
+    obs_sceneitem_t* item = obs_scene_add(scene.get(), source);
+    const vec2 canvas{static_cast<float>(video.base_width), static_cast<float>(video.base_height)};
+    const vec2 center{canvas.x / 2, canvas.y / 2};
+    obs_sceneitem_set_alignment(item, OBS_ALIGN_CENTER);
+    obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+    obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
+    obs_sceneitem_set_bounds(item, &canvas);
+    obs_sceneitem_set_pos(item, &center);
+    return scene;
 }
 
 // creates a source with one string setting; throws if libobs has no such source type
@@ -54,6 +79,22 @@ SourcePtr create_source(const char* type, const char* name, const char* setting,
 
 } // namespace
 
+// releases the scene
+void SceneRelease::operator()(obs_scene* scene) const noexcept
+{
+    obs_scene_release(scene);
+}
+
+// the names of the entries
+std::vector<std::string> monitor_names()
+{
+    std::vector<std::string> names;
+    for (MonitorEntry& entry : monitor_entries()) {
+        names.push_back(std::move(entry.name));
+    }
+    return names;
+}
+
 // releases the source
 void SourceRelease::operator()(obs_source* source) const noexcept
 {
@@ -63,9 +104,10 @@ void SourceRelease::operator()(obs_source* source) const noexcept
 // a failure throws before anything is on a channel, so the members release what exists
 CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSettings& settings)
 {
-    const std::vector<std::string> monitors = monitor_ids();
+    const std::vector<MonitorEntry> monitors = monitor_entries();
     if (settings.monitor_index < monitors.size()) {
-        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitors[settings.monitor_index]);
+        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitors[settings.monitor_index].id);
+        scene_ = scene_fitting_canvas(video_.get());
     } else if (settings.missing_video == MissingVideo::fail) {
         throw std::runtime_error{"monitor " + std::to_string(settings.monitor_index) +
                                  " can't be captured: libobs found " + std::to_string(monitors.size()) +
@@ -82,7 +124,7 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
     }
 
     if (video_) {
-        obs_set_output_source(kVideoChannel, video_.get());
+        obs_set_output_source(kVideoChannel, obs_scene_get_source(scene_.get()));
     }
     obs_set_output_source(kDesktopAudioChannel, desktop_audio_.get());
     if (microphone_) {

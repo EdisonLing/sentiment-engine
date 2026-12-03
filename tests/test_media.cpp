@@ -3,9 +3,14 @@
 #include "test_media.hpp"
 
 extern "C" {
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 }
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 
@@ -156,6 +161,62 @@ MediaContents read_media_contents(const std::filesystem::path& path)
     }
     av_packet_free(&packet);
     return contents;
+}
+
+struct CodecContextFree {
+    void operator()(AVCodecContext* context) const noexcept { avcodec_free_context(&context); }
+};
+
+// decodes packets of the first video stream until one frame comes out
+FrameStats read_first_frame_stats(const std::filesystem::path& path)
+{
+    AVFormatContext* raw = nullptr;
+    const std::string name = path.string();
+    check(avformat_open_input(&raw, name.c_str(), nullptr, nullptr), "can't open the file");
+    const std::unique_ptr<AVFormatContext, InputClose> input{raw};
+    check(avformat_find_stream_info(input.get(), nullptr), "can't read the streams");
+
+    const int video = av_find_best_stream(input.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    check(video, "no video stream");
+    const AVCodec* codec = avcodec_find_decoder(input->streams[video]->codecpar->codec_id);
+    if (codec == nullptr) {
+        throw std::runtime_error{"test media: no decoder for the video"};
+    }
+    const std::unique_ptr<AVCodecContext, CodecContextFree> decoder{avcodec_alloc_context3(codec)};
+    check(avcodec_parameters_to_context(decoder.get(), input->streams[video]->codecpar), "can't set up the decoder");
+    check(avcodec_open2(decoder.get(), codec, nullptr), "can't open the decoder");
+
+    AVPacket* packet = av_packet_alloc();
+    AVFrame* frame = av_frame_alloc();
+    FrameStats stats;
+    bool decoded = false;
+    while (!decoded && av_read_frame(input.get(), packet) >= 0) {
+        if (packet->stream_index == video && avcodec_send_packet(decoder.get(), packet) >= 0 &&
+            avcodec_receive_frame(decoder.get(), frame) >= 0) {
+            decoded = true;
+            stats.width = frame->width;
+            stats.height = frame->height;
+            double sum = 0;
+            double sum_squares = 0;
+            for (int y = 0; y < frame->height; ++y) {
+                const std::uint8_t* row = frame->data[0] + static_cast<std::ptrdiff_t>(y) * frame->linesize[0];
+                for (int x = 0; x < frame->width; ++x) {
+                    sum += row[x];
+                    sum_squares += static_cast<double>(row[x]) * row[x];
+                }
+            }
+            const double count = static_cast<double>(frame->width) * frame->height;
+            stats.mean_luma = sum / count;
+            stats.luma_deviation = std::sqrt(std::max(0.0, sum_squares / count - stats.mean_luma * stats.mean_luma));
+        }
+        av_packet_unref(packet);
+    }
+    av_frame_free(&frame);
+    av_packet_free(&packet);
+    if (!decoded) {
+        throw std::runtime_error{"test media: no video frame could be decoded"};
+    }
+    return stats;
 }
 
 } // namespace sentiment::test

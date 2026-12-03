@@ -59,6 +59,9 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.recordings_directory,
               std::filesystem::path{"C:\\Users\\someone\\Videos\\Sentiment\\Recordings"});
     EXPECT_EQ(config.libobs.buffer_length, 30s);
+    EXPECT_EQ(config.video.width, 1920u);
+    EXPECT_EQ(config.video.height, 1080u);
+    EXPECT_EQ(config.video.fps, 60u);
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
     EXPECT_TRUE(config.auto_arm);
     EXPECT_EQ(config.save_clip_hotkey, "ctrl+alt+f10");
@@ -72,6 +75,9 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "buffer_length_seconds": 45,
         "video_bitrate_kbps": 12000,
         "audio_bitrate_kbps": 192,
+        "output_width": 3840,
+        "output_height": 2160,
+        "fps": 120,
         "monitor_index": 2,
         "microphone_device_id": "abc",
         "missing_video": "black_video",
@@ -87,6 +93,9 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.buffer_length, 45s);
     EXPECT_EQ(config.libobs.encoder.video_bitrate_kbps, 12000u);
     EXPECT_EQ(config.libobs.encoder.audio_bitrate_kbps, 192u);
+    EXPECT_EQ(config.video.width, 3840u);
+    EXPECT_EQ(config.video.height, 2160u);
+    EXPECT_EQ(config.video.fps, 120u);
     EXPECT_EQ(config.libobs.capture.monitor_index, 2u);
     EXPECT_EQ(config.libobs.capture.microphone_device_id, "abc");
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::black_video);
@@ -119,6 +128,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.buffer_length = 90s;
     config.libobs.encoder.video_bitrate_kbps = 5000;
     config.libobs.encoder.audio_bitrate_kbps = 96;
+    config.video = {2560, 1440, 144};
     config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
     config.libobs.capture.monitor_index = 1;
     config.libobs.capture.microphone_device_id = "";
@@ -170,6 +180,14 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"buffer_length_seconds": "30"})", "buffer_length_seconds"},
         {R"({"video_bitrate_kbps": 0})", "video_bitrate_kbps"},
         {R"({"audio_bitrate_kbps": 1000000})", "audio_bitrate_kbps"},
+        {R"({"output_width": 1921})", "output_width"},
+        {R"({"output_width": 4098})", "output_width"},
+        {R"({"output_width": 64})", "output_width"},
+        {R"({"output_height": 2306})", "output_height"},
+        {R"({"output_height": 1080.5})", "output_height"},
+        {R"({"fps": 0})", "fps"},
+        {R"({"fps": 241})", "fps"},
+        {R"({"fps": "60"})", "fps"},
         {R"({"monitor_index": -1})", "monitor_index"},
         {R"({"monitor_index": 64})", "monitor_index"},
         {R"({"microphone_device_id": true})", "microphone_device_id"},

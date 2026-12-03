@@ -3,6 +3,7 @@
 #pragma once
 
 #include "obs/libobs_output.hpp"
+#include "obs/obs_context.hpp"
 
 #include <filesystem>
 #include <stdexcept>
@@ -14,6 +15,9 @@ namespace sentiment::config {
 // everything the user can set about the engine, read from the config file at startup. a change
 // takes effect the next time the engine starts
 struct EngineConfig {
+    // the size and rate of the recorded picture; every monitor is scaled to fit it, keeping its
+    // aspect ratio
+    obs::VideoSettings video;
     // what libobs captures and encodes, and where replay clips go and how long the buffer is
     obs::LibobsSettings libobs;
     // where recordings are written; created when the first one starts

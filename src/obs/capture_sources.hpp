@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
+struct obs_scene;
 struct obs_source;
 
 namespace sentiment::obs {
@@ -50,6 +52,17 @@ struct SourceRelease {
 
 using SourcePtr = std::unique_ptr<obs_source, SourceRelease>;
 
+// releases a libobs scene
+struct SceneRelease {
+    void operator()(obs_scene* scene) const noexcept;
+};
+using ScenePtr = std::unique_ptr<obs_scene, SceneRelease>;
+
+// what libobs lists as capturable monitors, in its order, each as the name it shows (display name,
+// size and position); the monitor_index of CaptureSettings counts in this list. libobs must be
+// running
+std::vector<std::string> monitor_names();
+
 // the screen and audio libobs captures, connected to its video and audio channels so every output
 // and encoder gets them. a device that isn't there (no microphone, no sound output) is skipped:
 // libobs logs it and the rest keeps working
@@ -71,7 +84,9 @@ public:
     bool has_video() const;
 
 private:
+    // the monitor, scaled to fit the video canvas inside this scene; both empty for black video
     SourcePtr video_;
+    ScenePtr scene_;
     SourcePtr desktop_audio_;
     SourcePtr microphone_;
 };

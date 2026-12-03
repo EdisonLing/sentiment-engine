@@ -28,7 +28,8 @@ namespace {
 // the keys of the file, in the order they are written
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
-    "audio_bitrate_kbps",   "monitor_index",        "microphone_device_id",  "missing_video",
+    "audio_bitrate_kbps",   "output_width",         "output_height",         "fps",
+    "monitor_index",        "microphone_device_id",  "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
 };
 
@@ -37,6 +38,13 @@ constexpr std::int64_t kMaxBufferSeconds = 600;
 
 // the longest video or audio bitrate (kbps) that a typo is more likely than a wish
 constexpr std::int64_t kMaxBitrateKbps = 200000;
+
+// the largest picture H.264 hardware encoders take (4096 x 2304 covers 4K and 1440p ultrawide), the
+// smallest one worth recording, and the highest frame rate a monitor delivers
+constexpr std::int64_t kMinOutputSide = 128;
+constexpr std::int64_t kMaxOutputWidth = 4096;
+constexpr std::int64_t kMaxOutputHeight = 2304;
+constexpr std::int64_t kMaxFps = 240;
 
 // the most monitors libobs could list
 constexpr std::int64_t kMaxMonitorIndex = 63;
@@ -89,6 +97,17 @@ std::int64_t read_number(const char* key, const json::value& value, std::int64_t
     const std::int64_t number = value.is_int64() ? value.as_int64() : std::int64_t{max} + 1;
     if (number < min || number > max) {
         fail(key, "must be from " + std::to_string(min) + " to " + std::to_string(max));
+    }
+    return number;
+}
+
+// the value as an even whole number from the smallest picture side to max; video formats store
+// colour for pairs of pixels
+std::int64_t read_even(const char* key, const json::value& value, std::int64_t max)
+{
+    const std::int64_t number = read_number(key, value, kMinOutputSide, max);
+    if (number % 2 != 0) {
+        fail(key, "must be an even number");
     }
     return number;
 }
@@ -150,6 +169,9 @@ json::object config_to_json(const EngineConfig& config)
     object["buffer_length_seconds"] = config.libobs.buffer_length.count();
     object["video_bitrate_kbps"] = config.libobs.encoder.video_bitrate_kbps;
     object["audio_bitrate_kbps"] = config.libobs.encoder.audio_bitrate_kbps;
+    object["output_width"] = config.video.width;
+    object["output_height"] = config.video.height;
+    object["fps"] = config.video.fps;
     object["monitor_index"] = config.libobs.capture.monitor_index;
     object["microphone_device_id"] = config.libobs.capture.microphone_device_id;
     object["missing_video"] = config.libobs.capture.missing_video == obs::MissingVideo::fail ? "fail" : "black_video";
@@ -246,6 +268,12 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
         } else if (name == "audio_bitrate_kbps") {
             config.libobs.encoder.audio_bitrate_kbps =
                 static_cast<std::uint32_t>(read_number("audio_bitrate_kbps", value, 1, kMaxBitrateKbps));
+        } else if (name == "output_width") {
+            config.video.width = static_cast<std::uint32_t>(read_even("output_width", value, kMaxOutputWidth));
+        } else if (name == "output_height") {
+            config.video.height = static_cast<std::uint32_t>(read_even("output_height", value, kMaxOutputHeight));
+        } else if (name == "fps") {
+            config.video.fps = static_cast<std::uint32_t>(read_number("fps", value, 1, kMaxFps));
         } else if (name == "monitor_index") {
             config.libobs.capture.monitor_index =
                 static_cast<std::size_t>(read_number("monitor_index", value, 0, kMaxMonitorIndex));

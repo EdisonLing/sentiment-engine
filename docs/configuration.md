@@ -11,7 +11,10 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `clip_directory` | `<Videos>\Sentiment\Clips` | where saved clips go (created when the first one is saved) |
 | `recordings_directory` | `<Videos>\Sentiment\Recordings` | where recordings go (created when the first one starts) |
 | `buffer_length_seconds` | `30` | how much footage the replay buffer keeps, so how long a clip can be (1 to 600). it is held in memory |
-| `video_bitrate_kbps` | `8000` | video bitrate |
+| `output_width` | `1920` | width of the recorded picture, even, 128 to 4096. every monitor is scaled to fit the picture, keeping its aspect ratio (bars where the shapes differ), so a 4K monitor shows whole in a 1080p clip |
+| `output_height` | `1080` | height of the recorded picture, even, 128 to 2304 |
+| `fps` | `60` | frames per second, 1 to 240. a monitor never delivers more frames than its refresh rate |
+| `video_bitrate_kbps` | `8000` | video bitrate. 8000 suits 1080p; for 4K around 25000 to 40000 looks good |
 | `audio_bitrate_kbps` | `160` | audio bitrate |
 | `monitor_index` | `0` | which monitor to capture, counted from 0 in libobs's list |
 | `microphone_device_id` | `"default"` | the microphone's WASAPI device id, `"default"` for the default one, `""` for no microphone |
@@ -22,3 +25,5 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `save_clip_hotkey` | `"ctrl+alt+f10"` | the key combination that saves a clip, from anywhere. one or more of `ctrl`, `alt`, `shift`, `win` plus one key (a letter, a digit, `f1` to `f24`, or `space`, `enter`, `tab`, `escape`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `printscreen`), joined by `+`. a modifier is required. if another program already uses the combination the engine says so at startup and keeps running without the hotkey |
 
 `<Videos>` is the user's videos folder.
+
+the size, rate and monitor take effect at the next start: libobs sets its video size once per run. at startup the engine prints the picture size and every monitor libobs sees (with its real size and position), marking the captured one, so you can pick `monitor_index`. the limits are those of H.264 hardware encoders, which the engine uses

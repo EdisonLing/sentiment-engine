@@ -32,4 +32,14 @@ struct MediaContents {
 };
 MediaContents read_media_contents(const std::filesystem::path& path);
 
+// the size of the first video frame of a file and how its brightness (the Y plane, 16 for black
+// to 235 for white) is spread, so a test can tell a real picture from a black or flat one
+struct FrameStats {
+    int width = 0;
+    int height = 0;
+    double mean_luma = 0;
+    double luma_deviation = 0;
+};
+FrameStats read_first_frame_stats(const std::filesystem::path& path);
+
 } // namespace sentiment::test

@@ -8,6 +8,7 @@
 #include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
+#include "obs/capture_sources.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
@@ -29,6 +30,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 #include <string_view>
 #include <utility>
 
@@ -73,7 +75,14 @@ int main()
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
-        const sentiment::obs::ObsContext obs_context{sentiment::obs::VideoSettings{}};
+        const sentiment::obs::ObsContext obs_context{config.video};
+        std::cout << "video: " << config.video.width << "x" << config.video.height << " at " << config.video.fps
+                  << " fps" << std::endl;
+        const std::vector<std::string> monitors = sentiment::obs::monitor_names();
+        for (std::size_t i = 0; i < monitors.size(); ++i) {
+            std::cout << "monitor " << i << ": " << monitors[i]
+                      << (i == config.libobs.capture.monitor_index ? "  <- captured" : "") << std::endl;
+        }
         sentiment::app::ConsoleEngineListener console{std::cout};
         sentiment::obs::ObsEngineSettings engine_settings;
         engine_settings.recordings_directory = config.recordings_directory;
