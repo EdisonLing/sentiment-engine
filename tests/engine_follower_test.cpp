@@ -2,10 +2,10 @@
 
 #include "fake_engine.hpp"
 #include "ipc/discovery.hpp"
+#include "ipc/engine_follower.hpp"
 #include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
-#include "overlay/engine_follower.hpp"
 #include "temp_directory.hpp"
 #include "test_client.hpp"
 
@@ -31,8 +31,8 @@ using tcp = net::ip::tcp;
 namespace {
 
 using namespace std::chrono_literals;
-using sentiment::overlay::EngineFollower;
-using sentiment::overlay::FollowerCallbacks;
+using sentiment::ipc::EngineFollower;
+using sentiment::ipc::FollowerCallbacks;
 
 // a running engine as the follower sees it: the real listener, translator and publisher over a
 // fake engine, with its discovery file

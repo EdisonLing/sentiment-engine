@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "overlay/engine_follower.hpp"
+#include "ipc/engine_follower.hpp"
 
 #include "ipc/discovery.hpp"
 #include "ipc/engine_client.hpp"
@@ -9,7 +9,7 @@
 #include <exception>
 #include <utility>
 
-namespace sentiment::overlay {
+namespace sentiment::ipc {
 
 namespace {
 
@@ -49,7 +49,7 @@ void EngineFollower::run()
         bool connected = false;
         try {
             follow_one_engine(connected);
-        } catch (const ipc::CommandError& error) {
+        } catch (const CommandError& error) {
             const std::string message = std::string{"the engine refused engine.status: "} + error.what() +
                                         " (is it an older build?)";
             if (callbacks_.problem && message != reported_problem_) {
@@ -70,8 +70,8 @@ void EngineFollower::run()
 // the status is read first so the picture starts right, then events keep it current
 void EngineFollower::follow_one_engine(bool& connected)
 {
-    const ipc::DiscoveryInfo info = ipc::read_discovery_file(discovery_path_);
-    ipc::EngineClient client{info, kStepTimeout};
+    const DiscoveryInfo info = read_discovery_file(discovery_path_);
+    EngineClient client{info, kStepTimeout};
     boost::json::value status = client.call("engine.status");
     connected = true;
     reported_problem_.clear();
@@ -91,4 +91,4 @@ bool EngineFollower::stopping() const
     return stop_;
 }
 
-} // namespace sentiment::overlay
+} // namespace sentiment::ipc

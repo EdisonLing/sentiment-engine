@@ -106,7 +106,6 @@ target_link_libraries(sentiment-app PUBLIC sentiment-core)
 
 add_library(sentiment-overlay-lib STATIC
     src/overlay/badge_image_windows.cpp
-    src/overlay/engine_follower.cpp
     src/overlay/overlay_options.cpp
     src/overlay/overlay_state.cpp
     src/overlay/overlay_window_windows.cpp
@@ -183,6 +182,7 @@ target_compile_definitions(sentiment-config PUBLIC $<$<CONFIG:Debug>:SENTIMENT_D
 add_library(sentiment-ipc STATIC
     src/ipc/discovery.cpp
     src/ipc/engine_client.cpp
+    src/ipc/engine_follower.cpp
     src/ipc/event_publisher.cpp
     src/ipc/handshake.cpp
     src/ipc/json_rpc.cpp

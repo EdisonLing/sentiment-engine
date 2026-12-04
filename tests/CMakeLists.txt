@@ -90,6 +90,7 @@ sentiment_add_layer_tests(ipc
     SOURCES
         discovery_test.cpp
         engine_client_test.cpp
+        engine_follower_test.cpp
         event_publisher_test.cpp
         handshake_test.cpp
         ipc_integration_test.cpp
@@ -119,7 +120,6 @@ sentiment_add_layer_tests(app
 sentiment_add_layer_tests(overlay
     SOURCES
         badge_image_test.cpp
-        engine_follower_test.cpp
         overlay_options_test.cpp
         overlay_state_test.cpp
     LIBRARIES

@@ -12,7 +12,7 @@
 #include <string>
 #include <thread>
 
-namespace sentiment::overlay {
+namespace sentiment::ipc {
 
 // what the follower reports. each is called from its thread, one at a time, and must not throw
 struct FollowerCallbacks {
@@ -22,7 +22,7 @@ struct FollowerCallbacks {
     std::function<void(boost::json::value notification)> event;
     // the engine that was reached is gone
     std::function<void()> disconnected;
-    // an engine answered but refused what the overlay asked, e.g. an older build; called once
+    // an engine answered but refused what the follower asked, e.g. an older build; called once
     // until an engine is reached. may be left empty
     std::function<void(std::string message)> problem;
 };
@@ -66,4 +66,4 @@ private:
     std::thread thread_;
 };
 
-} // namespace sentiment::overlay
+} // namespace sentiment::ipc
