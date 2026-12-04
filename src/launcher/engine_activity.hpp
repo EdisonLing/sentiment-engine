@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <boost/json/value.hpp>
+
+#include <mutex>
+
+namespace sentiment::launcher {
+
+// what the engine is doing, as far as the launcher has heard
+struct Activity {
+    // an engine was reached and has said what is running
+    bool connected = false;
+    // the replay buffer is armed, so a clip can be saved
+    bool clipping = false;
+    bool recording = false;
+
+    bool operator==(const Activity&) const = default;
+};
+
+// follows the engine's status and events. safe to use from any thread: the follower's thread
+// writes it and the window's thread reads it
+class EngineActivity {
+public:
+    // the engine was reached; status is the result of engine.status
+    void on_connected(const boost::json::value& status);
+
+    // the engine went away, or is about to be stopped
+    void on_disconnected();
+
+    // applies one notification pushed by the engine; one that is not understood is ignored
+    void on_event(const boost::json::value& notification);
+
+    // what is known now
+    Activity current() const;
+
+private:
+    mutable std::mutex mutex_;
+    Activity activity_;
+};
+
+} // namespace sentiment::launcher

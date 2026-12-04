@@ -36,8 +36,24 @@ UINT taskbar_created_message()
     return message;
 }
 
-// a red dot, like the overlay's, drawn here so there is no icon file to ship
-HICON make_icon()
+// the pixel (0xAARRGGBB) each colour of the dot is drawn with
+std::uint32_t pixel_of(IconColour colour)
+{
+    switch (colour) {
+    case IconColour::red:
+        return 0xFFE83838;
+    case IconColour::dim_red:
+        return 0xFF6E2020;
+    case IconColour::grey:
+        return 0xFFC8C8CC;
+    case IconColour::dark_grey:
+        break;
+    }
+    return 0xFF585858;
+}
+
+// a dot, like the overlay's, drawn here so there is no icon file to ship
+HICON make_icon(IconColour colour)
 {
     const int size = ::GetSystemMetrics(SM_CXSMICON);
     BITMAPV5HEADER header{};
@@ -62,7 +78,7 @@ HICON make_icon()
         for (int y = 0; y < size; ++y) {
             for (int x = 0; x < size; ++x) {
                 const double distance = (x - middle) * (x - middle) + (y - middle) * (y - middle);
-                pixels[y * size + x] = distance <= middle * middle ? 0xFFE83838 : 0;
+                pixels[y * size + x] = distance <= middle * middle ? pixel_of(colour) : 0;
             }
         }
         ICONINFO info{};
@@ -170,7 +186,7 @@ TrayIcon::TrayIcon(std::wstring window_name, Callbacks callbacks)
     }
     window_ = window;
     ::SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-    icon_ = make_icon();
+    icon_ = make_icon(colour_);
     add_icon();
     ::SetTimer(window, 1, kTickMilliseconds, nullptr);
 }
@@ -209,6 +225,28 @@ void TrayIcon::set_tooltip(const std::wstring& text)
     data.uFlags = NIF_TIP;
     copy_text(data.szTip, tooltip_);
     ::Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
+// only tells Windows when the colour changes; the old icon goes once the new one is shown
+void TrayIcon::set_colour(IconColour colour)
+{
+    if (colour == colour_) {
+        return;
+    }
+    const HICON icon = make_icon(colour);
+    if (icon == nullptr) {
+        return;
+    }
+    const auto old = static_cast<HICON>(icon_);
+    icon_ = icon;
+    colour_ = colour;
+    NOTIFYICONDATAW data = icon_data(window_);
+    data.uFlags = NIF_ICON;
+    data.hIcon = icon;
+    ::Shell_NotifyIconW(NIM_MODIFY, &data);
+    if (old != nullptr) {
+        ::DestroyIcon(old);
+    }
 }
 
 // Windows decides how and for how long to show it

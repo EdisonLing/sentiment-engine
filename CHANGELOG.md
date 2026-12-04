@@ -6,7 +6,7 @@ what changed for users and client authors in each version. versions are `major.m
 ### Added
 - `sentiment-ctl watch`, which prints the engine's events
 - the engine logs its version and the video encoder it uses
-- `sentiment-launcher`: runs the engine and overlay with a tray icon and menu, restarts them after a crash, and can start at login
+- `sentiment-launcher`: runs the engine and overlay with a tray icon and menu (the icon shows clipping, recording or paused, and clipping can be paused), restarts them after a crash, and can start at login
 - log files for the engine and overlay in `%LOCALAPPDATA%\Sentiment\logs`
 
 ### Changed

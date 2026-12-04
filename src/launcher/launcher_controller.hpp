@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "launcher/engine_activity.hpp"
 #include "launcher/program_supervisor.hpp"
 #include "launcher/tray_icon.hpp"
 
@@ -15,6 +16,9 @@ namespace sentiment::launcher {
 // longer than the engine takes to finish its outputs (10 s each) and drop its clients (5 s)
 inline constexpr std::chrono::seconds kEngineStopTimeout{30};
 inline constexpr std::chrono::seconds kOverlayStopTimeout{5};
+
+// the icon flashes while recording: red for the first half of each period, dim for the second
+inline constexpr std::chrono::milliseconds kIconBlinkPeriod{1000};
 
 // what the menu does outside the controller
 struct LauncherActions {
@@ -31,8 +35,9 @@ struct LauncherActions {
 // time its owner passes in
 class LauncherController {
 public:
-    // report receives the problems worth telling the user
-    LauncherController(Program& engine, Program& overlay, LauncherActions actions,
+    // activity is what the engine is doing, kept current by its owner. report receives the
+    // problems worth telling the user
+    LauncherController(Program& engine, Program& overlay, EngineActivity& activity, LauncherActions actions,
                        std::function<void(const std::string&)> report);
 
     // starts both programs
@@ -56,10 +61,17 @@ public:
 
     ProgramState engine_state() const { return engine_.state(); }
 
+    // what colour the tray icon is at this moment
+    IconColour icon_colour(Clock::time_point now) const;
+
     // the lines of the tray menu; now gives the time when a line is chosen
     std::vector<MenuItem> menu(const std::function<Clock::time_point()>& now);
 
 private:
+    // whether there is an engine to pause or resume
+    bool engine_reachable(const Activity& activity) const;
+
+    EngineActivity& activity_;
     LauncherActions actions_;
     std::function<void(const std::string&)> report_;
     ProgramSupervisor engine_;

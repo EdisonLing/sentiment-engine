@@ -18,9 +18,10 @@ bool alive(const ProgramSupervisor& program)
 } // namespace
 
 // nothing is started until start()
-LauncherController::LauncherController(Program& engine, Program& overlay, LauncherActions actions,
-                                       std::function<void(const std::string&)> report)
-    : actions_{std::move(actions)}
+LauncherController::LauncherController(Program& engine, Program& overlay, EngineActivity& activity,
+                                       LauncherActions actions, std::function<void(const std::string&)> report)
+    : activity_{activity}
+    , actions_{std::move(actions)}
     , report_{std::move(report)}
     , engine_{"the engine", engine, kEngineStopTimeout, report_}
     , overlay_{"the overlay", overlay, kOverlayStopTimeout, report_}
@@ -60,6 +61,8 @@ void LauncherController::restart_engine(Clock::time_point now)
         return;
     }
     restarting_engine_ = true;
+    // the old engine's state must not be shown for the new one
+    activity_.on_disconnected();
     engine_.stop(now);
 }
 
@@ -80,12 +83,32 @@ bool LauncherController::finished() const
     return quitting_ && !alive(engine_) && !alive(overlay_);
 }
 
+// a process that is running may not be listening yet, and one that is stopping no longer counts
+bool LauncherController::engine_reachable(const Activity& activity) const
+{
+    return activity.connected && engine_.state() == ProgramState::running;
+}
+
+// recording shows over clipping, as in the overlay
+IconColour LauncherController::icon_colour(Clock::time_point now) const
+{
+    const Activity activity = activity_.current();
+    if (!engine_reachable(activity)) {
+        return IconColour::dark_grey;
+    }
+    if (activity.recording) {
+        const bool lit = now.time_since_epoch() % kIconBlinkPeriod < kIconBlinkPeriod / 2;
+        return lit ? IconColour::red : IconColour::dim_red;
+    }
+    return activity.clipping ? IconColour::red : IconColour::grey;
+}
+
 // built each time the menu opens, so the login mark is current
 std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_point()>& now)
 {
     const auto command = [this](const char* method) { return [this, method] { actions_.command(method); }; };
     const bool at_login = actions_.starts_at_login();
-    return {
+    std::vector<MenuItem> items{
         {L"Save clip", command("buffer.save")},
         {L"Start recording", command("recording.start")},
         {L"Stop recording", command("recording.stop")},
@@ -106,6 +129,14 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
         {},
         {L"Exit", [this, now] { quit(now()); }},
     };
+    // pausing disarms the buffer; with no engine there is nothing to pause
+    const Activity activity = activity_.current();
+    if (engine_reachable(activity)) {
+        items.insert(items.begin(), activity.clipping
+                                        ? MenuItem{L"Pause clipping", command("buffer.disarm")}
+                                        : MenuItem{L"Resume clipping", command("buffer.arm")});
+    }
+    return items;
 }
 
 } // namespace sentiment::launcher

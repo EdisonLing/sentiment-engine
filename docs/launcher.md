@@ -9,9 +9,17 @@ build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit   close the running o
 it starts `sentiment-engine` and `sentiment-overlay` from its own folder, so the three have to stay together. one launcher runs per user
 
 ## the menu
-click the icon (a red dot): save clip, start and stop recording, open the settings file, open the logs folder, restart the engine (it reads its settings only when it starts), start at login, and Exit
+click the icon (a dot): pause or resume clipping, save clip, start and stop recording, open the settings file, open the logs folder, restart the engine (it reads its settings only when it starts), start at login, and Exit
 
 Start at login is off until you turn it on. it is a per-user entry (no admin rights) that points at the launcher you turned it on from
+
+pausing stops the replay buffer, which discards what it holds, so nothing from before you resume can be clipped. it doesn't stop a recording, and it isn't remembered: a restarted engine follows `auto_arm` again. the line is missing while there is no engine to ask
+
+## the icon
+- red: clipping (the replay buffer is armed)
+- flashing red: recording
+- light grey: paused, neither clipping nor recording
+- dark grey: the engine isn't there (starting, restarting or stopped)
 
 ## what it looks after
 - a program that crashes is started again after 1, 2 and then 4 seconds. after three restarts without a minute of healthy running it gives up and shows a notification; Restart engine tries again

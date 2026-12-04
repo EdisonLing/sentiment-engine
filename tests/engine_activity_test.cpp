@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "launcher/engine_activity.hpp"
+
+#include <boost/json.hpp>
+#include <gtest/gtest.h>
+
+namespace json = boost::json;
+
+namespace {
+
+using sentiment::launcher::Activity;
+using sentiment::launcher::EngineActivity;
+
+// a notification with this method
+json::value event(const char* method)
+{
+    return json::object{{"jsonrpc", "2.0"}, {"method", method}};
+}
+
+} // namespace
+
+TEST(EngineActivityTest, StartsFromWhatTheStatusSays)
+{
+    EngineActivity activity;
+    EXPECT_EQ(activity.current(), Activity{});
+
+    activity.on_connected(json::object{{"buffer", "active"}, {"recording", "stopped"}});
+    EXPECT_EQ(activity.current(), (Activity{true, true, false}));
+
+    activity.on_connected(json::object{{"buffer", "stopping"}, {"recording", "active"}});
+    EXPECT_EQ(activity.current(), (Activity{true, false, true}));
+}
+
+// guards against: a tray icon that disagrees with the engine, showing clipping while it is paused
+// expected: each start and stop event moves its own flag, and others change nothing
+// how: feed the events in turn to a connected, idle engine
+TEST(EngineActivityTest, FollowsTheStartAndStopEvents)
+{
+    EngineActivity activity;
+    activity.on_connected(json::object{{"buffer", "stopped"}, {"recording", "stopped"}});
+
+    activity.on_event(event("buffer.armed"));
+    activity.on_event(event("recording.started"));
+    activity.on_event(event("clip.saved"));
+    activity.on_event(json::value{"not an object"});
+    EXPECT_EQ(activity.current(), (Activity{true, true, true}));
+
+    activity.on_event(event("buffer.stopped"));
+    EXPECT_EQ(activity.current(), (Activity{true, false, true}));
+    activity.on_event(event("recording.stopped"));
+    EXPECT_EQ(activity.current(), (Activity{true, false, false}));
+}
+
+TEST(EngineActivityTest, KnowsNothingOnceTheEngineIsGone)
+{
+    EngineActivity activity;
+    activity.on_connected(json::object{{"buffer", "active"}, {"recording", "active"}});
+    activity.on_disconnected();
+    activity.on_event(event("buffer.armed"));
+    EXPECT_EQ(activity.current(), Activity{});
+}

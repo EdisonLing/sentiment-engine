@@ -134,6 +134,7 @@ sentiment_use_obs_runtime(sentiment-overlay)
 
 add_library(sentiment-launcher-lib STATIC
     src/launcher/command_line_windows.cpp
+    src/launcher/engine_activity.cpp
     src/launcher/engine_commands.cpp
     src/launcher/launcher_controller.cpp
     src/launcher/program_supervisor.cpp
@@ -146,7 +147,7 @@ target_include_directories(sentiment-launcher-lib PUBLIC src)
 
 target_compile_features(sentiment-launcher-lib PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-launcher-lib PUBLIC sentiment-platform PRIVATE sentiment-ipc gdi32 shell32 user32)
+target_link_libraries(sentiment-launcher-lib PUBLIC sentiment-platform Boost::json PRIVATE sentiment-ipc gdi32 shell32 user32)
 
 target_compile_definitions(sentiment-launcher-lib PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
@@ -156,7 +157,7 @@ add_executable(sentiment-launcher WIN32
     src/sentiment-engine.manifest
 )
 
-target_link_libraries(sentiment-launcher PRIVATE sentiment-launcher-lib sentiment-ipc sentiment-platform shell32)
+target_link_libraries(sentiment-launcher PRIVATE sentiment-launcher-lib sentiment-ipc sentiment-platform Boost::json shell32)
 
 target_compile_definitions(sentiment-launcher PRIVATE
     WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)

@@ -2,6 +2,7 @@
 
 #include "launcher/launcher_controller.hpp"
 
+#include <boost/json.hpp>
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -15,6 +16,8 @@ namespace {
 
 using namespace std::chrono_literals;
 using sentiment::launcher::Clock;
+using sentiment::launcher::EngineActivity;
+using sentiment::launcher::IconColour;
 using sentiment::launcher::LauncherController;
 using sentiment::launcher::MenuItem;
 using sentiment::launcher::Program;
@@ -56,8 +59,26 @@ protected:
         throw std::runtime_error{"no such menu line"};
     }
 
+    // the engine says what is running, as the follower would report it
+    void engine_reports(const char* buffer, const char* recording)
+    {
+        activity_.on_connected(boost::json::object{{"buffer", buffer}, {"recording", recording}});
+    }
+
+    // whether the menu has a line with this label
+    bool has_line(const std::wstring& label)
+    {
+        for (const MenuItem& item : controller_.menu([] { return kStart; })) {
+            if (item.label == label) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     FakeProgram engine_;
     FakeProgram overlay_;
+    EngineActivity activity_;
     std::vector<std::string> done_;
     std::vector<std::string> reports_;
     bool at_login_ = false;
@@ -65,6 +86,7 @@ protected:
     LauncherController controller_{
         engine_,
         overlay_,
+        activity_,
         {.command = [this](const std::string& method) { done_.push_back(method); },
          .open_settings = [this] { done_.push_back("settings"); },
          .open_logs = [this] { done_.push_back("logs"); },
@@ -165,4 +187,60 @@ TEST_F(LauncherControllerTest, WaitsForTheEngineWhenTheSessionEnds)
     });
     EXPECT_EQ(pauses, 3);
     EXPECT_EQ(engine_.stop_requests, 1);
+}
+
+TEST_F(LauncherControllerTest, ColoursTheIconByWhatTheEngineIsDoing)
+{
+    controller_.start(kStart);
+    EXPECT_EQ(controller_.icon_colour(kStart), IconColour::dark_grey);
+
+    engine_reports("active", "stopped");
+    EXPECT_EQ(controller_.icon_colour(kStart), IconColour::red);
+    EXPECT_EQ(controller_.icon_colour(kStart + 500ms), IconColour::red);
+
+    engine_reports("stopped", "stopped");
+    EXPECT_EQ(controller_.icon_colour(kStart), IconColour::grey);
+
+    engine_reports("stopped", "active");
+    EXPECT_EQ(controller_.icon_colour(kStart), IconColour::red);
+    EXPECT_EQ(controller_.icon_colour(kStart + 500ms), IconColour::dim_red);
+
+    engine_.code = 1;
+    controller_.update(kStart + 1s);
+    EXPECT_EQ(controller_.icon_colour(kStart + 1s), IconColour::dark_grey);
+}
+
+// guards against: the icon staying red through a restart, as if clips were still being buffered
+// expected: dark grey from the moment Restart is chosen until the new engine has reported
+// how: restart without the follower noticing that the old engine went, and check after each step
+TEST_F(LauncherControllerTest, DimsTheIconFromARestartUntilTheNewEngineReports)
+{
+    controller_.start(kStart);
+    engine_reports("active", "stopped");
+    line(L"Restart engine").chosen();
+    EXPECT_EQ(controller_.icon_colour(kStart), IconColour::dark_grey);
+
+    engine_.code = 0;
+    controller_.update(kStart + 1s);
+    controller_.update(kStart + 2s);
+    ASSERT_EQ(engine_.starts, 2);
+    EXPECT_EQ(controller_.icon_colour(kStart + 2s), IconColour::dark_grey);
+
+    engine_reports("active", "stopped");
+    EXPECT_EQ(controller_.icon_colour(kStart + 3s), IconColour::red);
+}
+
+TEST_F(LauncherControllerTest, OffersToPauseOrResumeOnlyWithAnEngineThere)
+{
+    controller_.start(kStart);
+    EXPECT_FALSE(has_line(L"Pause clipping"));
+    EXPECT_FALSE(has_line(L"Resume clipping"));
+
+    engine_reports("active", "stopped");
+    EXPECT_FALSE(has_line(L"Resume clipping"));
+    line(L"Pause clipping").chosen();
+    engine_reports("stopped", "stopped");
+    EXPECT_FALSE(has_line(L"Pause clipping"));
+    line(L"Resume clipping").chosen();
+    EXPECT_EQ(done_, (std::vector<std::string>{"buffer.disarm", "buffer.arm"}));
 }

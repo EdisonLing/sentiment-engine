@@ -15,6 +15,18 @@ struct MenuItem {
     bool checked = false;
 };
 
+// what colour the dot in the notification area is
+enum class IconColour {
+    // clipping or recording
+    red,
+    // the dark half of the flash while recording
+    dim_red,
+    // the engine is running but paused
+    grey,
+    // the engine isn't there: stopped, starting or restarting
+    dark_grey,
+};
+
 // the icon in the notification area and the hidden window behind it. it belongs to the thread
 // that made it, which must run a message loop
 class TrayIcon {
@@ -45,6 +57,9 @@ public:
     // the text shown when the mouse rests on the icon
     void set_tooltip(const std::wstring& text);
 
+    // changes the colour of the icon; it starts dark grey
+    void set_colour(IconColour colour);
+
     // shows a Windows notification from the icon
     void notify(const std::wstring& text);
 
@@ -69,6 +84,7 @@ private:
     std::wstring tooltip_ = L"Sentiment";
     void* window_ = nullptr;
     void* icon_ = nullptr;
+    IconColour colour_ = IconColour::dark_grey;
 };
 
 // asks the launcher with this window name to close; false if none is running

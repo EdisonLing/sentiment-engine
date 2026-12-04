@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ipc/discovery.hpp"
+#include "ipc/engine_follower.hpp"
 #include "launcher/command_line.hpp"
+#include "launcher/engine_activity.hpp"
 #include "launcher/engine_commands.hpp"
 #include "launcher/launcher_controller.hpp"
 #include "launcher/tray_icon.hpp"
@@ -11,6 +13,8 @@
 #include "platform/login_item.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
+
+#include <boost/json/value.hpp>
 
 #include <windows.h>
 
@@ -126,9 +130,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 
         launcher::CommandSender commands{discovery, report};
         platform::LoginItem login{kLoginItemName};
+        launcher::EngineActivity activity;
         launcher::LauncherController controller{
             engine_program,
             overlay_program,
+            activity,
             {.command = [&commands](const std::string& method) { commands.send(method); },
              .open_settings =
                  [] { open_in_windows(platform::local_app_data_dir() / "Sentiment" / kConfigFileName); },
@@ -144,6 +150,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                  }},
             report};
 
+        // keeps the icon and menu current; declared after what it writes to, so it stops first
+        const sentiment::ipc::EngineFollower follower{
+            discovery,
+            {.connected = [&activity](boost::json::value status) { activity.on_connected(status); },
+             .event = [&activity](boost::json::value notification) { activity.on_event(notification); },
+             .disconnected = [&activity] { activity.on_disconnected(); },
+             .problem = report}};
+
         const auto now = [] { return Clock::now(); };
         launcher::TrayIcon* icon = nullptr;
         const auto tick = [&] {
@@ -153,6 +167,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             }
             icon->set_tooltip(controller.engine_state() == ProgramState::running ? L"Sentiment"
                                                                                   : L"Sentiment (engine stopped)");
+            icon->set_colour(controller.icon_colour(now()));
             if (controller.finished()) {
                 ::PostQuitMessage(0);
             }

@@ -9,7 +9,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - one monitor with desktop audio and microphone, scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips
-- [sentiment-launcher](docs/launcher.md): tray icon that runs the engine and overlay, restarts them and starts them at login
+- [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
 - settings in one [JSON file](docs/configuration.md), and log files
 
@@ -22,7 +22,7 @@ there are no downloadable packages yet
 the current version is 0.1.0: headless clipping works. the protocol and config may still change before 1.0.0
 
 not done yet:
-- [ ] launcher: show recording state on the icon, open the clips folder, settings for the overlay
+- [ ] launcher: open the clips folder, settings for the overlay
 - [ ] packages, including the GPLv3 text and dependency licenses
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound
