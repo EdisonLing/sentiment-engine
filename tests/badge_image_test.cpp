@@ -62,6 +62,18 @@ TEST_F(BadgeImageTest, DrawsASolidRedDotOnAClearBackground)
     }
 }
 
+// grey, so a paused engine isn't mistaken for one that is clipping
+TEST_F(BadgeImageTest, DrawsALightGreyDotWhilePaused)
+{
+    const BadgeImage image = render_badge(Badge{Dot::paused, {}}, Corner::top_left, 1);
+    ASSERT_FALSE(image.empty());
+    const std::uint32_t middle = pixel_at(image, image.width / 2, image.height / 2);
+    EXPECT_EQ(channel(middle, 24), 255);
+    EXPECT_GT(channel(middle, 16), 150);
+    EXPECT_GT(channel(middle, 8), 150);
+    EXPECT_GT(channel(middle, 0), 150);
+}
+
 // the picture keeps its size so a notice beside the dot doesn't jump as it flashes
 TEST_F(BadgeImageTest, LeavesTheDotsPlaceClearInTheDarkHalfOfAFlash)
 {

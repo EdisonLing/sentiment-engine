@@ -16,13 +16,15 @@ using Clock = std::chrono::steady_clock;
 inline constexpr std::chrono::seconds kSuccessNoticeDuration{4};
 inline constexpr std::chrono::seconds kFailureNoticeDuration{8};
 
-// the dot flashes so it is noticed: lit for the first half of each period, dark for the second
+// the dot flashes while recording so it is noticed: lit for the first half of each period, dark for the second
 inline constexpr std::chrono::milliseconds kDotBlinkPeriod{1000};
 
 // what the small indicator in the corner shows
 enum class Dot {
-    // nothing: the engine isn't running, or it is running but neither the buffer nor a recording is
+    // nothing: the engine isn't running
     none,
+    // the engine is running but neither the buffer nor a recording is, so nothing can be clipped
+    paused,
     // the replay buffer is armed and a clip can be saved
     armed,
     // a recording is running
@@ -53,9 +55,9 @@ struct Badge {
 // time, so the rules are tested without waiting
 class OverlayState {
 public:
-    // show_armed_dot false draws the indicator only while recording (and for notices), for people
+    // show_idle_dot false draws the indicator only while recording (and for notices), for people
     // who don't want a permanent mark on the screen
-    explicit OverlayState(bool show_armed_dot = true);
+    explicit OverlayState(bool show_idle_dot = true);
 
     // the engine was reached; status is the result of engine.status, which says what is already
     // running
@@ -75,7 +77,7 @@ private:
     // shows the notice until its time is up
     void show_notice(std::string text, bool failure, Clock::time_point now);
 
-    bool show_armed_dot_;
+    bool show_idle_dot_;
     bool connected_ = false;
     bool buffer_armed_ = false;
     bool recording_ = false;

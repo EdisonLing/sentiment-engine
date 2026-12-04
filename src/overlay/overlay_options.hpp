@@ -24,7 +24,7 @@ struct OverlayOptions {
     std::size_t monitor = 0;
     bool primary_monitor = true;
     // false draws the indicator only while recording and for notices
-    bool show_armed_dot = true;
+    bool show_idle_dot = true;
 };
 
 // the command line is wrong: what() says how, and the usage text follows it
@@ -37,7 +37,7 @@ public:
 std::string overlay_usage();
 
 // reads the arguments after the program name: --corner top-left|top-right|bottom-left|bottom-right,
-// --monitor <number> (otherwise the primary one), --quiet (no indicator while only armed). throws
+// --monitor <number> (otherwise the primary one), --quiet (no indicator unless recording). throws
 // OptionsError for anything else, a missing value or a number out of range
 OverlayOptions parse_overlay_options(const std::vector<std::string>& arguments);
 

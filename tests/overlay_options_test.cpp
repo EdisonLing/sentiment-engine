@@ -34,7 +34,7 @@ TEST(OverlayOptionsTest, DefaultsToThePrimaryMonitorsTopLeftWithTheDot)
     const OverlayOptions options = parse_overlay_options({});
     EXPECT_EQ(options.corner, Corner::top_left);
     EXPECT_TRUE(options.primary_monitor);
-    EXPECT_TRUE(options.show_armed_dot);
+    EXPECT_TRUE(options.show_idle_dot);
 }
 
 TEST(OverlayOptionsTest, ReadsEveryOption)
@@ -43,7 +43,7 @@ TEST(OverlayOptionsTest, ReadsEveryOption)
     EXPECT_EQ(options.corner, Corner::bottom_right);
     EXPECT_EQ(options.monitor, 2u);
     EXPECT_FALSE(options.primary_monitor);
-    EXPECT_FALSE(options.show_armed_dot);
+    EXPECT_FALSE(options.show_idle_dot);
 
     EXPECT_EQ(parse_overlay_options({"--corner", "top-right"}).corner, Corner::top_right);
     EXPECT_EQ(parse_overlay_options({"--corner", "bottom-left"}).corner, Corner::bottom_left);

@@ -32,7 +32,7 @@ struct ScreenRect {
     bool operator==(const ScreenRect&) const = default;
 };
 
-// draws the badge: the red dot (left out in the dark half of a flash) and the notice beside it, on
+// draws the badge: the dot (red, or light grey while paused; left out in the dark half of a flash) and the notice beside it, on
 // the side facing the middle of the screen. scale enlarges everything (2 on a 4K screen). a badge
 // with nothing to show gives an empty image. GDI+ must be started (see GdiplusSession)
 BadgeImage render_badge(const Badge& badge, Corner corner, double scale);

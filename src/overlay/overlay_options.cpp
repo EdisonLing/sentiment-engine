@@ -63,7 +63,7 @@ OverlayOptions parse_overlay_options(const std::vector<std::string>& arguments)
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string& argument = arguments[i];
         if (argument == "--quiet") {
-            options.show_armed_dot = false;
+            options.show_idle_dot = false;
         } else if (argument == "--corner" || argument == "--monitor") {
             if (i + 1 >= arguments.size()) {
                 throw OptionsError{argument + " needs a value"};

@@ -64,8 +64,8 @@ std::string reason_text(std::string_view reason)
 } // namespace
 
 // keeps the choice about the permanent mark
-OverlayState::OverlayState(bool show_armed_dot)
-    : show_armed_dot_{show_armed_dot}
+OverlayState::OverlayState(bool show_idle_dot)
+    : show_idle_dot_{show_idle_dot}
 {
 }
 
@@ -130,10 +130,10 @@ Badge OverlayState::badge(Clock::time_point now) const
     }
     if (recording_) {
         badge.dot = Dot::recording;
-    } else if (buffer_armed_ && show_armed_dot_) {
-        badge.dot = Dot::armed;
+    } else if (show_idle_dot_) {
+        badge.dot = buffer_armed_ ? Dot::armed : Dot::paused;
     }
-    if (badge.dot != Dot::none) {
+    if (badge.dot == Dot::recording) {
         badge.dot_lit = now.time_since_epoch() % kDotBlinkPeriod < kDotBlinkPeriod / 2;
     }
     if (notice_ && now < notice_until_) {

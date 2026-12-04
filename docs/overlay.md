@@ -6,7 +6,7 @@ build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|
 ```
 
 ## what it shows
-- a flashing red dot while the replay buffer is armed or a recording runs (the two look the same for now), nothing while neither (or while no engine is running)
+- a dot: solid red while the replay buffer is armed (a clip can be saved), flashing red while a recording runs, solid light grey while neither (paused), and nothing while no engine is running
 - a short notice beside the dot when a clip is saved (with its length), a recording is saved, or something fails (the buffer or a recording stopping by itself, a clip that couldn't be written). failures stay longer
 
 `--quiet` draws the dot only while recording (notices still show). `--monitor` counts in Windows's list, which isn't necessarily the order of the engine's `monitor_index`; the primary monitor is the default, which may not be the monitor being recorded

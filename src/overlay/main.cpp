@@ -78,7 +78,7 @@ int main(int argc, char* argv[])
 
         // the follower's thread writes the state and the window thread reads it
         std::mutex mutex;
-        overlay::OverlayState state{options.show_armed_dot};
+        overlay::OverlayState state{options.show_idle_dot};
         const sentiment::ipc::EngineFollower follower{
             sentiment::ipc::default_discovery_path(),
             {

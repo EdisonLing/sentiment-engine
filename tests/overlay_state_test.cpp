@@ -49,7 +49,7 @@ TEST(OverlayStateTest, ShowsWhatTheStatusSaysIsRunning)
     EXPECT_EQ(state.badge(kStart).dot, Dot::armed);
 
     state.on_connected(status("stopped", "stopped"));
-    EXPECT_EQ(state.badge(kStart).dot, Dot::none);
+    EXPECT_EQ(state.badge(kStart).dot, Dot::paused);
 
     state.on_connected(status("active", "active"));
     EXPECT_EQ(state.badge(kStart).dot, Dot::recording);
@@ -75,12 +75,15 @@ TEST(OverlayStateTest, FollowsTheStartAndStopEvents)
     EXPECT_EQ(state.badge(kStart).dot, Dot::armed);
 
     state.on_event(event("buffer.stopped", R"({"reason": "requested"})"), kStart);
-    EXPECT_EQ(state.badge(kStart).dot, Dot::none);
+    EXPECT_EQ(state.badge(kStart).dot, Dot::paused);
 }
 
 TEST(OverlayStateTest, QuietModeDrawsTheDotOnlyWhileRecording)
 {
     OverlayState state{false};
+    state.on_connected(status("stopped", "stopped"));
+    EXPECT_EQ(state.badge(kStart).dot, Dot::none);
+
     state.on_connected(status("active", "stopped"));
     EXPECT_EQ(state.badge(kStart).dot, Dot::none);
 
@@ -89,16 +92,26 @@ TEST(OverlayStateTest, QuietModeDrawsTheDotOnlyWhileRecording)
 }
 
 // the clock is passed in, so both halves of a flash are checked without waiting
-TEST(OverlayStateTest, FlashesTheDotOnceASecondWhileSomethingRuns)
+TEST(OverlayStateTest, FlashesTheDotOnceASecondWhileRecording)
 {
     OverlayState state;
-    state.on_connected(status("active", "stopped"));
+    state.on_connected(status("active", "active"));
     EXPECT_TRUE(state.badge(kStart).dot_lit);
     EXPECT_TRUE(state.badge(kStart + 499ms).dot_lit);
     EXPECT_FALSE(state.badge(kStart + 500ms).dot_lit);
     EXPECT_FALSE(state.badge(kStart + 999ms).dot_lit);
     EXPECT_TRUE(state.badge(kStart + 1s).dot_lit);
-    EXPECT_EQ(state.badge(kStart + 500ms).dot, Dot::armed);
+    EXPECT_EQ(state.badge(kStart + 500ms).dot, Dot::recording);
+}
+
+// a steady dot is what tells clipping and paused apart from recording
+TEST(OverlayStateTest, KeepsTheDotSteadyWhileClippingOrPaused)
+{
+    OverlayState state;
+    for (const char* buffer : {"active", "stopped"}) {
+        state.on_connected(status(buffer, "stopped"));
+        EXPECT_TRUE(state.badge(kStart + 500ms).dot_lit) << buffer;
+    }
 }
 
 // guards against: a notice that never goes away or vanishes at once, and one that hides a newer one
@@ -172,7 +185,8 @@ TEST(OverlayStateTest, DrawsNothingWhileTheEngineIsAwayAndRecoversWhenItReturns)
     EXPECT_EQ(state.badge(kStart), Badge{});
 
     state.on_connected(status("stopped", "stopped"));
-    EXPECT_EQ(state.badge(kStart), Badge{});
+    EXPECT_EQ(state.badge(kStart).dot, Dot::paused);
+    EXPECT_FALSE(state.badge(kStart).notice);
     state.on_event(event("buffer.armed"), kStart);
     EXPECT_EQ(state.badge(kStart).dot, Dot::armed);
 }
@@ -201,7 +215,7 @@ TEST(OverlayStateTest, ReportsAStopWithAnUnreadableReasonAsAFailure)
     OverlayState state;
     state.on_connected(status("active", "stopped"));
     state.on_event(event("buffer.stopped", R"({"reason": 7})"), kStart);
-    EXPECT_EQ(state.badge(kStart).dot, Dot::none);
+    EXPECT_EQ(state.badge(kStart).dot, Dot::paused);
     ASSERT_TRUE(state.badge(kStart).notice);
     EXPECT_TRUE(state.badge(kStart).notice->failure);
 }
