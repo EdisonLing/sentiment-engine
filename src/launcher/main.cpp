@@ -11,6 +11,8 @@
 #include "platform/filesystem.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/login_item.hpp"
+#include "ipc/wire_format.hpp"
+#include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
@@ -151,7 +153,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                  },
              .monitors = [] { return platform::list_monitors(); },
              .select_monitor =
-                 [&commands](const std::string& id) { commands.send("monitor.select", {{"id", id}}); }},
+                 [&commands](const std::string& id) { commands.send("monitor.select", {{"id", id}}); },
+             .audio_devices =
+                 [](sentiment::core::AudioKind kind) {
+                     return platform::list_audio_devices(kind == sentiment::core::AudioKind::desktop
+                                                             ? platform::AudioDirection::output
+                                                             : platform::AudioDirection::input);
+                 },
+             .select_audio_device =
+                 [&commands](sentiment::core::AudioKind kind, const std::string& id) {
+                     commands.send("audio.select",
+                                   {{"kind", sentiment::ipc::audio_kind_name(kind)}, {"id", id}});
+                 }},
             report};
 
         // keeps the icon and menu current; declared after what it writes to, so it stops first
@@ -163,6 +176,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                      if (activity.current().monitor_stand_in) {
                          report("The chosen display isn't connected, so the primary one is being recorded. "
                                 "Pick another under Display, or reconnect it and restart the engine.");
+                     }
+                     const launcher::Activity reached = activity.current();
+                     if (reached.desktop_audio_stand_in || reached.microphone_stand_in) {
+                         const std::string what = reached.desktop_audio_stand_in ? "desktop audio device" : "microphone";
+                         report("The chosen " + what + " isn't connected, so the default one is being recorded. "
+                                "Pick another from the menu, or reconnect it and restart the engine.");
                      }
                  },
              .event = [&activity](boost::json::value notification) { activity.on_event(notification); },

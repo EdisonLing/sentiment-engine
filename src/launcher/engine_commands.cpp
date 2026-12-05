@@ -102,7 +102,7 @@ void CommandSender::run()
         }
         try {
             const boost::json::value result = send_engine_command(discovery_path_, method, params);
-            // monitor.select succeeds even when the engine couldn't keep the choice
+            // choosing a monitor or device succeeds even when the engine couldn't keep the choice
             const boost::json::object* fields = result.if_object();
             const boost::json::value* saved = fields != nullptr ? fields->if_contains("saved") : nullptr;
             if (saved != nullptr && saved->is_bool() && !saved->get_bool()) {

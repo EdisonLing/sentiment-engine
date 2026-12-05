@@ -31,6 +31,12 @@ std::wstring monitor_label(std::size_t number, const platform::MonitorInfo& moni
            std::to_wstring(monitor.bounds.height) + (monitor.primary ? L", primary)" : L")");
 }
 
+// the name Windows shows for the device
+std::wstring audio_label(const platform::AudioDeviceInfo& device)
+{
+    return device.name.empty() ? L"Audio device" : widen(device.name);
+}
+
 } // namespace
 
 // nothing is started until start()
@@ -131,6 +137,23 @@ MenuItem LauncherController::display_menu(const Activity& activity) const
     return display;
 }
 
+// listed when the menu opens, like the monitors
+MenuItem LauncherController::audio_menu(core::AudioKind kind, const std::string& chosen) const
+{
+    MenuItem menu{kind == core::AudioKind::desktop ? L"Desktop audio" : L"Microphone"};
+    const auto line = [&](std::wstring label, std::string id) {
+        const bool checked = id == chosen;
+        menu.children.push_back(
+            {std::move(label), [this, kind, id = std::move(id)] { actions_.select_audio_device(kind, id); }, checked});
+    };
+    line(L"Windows default", core::kDefaultAudioDevice);
+    for (const platform::AudioDeviceInfo& device : actions_.audio_devices(kind)) {
+        line(audio_label(device), device.id);
+    }
+    line(L"Off", core::kNoAudioDevice);
+    return menu;
+}
+
 // built each time the menu opens, so the login mark is current
 std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_point()>& now)
 {
@@ -160,12 +183,20 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
     // pausing disarms the buffer; with no engine there is nothing to pause
     const Activity activity = activity_.current();
     if (engine_reachable(activity)) {
+        // the submenus go above the separator that follows the recording lines
+        std::ptrdiff_t place = 3;
         // an engine that names no monitor has none it can switch
         if (!activity.monitor.empty()) {
             if (MenuItem display = display_menu(activity); !display.children.empty()) {
-                // above the separator that follows the recording lines
-                items.insert(items.begin() + 3, std::move(display));
+                items.insert(items.begin() + place++, std::move(display));
             }
+        }
+        // an engine that doesn't say what it captures can't be asked to change it
+        if (activity.desktop_audio) {
+            items.insert(items.begin() + place++, audio_menu(core::AudioKind::desktop, *activity.desktop_audio));
+        }
+        if (activity.microphone) {
+            items.insert(items.begin() + place++, audio_menu(core::AudioKind::microphone, *activity.microphone));
         }
         items.insert(items.begin(), activity.clipping
                                         ? MenuItem{L"Pause clipping", command("buffer.disarm")}

@@ -78,3 +78,28 @@ TEST(EngineActivityTest, KnowsWhenAnotherMonitorStandsInForTheChosenOne)
     activity.on_event(json::object{{"method", "monitor.changed"}, {"params", json::object{{"id", "b"}}}});
     EXPECT_FALSE(activity.current().monitor_stand_in);
 }
+
+// guards against: "Off" (an empty id) being taken for an engine that says nothing, which would
+// remove the menu that turns the sound back on
+// expected: an empty id is kept as a choice, a missing one is unknown, and a change ends a stand-in
+// how: connect with and without the fields, then change one kind
+TEST(EngineActivityTest, FollowsTheCapturedAudioDevices)
+{
+    EngineActivity activity;
+    activity.on_connected(json::object{});
+    EXPECT_FALSE(activity.current().desktop_audio);
+
+    activity.on_connected(json::object{{"desktop_audio", "default"},
+                                       {"microphone", ""},
+                                       {"desktop_audio_stand_in", true},
+                                       {"microphone_stand_in", true}});
+    EXPECT_EQ(activity.current().microphone, "");
+    EXPECT_TRUE(activity.current().desktop_audio_stand_in);
+
+    activity.on_event(json::object{{"method", "audio.changed"},
+                                   {"params", json::object{{"kind", "microphone"}, {"id", "m"}}}});
+    EXPECT_EQ(activity.current().microphone, "m");
+    EXPECT_FALSE(activity.current().microphone_stand_in);
+    EXPECT_EQ(activity.current().desktop_audio, "default");
+    EXPECT_TRUE(activity.current().desktop_audio_stand_in);
+}

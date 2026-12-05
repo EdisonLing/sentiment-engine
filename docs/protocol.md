@@ -120,6 +120,7 @@ captures another device from now on, without stopping anything, and remembers it
 
 - params: `{"kind": "microphone", "id": "<an id from audio.list, \"default\" or \"\">"}`
 - result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting what is already chosen changes nothing and sends no event
+- errors: `14001`, `14002`
 
 ### `buffer.arm`
 starts the replay buffer. the reply comes once the encoders have started, which can take a moment

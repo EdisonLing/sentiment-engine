@@ -5,6 +5,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Added
 - the overlay shows "Saving clip..." as soon as a clip is asked for (`clip.saving` event)
+- the desktop audio and microphone devices can be chosen from the tray, or turned off, without stopping anything (`audio.list`, `audio.select`, `audio.changed`, new `engine.status` fields and a `desktop_audio_device_id` setting)
 
 ## 0.2.0 - 2026-12-05
 a tray launcher and display switching. protocol version still 1

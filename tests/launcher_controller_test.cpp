@@ -84,6 +84,8 @@ protected:
     bool at_login_ = false;
     std::vector<sentiment::platform::MonitorInfo> monitors_;
     bool refuse_login_ = false;
+    std::vector<sentiment::platform::AudioDeviceInfo> speakers_;
+    std::vector<sentiment::platform::AudioDeviceInfo> microphones_;
     LauncherController controller_{
         engine_,
         overlay_,
@@ -100,7 +102,15 @@ protected:
                  at_login_ = on;
              },
          .monitors = [this] { return monitors_; },
-         .select_monitor = [this](const std::string& id) { done_.push_back("select " + id); }},
+         .select_monitor = [this](const std::string& id) { done_.push_back("select " + id); },
+         .audio_devices =
+             [this](sentiment::core::AudioKind kind) {
+                 return kind == sentiment::core::AudioKind::desktop ? speakers_ : microphones_;
+             },
+         .select_audio_device =
+             [this](sentiment::core::AudioKind kind, const std::string& id) {
+                 done_.push_back((kind == sentiment::core::AudioKind::desktop ? "desktop " : "microphone ") + id);
+             }},
         [this](const std::string& message) { reports_.push_back(message); }};
 };
 
@@ -269,4 +279,36 @@ TEST_F(LauncherControllerTest, OffersTheMonitorsAndMarksTheCapturedOne)
     EXPECT_FALSE(display.children[1].checked);
     display.children[1].chosen();
     EXPECT_EQ(done_, std::vector<std::string>{"select b"});
+}
+
+// guards against: a mark on the wrong line, or a line that changes the other kind or another device
+// expected: Windows default, each device and Off, with the chosen one marked, each selecting its own
+// id for its own kind; no submenu while the engine doesn't say what it captures
+// how: report a device for one kind and none for the other, then choose lines of both
+TEST_F(LauncherControllerTest, OffersTheAudioDevicesOfEachKind)
+{
+    speakers_ = {{.id = "s1", .name = "Speakers"}, {.id = "s2"}};
+    microphones_ = {{.id = "m1", .name = "Headset"}};
+    controller_.start(kStart);
+    engine_reports("active", "stopped");
+    EXPECT_FALSE(has_line(L"Desktop audio"));
+    EXPECT_FALSE(has_line(L"Microphone"));
+
+    activity_.on_connected(boost::json::object{{"buffer", "active"}, {"desktop_audio", "s1"}, {"microphone", ""}});
+    const MenuItem desktop = line(L"Desktop audio");
+    ASSERT_EQ(desktop.children.size(), 4u);
+    EXPECT_EQ(desktop.children[0].label, L"Windows default");
+    EXPECT_EQ(desktop.children[1].label, L"Speakers");
+    EXPECT_EQ(desktop.children[2].label, L"Audio device");
+    EXPECT_EQ(desktop.children[3].label, L"Off");
+    EXPECT_TRUE(desktop.children[1].checked);
+    EXPECT_FALSE(desktop.children[0].checked);
+
+    const MenuItem microphone = line(L"Microphone");
+    ASSERT_EQ(microphone.children.size(), 3u);
+    EXPECT_TRUE(microphone.children[2].checked);
+
+    desktop.children[3].chosen();
+    microphone.children[1].chosen();
+    EXPECT_EQ(done_, (std::vector<std::string>{"desktop ", "microphone m1"}));
 }

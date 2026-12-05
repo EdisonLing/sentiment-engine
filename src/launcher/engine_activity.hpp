@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "core/engine_types.hpp"
+
 #include <boost/json/value.hpp>
 
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace sentiment::launcher {
@@ -20,6 +23,13 @@ struct Activity {
     std::string monitor{};
     // that monitor stood in for the chosen one when the engine was reached
     bool monitor_stand_in = false;
+    // what is captured of each kind of audio ("default", a device's id, or empty for none);
+    // nothing if the engine hasn't said
+    std::optional<std::string> desktop_audio{};
+    std::optional<std::string> microphone{};
+    // the default stood in for a chosen audio device when the engine was reached
+    bool desktop_audio_stand_in = false;
+    bool microphone_stand_in = false;
 
     bool operator==(const Activity&) const = default;
 };

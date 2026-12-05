@@ -5,6 +5,7 @@
 #include "launcher/engine_activity.hpp"
 #include "launcher/program_supervisor.hpp"
 #include "launcher/tray_icon.hpp"
+#include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 
 #include <chrono>
@@ -33,6 +34,10 @@ struct LauncherActions {
     std::function<std::vector<platform::MonitorInfo>()> monitors;
     // asks the engine to capture another one
     std::function<void(const std::string& id)> select_monitor;
+    // the audio devices of one kind that are plugged in
+    std::function<std::vector<platform::AudioDeviceInfo>(core::AudioKind kind)> audio_devices;
+    // asks the engine to capture another one, the default or none
+    std::function<void(core::AudioKind kind, const std::string& id)> select_audio_device;
 };
 
 // what the launcher does, without its window: supervises the engine and the overlay, builds the
@@ -75,6 +80,10 @@ public:
 private:
     // the Display submenu: a line per monitor, the captured one marked
     MenuItem display_menu(const Activity& activity) const;
+
+    // the submenu for one kind of audio: Windows's default, each device and Off, the chosen one
+    // marked
+    MenuItem audio_menu(core::AudioKind kind, const std::string& chosen) const;
 
     // whether there is an engine to pause or resume
     bool engine_reachable(const Activity& activity) const;
