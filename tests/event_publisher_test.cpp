@@ -78,6 +78,15 @@ TEST_F(EventPublisherTest, NamesEveryStopReasonAndSaveFailure)
     EXPECT_EQ(sent(std::size(reasons)).at("params").at("reason"), "write_failed");
 }
 
+TEST_F(EventPublisherTest, SendsTheAudioDeviceThatIsNowCaptured)
+{
+    publisher_.on_audio_device_changed(sentiment::core::AudioKind::desktop, "a");
+    publisher_.on_audio_device_changed(sentiment::core::AudioKind::microphone, "");
+    EXPECT_EQ(sent(0).at("method"), "audio.changed");
+    EXPECT_EQ(sent(0).at("params"), json::parse(R"({"kind": "desktop", "id": "a"})"));
+    EXPECT_EQ(sent(1).at("params"), json::parse(R"({"kind": "microphone", "id": ""})"));
+}
+
 TEST_F(EventPublisherTest, SendsThatAClipIsBeingSaved)
 {
     publisher_.on_clip_save_started();

@@ -2,7 +2,9 @@
 
 #include "obs/capture_sources.hpp"
 
+#include "obs/audio_choice.hpp"
 #include "obs/monitor_choice.hpp"
+#include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 
 #include "obs/obs_context.hpp"
@@ -80,6 +82,12 @@ SourcePtr create_source(const char* type, const char* name, const char* setting,
     return source;
 }
 
+// which of Windows's devices a kind of sound comes from
+platform::AudioDirection direction_of(core::AudioKind kind)
+{
+    return kind == core::AudioKind::desktop ? platform::AudioDirection::output : platform::AudioDirection::input;
+}
+
 } // namespace
 
 // releases the scene
@@ -146,18 +154,23 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
              monitors.size());
     }
 
-    desktop_audio_ = create_source("wasapi_output_capture", "sentiment desktop audio", "device_id", "default");
-    if (!settings.microphone_device_id.empty()) {
-        microphone_ = create_source("wasapi_input_capture", "sentiment microphone", "device_id",
-                                    settings.microphone_device_id);
-    }
-
     if (video_) {
         obs_set_output_source(kVideoChannel, obs_scene_get_source(scene_.get()));
     }
-    obs_set_output_source(kDesktopAudioChannel, desktop_audio_.get());
-    if (microphone_) {
-        obs_set_output_source(kMicrophoneChannel, microphone_.get());
+    for (const core::AudioKind kind : {core::AudioKind::desktop, core::AudioKind::microphone}) {
+        const std::string& chosen =
+            kind == core::AudioKind::desktop ? settings.desktop_audio_device_id : settings.microphone_device_id;
+        std::vector<std::string> devices;
+        for (const platform::AudioDeviceInfo& info : platform::list_audio_devices(direction_of(kind))) {
+            devices.push_back(info.id);
+        }
+        const AudioChoice choice = choose_audio_device(devices, chosen);
+        if (choice.stand_in) {
+            blog(LOG_WARNING, "the chosen audio device (%s) isn't connected: capturing the default one instead",
+                 chosen.c_str());
+        }
+        point_audio(kind, choice.id);
+        audio(kind).standing_in = choice.stand_in;
     }
 }
 
@@ -167,6 +180,66 @@ CaptureSources::~CaptureSources()
     obs_set_output_source(kVideoChannel, nullptr);
     obs_set_output_source(kDesktopAudioChannel, nullptr);
     obs_set_output_source(kMicrophoneChannel, nullptr);
+}
+
+// the state of one kind
+CaptureSources::Audio& CaptureSources::audio(core::AudioKind kind)
+{
+    return kind == core::AudioKind::desktop ? desktop_audio_ : microphone_;
+}
+
+// the same, to read
+const CaptureSources::Audio& CaptureSources::audio(core::AudioKind kind) const
+{
+    return kind == core::AudioKind::desktop ? desktop_audio_ : microphone_;
+}
+
+// libobs applies a new device to a live source, as when OBS's own setting is changed
+void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
+{
+    const bool desktop = kind == core::AudioKind::desktop;
+    const std::uint32_t channel = desktop ? kDesktopAudioChannel : kMicrophoneChannel;
+    Audio& state = audio(kind);
+    if (id == core::kNoAudioDevice) {
+        obs_set_output_source(channel, nullptr);
+        state.source.reset();
+    } else if (state.source) {
+        obs_data_t* data = obs_data_create();
+        obs_data_set_string(data, "device_id", id.c_str());
+        obs_source_update(state.source.get(), data);
+        obs_data_release(data);
+    } else {
+        state.source = create_source(desktop ? "wasapi_output_capture" : "wasapi_input_capture",
+                                     desktop ? "sentiment desktop audio" : "sentiment microphone", "device_id", id);
+        obs_set_output_source(channel, state.source.get());
+    }
+    state.device_id = id;
+}
+
+// a copy, so the caller holds no lock
+std::string CaptureSources::audio_device(core::AudioKind kind) const
+{
+    const std::lock_guard lock{audio_mutex_};
+    return audio(kind).device_id;
+}
+
+// read under the same lock as the id
+bool CaptureSources::audio_standing_in(core::AudioKind kind) const
+{
+    const std::lock_guard lock{audio_mutex_};
+    return audio(kind).standing_in;
+}
+
+// any selection is the user's own choice, also of the default that was standing in
+bool CaptureSources::select_audio_device(core::AudioKind kind, const std::string& id)
+{
+    const std::lock_guard lock{audio_mutex_};
+    audio(kind).standing_in = false;
+    if (id == audio(kind).device_id) {
+        return false;
+    }
+    point_audio(kind, id);
+    return true;
 }
 
 // whether a monitor is captured

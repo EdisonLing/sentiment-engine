@@ -26,6 +26,9 @@ public:
     // another monitor is captured from now on
     virtual void on_monitor_changed(const std::string& /*id*/) {}
 
+    // another audio device (or the default, or none) is captured from now on
+    virtual void on_audio_device_changed(AudioKind /*kind*/, const std::string& /*id*/) {}
+
     // a clip save was accepted by save_clip; on_clip_saved or on_clip_save_failed follows
     virtual void on_clip_save_started() {}
 

@@ -29,7 +29,7 @@ namespace {
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
     "audio_bitrate_kbps",   "output_width",         "output_height",         "fps",
-    "monitor_index",        "monitor_id",            "microphone_device_id",  "missing_video",
+    "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
 };
 
@@ -174,6 +174,7 @@ json::object config_to_json(const EngineConfig& config)
     object["fps"] = config.video.fps;
     object["monitor_index"] = config.libobs.capture.monitor_index;
     object["monitor_id"] = config.libobs.capture.monitor_id;
+    object["desktop_audio_device_id"] = config.libobs.capture.desktop_audio_device_id;
     object["microphone_device_id"] = config.libobs.capture.microphone_device_id;
     object["missing_video"] = config.libobs.capture.missing_video == obs::MissingVideo::fail ? "fail" : "black_video";
     object["black_video_files"] =
@@ -291,6 +292,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
                 static_cast<std::size_t>(read_number("monitor_index", value, 0, kMaxMonitorIndex));
         } else if (name == "monitor_id") {
             config.libobs.capture.monitor_id = read_string("monitor_id", value);
+        } else if (name == "desktop_audio_device_id") {
+            config.libobs.capture.desktop_audio_device_id = read_string("desktop_audio_device_id", value);
         } else if (name == "microphone_device_id") {
             config.libobs.capture.microphone_device_id = read_string("microphone_device_id", value);
         } else if (name == "missing_video") {
@@ -327,8 +330,10 @@ std::string config_to_text(const EngineConfig& config)
     return pretty(config_to_json(config));
 }
 
+namespace {
+
 // the file is checked as the engine would read it, then only the one key is changed
-void save_monitor_id(const std::filesystem::path& path, const std::string& monitor_id)
+void save_key(const std::filesystem::path& path, const char* key, const std::string& value)
 {
     const std::string text = read_file(path);
     try {
@@ -337,8 +342,22 @@ void save_monitor_id(const std::filesystem::path& path, const std::string& monit
         throw ConfigError{path_text(path) + ": " + problem.what()};
     }
     json::object object = json::parse(text).as_object();
-    object["monitor_id"] = monitor_id;
+    object[key] = value;
     write_file_atomically(path, pretty(object));
+}
+
+} // namespace
+
+// the monitor's key
+void save_monitor_id(const std::filesystem::path& path, const std::string& monitor_id)
+{
+    save_key(path, "monitor_id", monitor_id);
+}
+
+// the key of the kind
+void save_audio_device_id(const std::filesystem::path& path, core::AudioKind kind, const std::string& device_id)
+{
+    save_key(path, kind == core::AudioKind::desktop ? "desktop_audio_device_id" : "microphone_device_id", device_id);
 }
 
 // a file that is missing is created from the defaults; one that exists is never overwritten

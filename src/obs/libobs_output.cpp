@@ -6,6 +6,7 @@
 #include "obs/audio_extractor.hpp"
 #include "obs/libobs_recording_output.hpp"
 #include "obs/libobs_replay_output.hpp"
+#include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 
 #include <obs.h>
@@ -68,6 +69,51 @@ public:
             throw core::EngineError{core::EngineErrc::unknown_monitor, "there is no such monitor to capture"};
         }
         return pipeline_->sources.select_monitor(id);
+    }
+
+private:
+    std::shared_ptr<CapturePipeline> pipeline_;
+};
+
+// the pipeline's audio capture, as the engine drives it
+class LibobsAudioCapture : public AudioCapture {
+public:
+    // keeps the pipeline alive as long as it lives
+    explicit LibobsAudioCapture(std::shared_ptr<CapturePipeline> pipeline)
+        : pipeline_{std::move(pipeline)}
+    {
+    }
+
+    // what Windows lists, which are the devices libobs can open
+    std::vector<core::AudioDevice> devices(core::AudioKind kind) const override
+    {
+        const std::string captured = current(kind);
+        const auto direction = kind == core::AudioKind::desktop ? platform::AudioDirection::output
+                                                                : platform::AudioDirection::input;
+        std::vector<core::AudioDevice> devices;
+        for (const platform::AudioDeviceInfo& info : platform::list_audio_devices(direction)) {
+            devices.push_back(core::AudioDevice{info.id, info.name, info.is_default, info.id == captured});
+        }
+        return devices;
+    }
+
+    // what the sources are pointed at
+    std::string current(core::AudioKind kind) const override { return pipeline_->sources.audio_device(kind); }
+
+    // the sources know
+    bool standing_in(core::AudioKind kind) const override { return pipeline_->sources.audio_standing_in(kind); }
+
+    // refuses an id that isn't there before touching the capture
+    bool select(core::AudioKind kind, const std::string& id) override
+    {
+        if (id != core::kDefaultAudioDevice && id != core::kNoAudioDevice) {
+            const std::vector<core::AudioDevice> there = devices(kind);
+            const auto has_id = [&id](const core::AudioDevice& device) { return device.id == id; };
+            if (std::none_of(there.begin(), there.end(), has_id)) {
+                throw core::EngineError{core::EngineErrc::unknown_audio_device, "there is no such audio device"};
+            }
+        }
+        return pipeline_->sources.select_audio_device(kind, id);
     }
 
 private:
@@ -155,6 +201,7 @@ OutputFactories make_libobs_output_factories(const ObsContext& context, const Li
     auto pipeline = std::make_shared<CapturePipeline>(context, settings);
     OutputFactories factories;
     factories.monitors = std::make_shared<LibobsMonitorCapture>(pipeline);
+    factories.audio = std::make_shared<LibobsAudioCapture>(pipeline);
     if (!pipeline->sources.has_video() && settings.capture.black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }

@@ -109,11 +109,11 @@ TEST_F(TranslatorTest, StatusNamesEachState)
 {
     engine_.engine_status = {OutputState::active, OutputState::stopping, true};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false})"));
+              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false})"));
 
     engine_.engine_status = {};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false})"));
+              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false})"));
 }
 
 // guards against: a refusal reaching the client under the wrong code, so it can't tell "already
@@ -196,4 +196,52 @@ TEST(TranslatorMonitorTest, RemembersOnlyASwitchThatHappened)
         EXPECT_EQ(select(params).at("error").at("code"), sentiment::ipc::kInvalidParams) << params;
     }
     EXPECT_EQ(remembered, std::vector<std::string>{"b"});
+}
+
+TEST_F(TranslatorTest, ListsTheAudioDevicesOfAKind)
+{
+    engine_.audio_list = {{"a", "Speakers", true, false}, {"b", "Headset", false, true}};
+    const json::value reply = json::parse(R"([
+        {"id": "a", "name": "Speakers", "default": true, "captured": false},
+        {"id": "b", "name": "Headset", "default": false, "captured": true}])");
+    std::string sent;
+    translator_.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "audio.list", "params": {"kind": "desktop"}})",
+                       [&sent](std::string message) { sent = std::move(message); });
+    EXPECT_EQ(json::parse(sent).at("result"), reply);
+}
+
+// guards against: a device chosen for the wrong kind, a choice lost at the next start, or a
+// refused one being saved
+// expected: only a switch that happened is remembered, with its kind; "" (off) is a valid id
+// how: select through a translator with a recording remember function, then break each part
+TEST(TranslatorAudioTest, SelectsAndRemembersTheDeviceOfAKind)
+{
+    sentiment::test::FakeEngine engine;
+    std::vector<std::pair<sentiment::core::AudioKind, std::string>> remembered;
+    sentiment::ipc::Translator translator{
+        engine, [] {}, {},
+        [&](sentiment::core::AudioKind kind, const std::string& id) { remembered.emplace_back(kind, id); }};
+    const auto select = [&translator](const std::string& params) {
+        std::string reply;
+        translator.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "audio.select", "params": )" + params + "}",
+                          [&reply](std::string sent) { reply = std::move(sent); });
+        return json::parse(reply);
+    };
+
+    EXPECT_EQ(select(R"({"kind": "microphone", "id": ""})").at("result"), json::parse(R"({"saved": true})"));
+    ASSERT_TRUE(engine.selected_audio);
+    EXPECT_EQ(engine.selected_audio->first, sentiment::core::AudioKind::microphone);
+    ASSERT_EQ(remembered.size(), 1u);
+    EXPECT_EQ(remembered[0].first, sentiment::core::AudioKind::microphone);
+
+    engine.failure = EngineError{EngineErrc::unknown_audio_device, "no"};
+    EXPECT_EQ(select(R"({"kind": "desktop", "id": "x"})").at("error").at("code"), sentiment::ipc::kUnknownAudioDevice);
+    engine.failure = EngineError{EngineErrc::audio_not_switchable, "no"};
+    EXPECT_EQ(select(R"({"kind": "desktop", "id": "x"})").at("error").at("code"), sentiment::ipc::kAudioNotSwitchable);
+    engine.failure.reset();
+    for (const char* params : {"{}", R"({"kind": "other", "id": "a"})", R"({"kind": "desktop"})",
+                               R"({"kind": "desktop", "id": 3})", "[]"}) {
+        EXPECT_EQ(select(params).at("error").at("code"), sentiment::ipc::kInvalidParams) << params;
+    }
+    EXPECT_EQ(remembered.size(), 1u);
 }

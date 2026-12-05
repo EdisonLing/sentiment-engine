@@ -1076,6 +1076,75 @@ TEST(ObsEngineMonitorTest, SwitchesTheCaptureWithoutTouchingTheOutputs)
     EXPECT_EQ(listener.monitor_changes(), std::vector<std::string>{"b"});
 }
 
+// an audio capture that only remembers what it was told, as the engine drives it
+class FakeAudioCapture : public sentiment::obs::AudioCapture {
+public:
+    std::vector<sentiment::core::AudioDevice> devices(sentiment::core::AudioKind) const override
+    {
+        return {{.id = "a"}};
+    }
+    std::string current(sentiment::core::AudioKind kind) const override
+    {
+        return kind == sentiment::core::AudioKind::desktop ? desktop : microphone;
+    }
+    bool standing_in(sentiment::core::AudioKind kind) const override
+    {
+        return kind == sentiment::core::AudioKind::microphone;
+    }
+    bool select(sentiment::core::AudioKind kind, const std::string& id) override
+    {
+        std::string& chosen = kind == sentiment::core::AudioKind::desktop ? desktop : microphone;
+        const bool changed = chosen != id;
+        chosen = id;
+        return changed;
+    }
+
+    std::string desktop = "default";
+    std::string microphone = "default";
+};
+
+// guards against: the two kinds being swapped, or an event for a choice that changed nothing
+// expected: status names each kind's device, and one event per real change, with its kind
+// how: switch the microphone of an armed engine twice to the same device
+TEST(ObsEngineAudioTest, SwitchesOneKindWithoutTouchingTheOutputs)
+{
+    auto control = std::make_shared<FakeReplayControl>();
+    auto factories = make_fake_output_factories(control);
+    factories.audio = std::make_shared<FakeAudioCapture>();
+    RecordingListener listener;
+    {
+        ObsEngine engine{std::move(factories)};
+        engine.set_listener(&listener);
+        engine.arm_buffer();
+        engine.select_audio_device(sentiment::core::AudioKind::microphone, "a");
+        engine.select_audio_device(sentiment::core::AudioKind::microphone, "a");
+
+        const auto status = engine.status();
+        EXPECT_EQ(status.desktop_audio, "default");
+        EXPECT_EQ(status.microphone, "a");
+        EXPECT_FALSE(status.desktop_audio_stand_in);
+        EXPECT_TRUE(status.microphone_stand_in);
+        EXPECT_EQ(status.buffer, OutputState::active);
+        EXPECT_EQ(engine.audio_devices(sentiment::core::AudioKind::desktop).size(), 1u);
+        EXPECT_EQ(control->created, 1);
+    }
+    ASSERT_EQ(listener.audio_changes().size(), 1u);
+    EXPECT_EQ(listener.audio_changes()[0],
+              std::make_pair(sentiment::core::AudioKind::microphone, std::string{"a"}));
+}
+
+TEST(ObsEngineAudioTest, RefusesToSwitchWithNoAudioToChoose)
+{
+    ObsEngine engine{make_fake_output_factories(std::make_shared<FakeReplayControl>())};
+    EXPECT_TRUE(engine.audio_devices(sentiment::core::AudioKind::desktop).empty());
+    try {
+        engine.select_audio_device(sentiment::core::AudioKind::desktop, "default");
+        FAIL() << "expected a refusal";
+    } catch (const EngineError& error) {
+        EXPECT_EQ(error.code(), EngineErrc::audio_not_switchable);
+    }
+}
+
 TEST(ObsEngineMonitorTest, RefusesToSwitchWithNoScreenToChoose)
 {
     ObsEngine engine{make_fake_output_factories(std::make_shared<FakeReplayControl>())};

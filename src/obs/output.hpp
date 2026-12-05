@@ -99,6 +99,26 @@ public:
     virtual bool select(const std::string& id) = 0;
 };
 
+// the sound the outputs record, whose devices can be changed while they run. safe to use from any
+// thread
+class AudioCapture {
+public:
+    virtual ~AudioCapture() = default;
+
+    // the devices of one kind that can be captured, the chosen one marked
+    virtual std::vector<core::AudioDevice> devices(core::AudioKind kind) const = 0;
+
+    // what is captured of this kind: a device's id, the default's or none's
+    virtual std::string current(core::AudioKind kind) const = 0;
+
+    // whether the default stands in for a chosen device that isn't there
+    virtual bool standing_in(core::AudioKind kind) const = 0;
+
+    // captures this device from now on; false if it already was the choice. throws
+    // core::EngineError with unknown_audio_device
+    virtual bool select(core::AudioKind kind, const std::string& id) = 0;
+};
+
 struct OutputFactories {
     ReplayOutputFactory replay;
     RecordingOutputFactory recording;
@@ -106,6 +126,8 @@ struct OutputFactories {
     FinishFile finish_file;
     // empty if there is no screen to choose
     std::shared_ptr<MonitorCapture> monitors;
+    // empty if there is no audio to choose
+    std::shared_ptr<AudioCapture> audio;
 };
 
 } // namespace sentiment::obs

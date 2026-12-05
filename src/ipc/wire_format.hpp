@@ -26,6 +26,9 @@ std::string_view save_failure_name(core::SaveFailure failure);
 // the name of an output state: "stopped", "active" or "stopping"
 std::string_view output_state_name(core::OutputState state);
 
+// the name of a kind of audio: "desktop" or "microphone"
+std::string_view audio_kind_name(core::AudioKind kind);
+
 // a JSON-RPC notification with these params, as the text sent to clients
 std::string notification(std::string_view method, boost::json::object params);
 

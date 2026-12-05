@@ -20,6 +20,9 @@ public:
     // "capturing monitor <id>"
     void on_monitor_changed(const std::string& id) override;
 
+    // "capturing <kind> from <device>", or "<kind> off"
+    void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;
+
     // "clip saved: <path> (<seconds> s)"
     void on_clip_saved(const core::ClipInfo& clip) override;
 

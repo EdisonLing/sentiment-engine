@@ -193,9 +193,39 @@ core::EngineStatus ObsEngine::status() const
     // asked first: the capture locks for itself, so the engine's lock isn't held around it
     std::string monitor = factories_.monitors ? factories_.monitors->current() : std::string{};
     const bool stand_in = factories_.monitors && factories_.monitors->standing_in();
+    core::EngineStatus status;
+    status.monitor = std::move(monitor);
+    status.monitor_stand_in = stand_in;
+    if (factories_.audio) {
+        status.desktop_audio = factories_.audio->current(core::AudioKind::desktop);
+        status.microphone = factories_.audio->current(core::AudioKind::microphone);
+        status.desktop_audio_stand_in = factories_.audio->standing_in(core::AudioKind::desktop);
+        status.microphone_stand_in = factories_.audio->standing_in(core::AudioKind::microphone);
+    }
     std::lock_guard lock{mutex_};
-    return core::EngineStatus{buffer_.lifecycle.state(), recording_.lifecycle.state(), save_.saving(),
-                              std::move(monitor), stand_in};
+    status.buffer = buffer_.lifecycle.state();
+    status.recording = recording_.lifecycle.state();
+    status.saving_clip = save_.saving();
+    return status;
+}
+
+// without a capture there is nothing to list
+std::vector<core::AudioDevice> ObsEngine::audio_devices(core::AudioKind kind) const
+{
+    return factories_.audio ? factories_.audio->devices(kind) : std::vector<core::AudioDevice>{};
+}
+
+// the outputs aren't touched: they record whatever the sources hear
+void ObsEngine::select_audio_device(core::AudioKind kind, const std::string& id)
+{
+    if (!factories_.audio) {
+        throw EngineError{EngineErrc::audio_not_switchable, "the engine has no audio to choose"};
+    }
+    if (factories_.audio->select(kind, id)) {
+        events_.post([this, kind, id] {
+            notify([&](core::EngineListener& listener) { listener.on_audio_device_changed(kind, id); });
+        });
+    }
 }
 
 // without a capture there is nothing to list

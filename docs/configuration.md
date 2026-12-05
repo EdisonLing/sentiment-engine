@@ -18,6 +18,7 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `audio_bitrate_kbps` | `160` | audio bitrate |
 | `monitor_index` | `0` | which monitor to capture, counted from 0 in libobs's list; only used while `monitor_id` is empty |
 | `monitor_id` | `""` | the monitor to capture by its Windows device path, which stays the same when others are plugged in or out. the engine writes it when a monitor is chosen. if that monitor isn't there when the engine starts, the primary one is captured instead, the launcher says so, and the setting is kept, so the next start finds the monitor again |
+| `desktop_audio_device_id` | `"default"` | the speakers or headphones whose sound is recorded, by their WASAPI device id, `"default"` for the default ones, `""` for no desktop audio |
 | `microphone_device_id` | `"default"` | the microphone's WASAPI device id, `"default"` for the default one, `""` for no microphone |
 | `missing_video` | `"fail"` | what to do when the monitor can't be captured: `"fail"` refuses to start, `"black_video"` records black frames with the audio |
 | `black_video_files` | `"keep"` | with black video: `"keep"` leaves the MP4 as it is, `"extract_audio"` replaces each clip and recording with an `.m4a` of its audio |
@@ -31,3 +32,5 @@ the engine reads one json file when it starts, so a change takes effect the next
 the engine, overlay and launcher copy what they print to `%LOCALAPPDATA%\Sentiment\logs`, one file per run (`engine-<date>-<time>-<pid>.log`, likewise `overlay-` and `launcher-`, with `-dev` after the name for dev builds); the newest 10 of each are kept. they hold file paths from your PC, so look through one before sharing it
 
 a change to the file takes effect at the next start (libobs sets its video size once per run); choosing a Display in the launcher's menu, or `monitor.select`, switches the monitor at once. at startup the engine prints the picture size and every monitor libobs sees (with its real size and position), marking the captured one, so you can pick `monitor_index`. the limits are those of H.264 hardware encoders, which the engine uses
+
+the launcher's **Desktop audio** and **Microphone** menus, or `audio.select`, switch these at once and save them. if a saved device isn't there when the engine starts, the default one is captured instead and the setting is kept

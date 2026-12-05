@@ -44,6 +44,20 @@ public:
         return monitor_changes_;
     }
 
+    // keeps the device
+    void on_audio_device_changed(core::AudioKind kind, const std::string& id) override
+    {
+        const std::lock_guard lock{mutex_};
+        audio_changes_.emplace_back(kind, id);
+    }
+
+    // the audio devices reported so far
+    std::vector<std::pair<core::AudioKind, std::string>> audio_changes() const
+    {
+        const std::lock_guard lock{mutex_};
+        return audio_changes_;
+    }
+
     // notes the save
     void on_clip_save_started() override
     {
@@ -136,6 +150,7 @@ private:
     std::vector<std::string> order_;
     int buffers_armed_ = 0;
     std::vector<std::string> monitor_changes_;
+    std::vector<std::pair<core::AudioKind, std::string>> audio_changes_;
     std::vector<core::RecordingInfo> recordings_started_;
     mutable std::mutex mutex_;
     std::vector<std::pair<core::RecordingInfo, core::StopReason>> recordings_;

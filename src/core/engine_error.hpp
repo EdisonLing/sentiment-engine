@@ -21,6 +21,10 @@ enum class EngineErrc {
     unknown_monitor,
     // the engine can't change what it captures, e.g. it started with no monitor
     monitor_not_switchable,
+    // no audio device of that kind has that id
+    unknown_audio_device,
+    // the engine has no audio capture to change
+    audio_not_switchable,
 };
 
 // thrown by Engine calls; what() is a message safe to show the user

@@ -65,4 +65,7 @@ EngineConfig load_or_create_config(const std::filesystem::path& path, const Engi
 // is (it is then left alone), and std::filesystem::filesystem_error if it can't be read or written
 void save_monitor_id(const std::filesystem::path& path, const std::string& monitor_id);
 
+// writes the chosen audio device of one kind into the config file, like save_monitor_id
+void save_audio_device_id(const std::filesystem::path& path, core::AudioKind kind, const std::string& device_id);
+
 } // namespace sentiment::config

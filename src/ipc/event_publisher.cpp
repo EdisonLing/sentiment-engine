@@ -34,6 +34,12 @@ void EventPublisher::on_monitor_changed(const std::string& id)
     send_(notification("monitor.changed", {{"id", id}}));
 }
 
+// the kind by name and the id now captured
+void EventPublisher::on_audio_device_changed(core::AudioKind kind, const std::string& id)
+{
+    send_(notification("audio.changed", {{"kind", audio_kind_name(kind)}, {"id", id}}));
+}
+
 // the event has no params
 void EventPublisher::on_clip_save_started()
 {

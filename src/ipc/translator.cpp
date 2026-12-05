@@ -47,19 +47,41 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
         case core::EngineErrc::monitor_not_switchable:
             code = kMonitorNotSwitchable;
             break;
+        case core::EngineErrc::unknown_audio_device:
+            code = kUnknownAudioDevice;
+            break;
+        case core::EngineErrc::audio_not_switchable:
+            code = kAudioNotSwitchable;
+            break;
         }
         throw CommandError{code, error.what()};
     }
+}
+
+// the "kind" of the params, which both audio commands need
+core::AudioKind audio_kind_param(const boost::json::value& params)
+{
+    const boost::json::object* fields = params.if_object();
+    const boost::json::value* kind = fields != nullptr ? fields->if_contains("kind") : nullptr;
+    for (const core::AudioKind candidate : {core::AudioKind::desktop, core::AudioKind::microphone}) {
+        if (kind != nullptr && kind->is_string() &&
+            std::string_view{kind->get_string()} == audio_kind_name(candidate)) {
+            return candidate;
+        }
+    }
+    throw CommandError{kInvalidParams, "\"kind\" must be \"desktop\" or \"microphone\""};
 }
 
 } // namespace
 
 // registers every engine command with the dispatcher
 Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown,
-                       std::function<void(const std::string&)> remember_monitor)
+                       std::function<void(const std::string&)> remember_monitor,
+                       std::function<void(core::AudioKind, const std::string&)> remember_audio)
     : engine_{engine}
     , request_shutdown_{std::move(request_shutdown)}
     , remember_monitor_{std::move(remember_monitor)}
+    , remember_audio_{std::move(remember_audio)}
 {
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
@@ -75,6 +97,12 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     });
     dispatcher_.add("monitor.select", [this](const boost::json::value& params) {
         return handle_monitor_select(params);
+    });
+    dispatcher_.add("audio.list", [this](const boost::json::value& params) {
+        return handle_audio_list(params);
+    });
+    dispatcher_.add("audio.select", [this](const boost::json::value& params) {
+        return handle_audio_select(params);
     });
     dispatcher_.add("buffer.arm", [this](const boost::json::value& params) {
         return handle_buffer_arm(params);
@@ -120,7 +148,11 @@ boost::json::value Translator::handle_status(const boost::json::value& /*params*
                                {"recording", output_state_name(status.recording)},
                                {"saving_clip", status.saving_clip},
                                {"monitor", nullptr},
-                               {"monitor_stand_in", status.monitor_stand_in}};
+                               {"monitor_stand_in", status.monitor_stand_in},
+                               {"desktop_audio", status.desktop_audio},
+                               {"microphone", status.microphone},
+                               {"desktop_audio_stand_in", status.desktop_audio_stand_in},
+                               {"microphone_stand_in", status.microphone_stand_in}};
     if (!status.monitor.empty()) {
         result["monitor"] = status.monitor;
     }
@@ -159,6 +191,43 @@ boost::json::value Translator::handle_monitor_select(const boost::json::value& p
     if (remember_monitor_) {
         try {
             remember_monitor_(chosen);
+        } catch (const std::exception& error) {
+            return {{"saved", false}, {"problem", error.what()}};
+        }
+    }
+    return {{"saved", true}};
+}
+
+// each device with what a person needs to tell them apart
+boost::json::value Translator::handle_audio_list(const boost::json::value& params)
+{
+    boost::json::array devices;
+    for (const core::AudioDevice& device : engine_.audio_devices(audio_kind_param(params))) {
+        devices.push_back({{"id", device.id},
+                           {"name", device.name},
+                           {"default", device.is_default},
+                           {"captured", device.captured}});
+    }
+    return devices;
+}
+
+// like monitor.select; the id may be "default", or empty for none
+boost::json::value Translator::handle_audio_select(const boost::json::value& params)
+{
+    const core::AudioKind kind = audio_kind_param(params);
+    const boost::json::value* id = params.as_object().if_contains("id");
+    if (id == nullptr || !id->is_string()) {
+        throw CommandError{kInvalidParams, "params must be {\"kind\": \"<kind>\", \"id\": \"<device id>\"}"};
+    }
+    const std::string chosen{id->get_string()};
+    // no output starts here, so the start_failed code is never used
+    run_engine_call(kInternalError, [&] {
+        engine_.select_audio_device(kind, chosen);
+        return boost::json::value{nullptr};
+    });
+    if (remember_audio_) {
+        try {
+            remember_audio_(kind, chosen);
         } catch (const std::exception& error) {
             return {{"saved", false}, {"problem", error.what()}};
         }

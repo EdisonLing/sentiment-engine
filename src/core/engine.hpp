@@ -59,6 +59,14 @@ public:
     // one captured. throws unknown_monitor or monitor_not_switchable
     virtual void select_monitor(const std::string& id) = 0;
 
+    // the devices of one kind that can be captured
+    virtual std::vector<AudioDevice> audio_devices(AudioKind kind) const = 0;
+
+    // captures this device from now on (or kDefaultAudioDevice, or kNoAudioDevice), without
+    // stopping any output; ends with on_audio_device_changed unless it was already the choice.
+    // throws unknown_audio_device or audio_not_switchable
+    virtual void select_audio_device(AudioKind kind, const std::string& id) = 0;
+
     // what the engine is doing right now; never blocks
     virtual EngineStatus status() const = 0;
 

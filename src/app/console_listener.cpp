@@ -62,6 +62,13 @@ void ConsoleEngineListener::on_monitor_changed(const std::string& id)
     print("capturing monitor " + id);
 }
 
+// none is said as such, since its id is empty
+void ConsoleEngineListener::on_audio_device_changed(core::AudioKind kind, const std::string& id)
+{
+    const std::string what = kind == core::AudioKind::desktop ? "desktop audio" : "microphone";
+    print(id.empty() ? what + " off" : "capturing " + what + " from " + id);
+}
+
 // the path and the length of the clip
 void ConsoleEngineListener::on_clip_saved(const core::ClipInfo& clip)
 {

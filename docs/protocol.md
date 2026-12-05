@@ -90,7 +90,7 @@ stops the engine gracefully: the reply is sent first, then every client is close
 what the engine is doing right now
 
 - params: none
-- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false, "desktop_audio": "default", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected
 
 ### `monitor.list`
 the monitors that can be captured
@@ -106,6 +106,20 @@ captures another monitor from now on, without stopping anything: the buffer keep
 - errors: `13001`, `13002`
 
 if the captured monitor is unplugged while the engine runs, the picture is black until it is back. if the chosen one is missing when the engine starts, the primary one is captured instead (see `engine.status`)
+
+### `audio.list`
+the devices of one kind of audio that can be captured
+
+- params: `{"kind": "desktop"}` or `{"kind": "microphone"}`; `desktop` devices are speakers and headphones, whose sound is recorded
+- result: `[{"id": "{0.0.0.00000000}.{...}", "name": "Speakers (Realtek Audio)", "default": true, "captured": false}]`. `id` is the Windows endpoint id; `default` marks Windows's default device, `captured` the one chosen by its id
+
+`engine.status` says what is chosen, in `desktop_audio` and `microphone`: a device's id, `"default"` (follow Windows's default) or `""` (not captured). `desktop_audio_stand_in` and `microphone_stand_in` are true while the default stands in for a chosen device that was missing when the engine started
+
+### `audio.select`
+captures another device from now on, without stopping anything, and remembers it for the next start
+
+- params: `{"kind": "microphone", "id": "<an id from audio.list, \"default\" or \"\">"}`
+- result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting what is already chosen changes nothing and sends no event
 
 ### `buffer.arm`
 starts the replay buffer. the reply comes once the encoders have started, which can take a moment
@@ -154,6 +168,8 @@ stops the recording, ending with `recording.stopped` once the file is closed
 | `12003` | the recording failed to start; the message says why |
 | `13001` | there is no such monitor to capture |
 | `13002` | what is captured can't be changed, because the engine started with no monitor to capture |
+| `14001` | there is no such audio device |
+| `14002` | what is captured can't be changed, because the engine has no audio capture |
 
 `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
@@ -181,6 +197,11 @@ a recording started, after `recording.start` succeeded and its reply was sent
 another monitor is captured from now on, after `monitor.select`
 
 - params: `{"id": "\\\\?\\DISPLAY#..."}`
+
+### `audio.changed`
+another audio device is captured from now on, after `audio.select`
+
+- params: `{"kind": "microphone", "id": "default"}`
 
 ### `buffer.stopped`
 the replay buffer stopped, after `buffer.disarm` or on its own

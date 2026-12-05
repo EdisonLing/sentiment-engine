@@ -39,6 +39,16 @@ public:
         selected_monitor = id;
     }
 
+    // returns the devices below
+    std::vector<core::AudioDevice> audio_devices(core::AudioKind) const override { return audio_list; }
+
+    // notes the choice, or throws
+    void select_audio_device(core::AudioKind kind, const std::string& id) override
+    {
+        act("select_audio_device");
+        selected_audio = {kind, id};
+    }
+
     // returns the status below
     core::EngineStatus status() const override { return engine_status; }
 
@@ -53,6 +63,8 @@ public:
     core::EngineStatus engine_status;
     std::vector<core::Monitor> monitor_list;
     std::string selected_monitor;
+    std::vector<core::AudioDevice> audio_list;
+    std::optional<std::pair<core::AudioKind, std::string>> selected_audio;
     core::EngineListener* listener = nullptr;
     // runs inside every call, before it ends, to simulate an event that comes from another thread
     // while a command is being handled

@@ -44,6 +44,14 @@ public:
         }
     }
 
+    // passes the device on
+    void on_audio_device_changed(AudioKind kind, const std::string& id) override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_audio_device_changed(kind, id);
+        }
+    }
+
     // passes the save on
     void on_clip_save_started() override
     {

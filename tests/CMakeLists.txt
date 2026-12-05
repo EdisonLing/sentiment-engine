@@ -64,6 +64,7 @@ sentiment_add_layer_tests(platform
         hotkey_test.cpp
         instance_lock_test.cpp
         login_item_test.cpp
+        audio_devices_test.cpp
         monitors_test.cpp
         process_test.cpp
         program_log_test.cpp
@@ -175,6 +176,7 @@ sentiment_add_layer_tests(config
 # fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
 sentiment_add_layer_tests(obs
     SOURCES
+        audio_choice_test.cpp
         clip_save_lifecycle_test.cpp
         encoder_choice_test.cpp
         monitor_choice_test.cpp

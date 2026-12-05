@@ -69,6 +69,12 @@ public:
     // switches the capture and reports it; see core::Engine
     void select_monitor(const std::string& id) override;
 
+    // asks the audio capture; without one there is nothing to list
+    std::vector<core::AudioDevice> audio_devices(core::AudioKind kind) const override;
+
+    // switches the device and reports it
+    void select_audio_device(core::AudioKind kind, const std::string& id) override;
+
     // both outputs' state, whether a save is running and the captured monitor
     core::EngineStatus status() const override;
 

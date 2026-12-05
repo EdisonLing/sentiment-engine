@@ -274,6 +274,30 @@ TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
     EXPECT_TRUE(listener.buffer_stops().empty());
 }
 
+// guards against: Windows's ids not being what libobs opens, or a switch that stops the buffer
+// expected: each listed device, none and the default can be selected while the buffer stays armed
+// how: arm and walk through every device of both kinds on this machine
+TEST(ObsEngineLiveTest, SwitchesAudioDevicesWhileTheBufferStaysArmed)
+{
+    const ObsContext context{VideoSettings{}};
+    ObsEngine engine{make_libobs_output_factories(context, LibobsSettings{})};
+    engine.arm_buffer();
+    for (const auto kind : {sentiment::core::AudioKind::desktop, sentiment::core::AudioKind::microphone}) {
+        std::vector<std::string> ids{""};
+        for (const sentiment::core::AudioDevice& device : engine.audio_devices(kind)) {
+            ids.push_back(device.id);
+        }
+        ids.push_back("default");
+        for (const std::string& id : ids) {
+            engine.select_audio_device(kind, id);
+            std::this_thread::sleep_for(std::chrono::milliseconds{300});
+        }
+        EXPECT_THROW(engine.select_audio_device(kind, "no such device"), sentiment::core::EngineError);
+    }
+    EXPECT_EQ(engine.status().buffer, sentiment::core::OutputState::active);
+    EXPECT_EQ(engine.status().microphone, "default");
+}
+
 // an engine whose saved monitor is unplugged must still start, and say that it records another
 TEST(ObsEngineLiveTest, CapturesThePrimaryMonitorWhenTheChosenOneIsMissing)
 {

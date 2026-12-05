@@ -26,6 +26,38 @@ struct EngineStatus {
     std::string monitor;
     // the captured monitor stands in for a chosen one that wasn't there
     bool monitor_stand_in = false;
+    // what is captured of each kind of audio: a device's id, kDefaultAudioDevice or kNoAudioDevice
+    std::string desktop_audio{};
+    std::string microphone{};
+    // Windows's default device stands in for a chosen one that wasn't there
+    bool desktop_audio_stand_in = false;
+    bool microphone_stand_in = false;
+};
+
+// the two sources of sound in a recording
+enum class AudioKind {
+    // what the speakers or headphones play
+    desktop,
+    microphone,
+};
+
+// the device id that follows whatever Windows's default is
+inline constexpr const char* kDefaultAudioDevice = "default";
+// the device id that captures nothing of that kind
+inline constexpr const char* kNoAudioDevice = "";
+
+// an audio device that can be captured
+struct AudioDevice {
+    // stays the same across restarts
+    std::string id;
+    // the name Windows shows; may be empty
+    std::string name;
+    // whether it is Windows's default
+    bool is_default = false;
+    // whether it is the one chosen by its id (following the default doesn't count)
+    bool captured = false;
+
+    bool operator==(const AudioDevice&) const = default;
 };
 
 // a monitor that can be captured

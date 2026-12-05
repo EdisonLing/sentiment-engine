@@ -77,6 +77,7 @@ target_include_directories(sentiment-core INTERFACE src)
 target_compile_features(sentiment-core INTERFACE cxx_std_20)
 
 add_library(sentiment-platform STATIC
+    src/platform/audio_devices_windows.cpp
     src/platform/filesystem_windows.cpp
     src/platform/hotkey_windows.cpp
     src/platform/instance_lock_windows.cpp
@@ -206,6 +207,7 @@ if(WIN32)
 endif()
 
 add_library(sentiment-obs STATIC
+    src/obs/audio_choice.cpp
     src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp
     src/obs/clip_save_lifecycle.cpp

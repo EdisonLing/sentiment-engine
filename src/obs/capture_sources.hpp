@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "core/engine_types.hpp"
+
 #include <cstddef>
 #include <memory>
 #include <mutex>
@@ -45,7 +47,9 @@ struct CaptureSettings {
     // the id of the monitor to capture (platform::MonitorInfo::id), which wins over the index;
     // empty to go by the index
     std::string monitor_id;
-    // the microphone's WASAPI device id, "default" for the default one, empty for no microphone
+    // the WASAPI device ids of what the speakers play and of the microphone: "default" for
+    // Windows's default one, empty for none
+    std::string desktop_audio_device_id = "default";
     std::string microphone_device_id = "default";
 };
 
@@ -102,7 +106,35 @@ public:
     // throws std::logic_error for black video, which has no capture to point
     bool select_monitor(const std::string& id);
 
+    // what is captured of this kind: a device's id, "default", or empty for none
+    std::string audio_device(core::AudioKind kind) const;
+
+    // whether the default stands in for a chosen device that wasn't there at the start; false
+    // once a device of that kind has been selected
+    bool audio_standing_in(core::AudioKind kind) const;
+
+    // captures another device of this kind while libobs keeps running; false if it already was
+    // the choice. the id must be one that is there, "default" or empty
+    bool select_audio_device(core::AudioKind kind, const std::string& id);
+
 private:
+    // one of the two sounds that are captured
+    struct Audio {
+        // empty while nothing of this kind is captured
+        SourcePtr source;
+        std::string device_id;
+        bool standing_in = false;
+    };
+
+    // the state of one kind
+    Audio& audio(core::AudioKind kind);
+
+    // the same, to read
+    const Audio& audio(core::AudioKind kind) const;
+
+    // creates, repoints or removes the kind's source so it captures the id
+    void point_audio(core::AudioKind kind, const std::string& id);
+
     // the monitor, scaled to fit the video canvas inside this scene; both empty for black video
     SourcePtr video_;
     ScenePtr scene_;
@@ -110,8 +142,10 @@ private:
     mutable std::mutex monitor_mutex_;
     std::string monitor_id_;
     bool standing_in_ = false;
-    SourcePtr desktop_audio_;
-    SourcePtr microphone_;
+    // guards the audio state, which any thread may read or change
+    mutable std::mutex audio_mutex_;
+    Audio desktop_audio_;
+    Audio microphone_;
 };
 
 } // namespace sentiment::obs

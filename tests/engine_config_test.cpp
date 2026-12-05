@@ -80,6 +80,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "fps": 120,
         "monitor_index": 2,
         "monitor_id": "\\\\?\\DISPLAY#ABC",
+        "desktop_audio_device_id": "speakers",
         "microphone_device_id": "abc",
         "missing_video": "black_video",
         "black_video_files": "extract_audio",
@@ -99,6 +100,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.video.fps, 120u);
     EXPECT_EQ(config.libobs.capture.monitor_index, 2u);
     EXPECT_EQ(config.libobs.capture.monitor_id, R"(\\?\DISPLAY#ABC)");
+    EXPECT_EQ(config.libobs.capture.desktop_audio_device_id, "speakers");
     EXPECT_EQ(config.libobs.capture.microphone_device_id, "abc");
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::black_video);
     EXPECT_EQ(config.libobs.capture.black_video_files, BlackVideoFiles::extract_audio);
@@ -282,4 +284,17 @@ TEST(EngineConfigTest, SavesTheChosenMonitorWithoutLosingOtherEdits)
     std::ofstream{path, std::ios::binary} << broken;
     EXPECT_THROW(sentiment::config::save_monitor_id(path, "other"), ConfigError);
     EXPECT_EQ(read_text(path), broken);
+}
+
+TEST(EngineConfigFileTest, SavesTheAudioDeviceUnderItsKindsKey)
+{
+    const sentiment::test::TempDirectory temp;
+    const auto path = temp.path() / "engine-config.json";
+    std::ofstream{path, std::ios::binary} << R"({"buffer_length_seconds": 12})";
+    sentiment::config::save_audio_device_id(path, sentiment::core::AudioKind::desktop, "speakers");
+    sentiment::config::save_audio_device_id(path, sentiment::core::AudioKind::microphone, "");
+    const auto saved = sentiment::config::load_or_create_config(path, sentiment::config::EngineConfig{});
+    EXPECT_EQ(saved.libobs.capture.desktop_audio_device_id, "speakers");
+    EXPECT_EQ(saved.libobs.capture.microphone_device_id, "");
+    EXPECT_EQ(saved.libobs.buffer_length, std::chrono::seconds{12});
 }

@@ -26,6 +26,9 @@ public:
     // monitor.changed
     void on_monitor_changed(const std::string& id) override;
 
+    // audio.changed
+    void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;
+
     // clip.saving
     void on_clip_save_started() override;
 

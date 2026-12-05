@@ -172,6 +172,9 @@ int main()
         // a monitor chosen while running is also the one captured next time
         sentiment::ipc::Translator translator{engine, shut_down, [&config_path](const std::string& id) {
                                                   sentiment::config::save_monitor_id(config_path, id);
+                                              },
+                                              [&config_path](sentiment::core::AudioKind kind, const std::string& id) {
+                                                  sentiment::config::save_audio_device_id(config_path, kind, id);
                                               }};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 

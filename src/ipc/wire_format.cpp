@@ -63,6 +63,12 @@ std::string_view output_state_name(core::OutputState state)
     return "stopped";
 }
 
+// the two names docs/protocol.md lists
+std::string_view audio_kind_name(core::AudioKind kind)
+{
+    return kind == core::AudioKind::desktop ? "desktop" : "microphone";
+}
+
 // a request without an id, which JSON-RPC defines as a notification
 std::string notification(std::string_view method, boost::json::object params)
 {
