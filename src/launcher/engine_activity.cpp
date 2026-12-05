@@ -29,6 +29,9 @@ void EngineActivity::on_connected(const json::value& status)
     const std::lock_guard lock{mutex_};
     activity_ = Activity{true, text_of(status, "buffer") == "active", text_of(status, "recording") == "active",
                          std::string{text_of(status, "monitor")}};
+    const json::object* fields = status.if_object();
+    const json::value* stand_in = fields != nullptr ? fields->if_contains("monitor_stand_in") : nullptr;
+    activity_.monitor_stand_in = stand_in != nullptr && stand_in->is_bool() && stand_in->get_bool();
 }
 
 // forgets everything, so nothing stale is shown for the next engine
@@ -58,6 +61,7 @@ void EngineActivity::on_event(const json::value& notification)
         const json::value* params = notification.as_object().if_contains("params");
         if (params != nullptr) {
             activity_.monitor = std::string{text_of(*params, "id")};
+            activity_.monitor_stand_in = false;
         }
     }
 }

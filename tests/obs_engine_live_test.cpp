@@ -274,6 +274,21 @@ TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
     EXPECT_TRUE(listener.buffer_stops().empty());
 }
 
+// an engine whose saved monitor is unplugged must still start, and say that it records another
+TEST(ObsEngineLiveTest, CapturesThePrimaryMonitorWhenTheChosenOneIsMissing)
+{
+    LibobsSettings settings;
+    settings.capture.monitor_id = "no such monitor";
+    const ObsContext context{VideoSettings{}};
+    ObsEngine engine{make_libobs_output_factories(context, settings)};
+    EXPECT_TRUE(engine.status().monitor_stand_in);
+    bool primary_captured = false;
+    for (const sentiment::core::Monitor& monitor : engine.monitors()) {
+        primary_captured = primary_captured || (monitor.primary && monitor.captured);
+    }
+    EXPECT_TRUE(primary_captured);
+}
+
 // number of files in the folder, 0 if it doesn't exist
 std::size_t files_in(const std::filesystem::path& folder)
 {

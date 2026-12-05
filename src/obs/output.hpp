@@ -91,6 +91,9 @@ public:
     // the id of the monitor being captured, empty when none is
     virtual std::string current() const = 0;
 
+    // whether the captured monitor stands in for a chosen one that isn't there
+    virtual bool standing_in() const = 0;
+
     // captures this monitor from now on; false if it already was. throws core::EngineError with
     // unknown_monitor or monitor_not_switchable
     virtual bool select(const std::string& id) = 0;

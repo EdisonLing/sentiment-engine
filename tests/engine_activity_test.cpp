@@ -69,3 +69,12 @@ TEST(EngineActivityTest, FollowsTheCapturedMonitor)
     activity.on_event(json::object{{"method", "monitor.changed"}, {"params", json::object{{"id", "b"}}}});
     EXPECT_EQ(activity.current().monitor, "b");
 }
+
+TEST(EngineActivityTest, KnowsWhenAnotherMonitorStandsInForTheChosenOne)
+{
+    EngineActivity activity;
+    activity.on_connected(json::object{{"monitor", "a"}, {"monitor_stand_in", true}});
+    EXPECT_TRUE(activity.current().monitor_stand_in);
+    activity.on_event(json::object{{"method", "monitor.changed"}, {"params", json::object{{"id", "b"}}}});
+    EXPECT_FALSE(activity.current().monitor_stand_in);
+}

@@ -190,9 +190,10 @@ core::EngineStatus ObsEngine::status() const
 {
     // asked first: the capture locks for itself, so the engine's lock isn't held around it
     std::string monitor = factories_.monitors ? factories_.monitors->current() : std::string{};
+    const bool stand_in = factories_.monitors && factories_.monitors->standing_in();
     std::lock_guard lock{mutex_};
     return core::EngineStatus{buffer_.lifecycle.state(), recording_.lifecycle.state(), save_.saving(),
-                              std::move(monitor)};
+                              std::move(monitor), stand_in};
 }
 
 // without a capture there is nothing to list

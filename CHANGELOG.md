@@ -5,7 +5,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Added
 - `sentiment-ctl watch`, which prints the engine's events
-- the captured monitor can be changed while running (`monitor.list`, `monitor.select`, `monitor.changed`), and a `monitor_id` setting remembers it
+- the captured monitor can be changed while running (`monitor.list`, `monitor.select`, `monitor.changed`), and a `monitor_id` setting remembers it (the primary monitor stands in if it is missing at startup)
 - the engine logs its version and the video encoder it uses
 - `sentiment-launcher`: runs the engine and overlay with a tray icon and menu (the icon shows clipping, recording or paused, clipping can be paused and the recorded display chosen), restarts them after a crash, and can start at login
 - log files for the engine and overlay in `%LOCALAPPDATA%\Sentiment\logs`

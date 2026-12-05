@@ -1012,15 +1012,18 @@ class FakeMonitorCapture : public sentiment::obs::MonitorCapture {
 public:
     std::vector<sentiment::core::Monitor> monitors() const override { return {{.id = "a"}, {.id = "b"}}; }
     std::string current() const override { return captured; }
+    bool standing_in() const override { return stand_in; }
     bool select(const std::string& id) override
     {
         if (id != "a" && id != "b") {
             throw EngineError{EngineErrc::unknown_monitor, "no"};
         }
+        stand_in = false;
         return std::exchange(captured, id) != id;
     }
 
     std::string captured = "a";
+    bool stand_in = true;
 };
 
 // guards against: a monitor switch that stops the buffer (losing its footage), or clients not
@@ -1038,8 +1041,10 @@ TEST(ObsEngineMonitorTest, SwitchesTheCaptureWithoutTouchingTheOutputs)
         engine.set_listener(&listener);
         engine.arm_buffer();
         EXPECT_EQ(engine.status().monitor, "a");
+        EXPECT_TRUE(engine.status().monitor_stand_in);
 
         engine.select_monitor("b");
+        EXPECT_FALSE(engine.status().monitor_stand_in);
         engine.select_monitor("b");
         EXPECT_THROW(engine.select_monitor("z"), EngineError);
         EXPECT_EQ(engine.status().monitor, "b");

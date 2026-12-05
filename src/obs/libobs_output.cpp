@@ -52,6 +52,9 @@ public:
     // what the sources are pointed at
     std::string current() const override { return pipeline_->sources.monitor(); }
 
+    // the sources know
+    bool standing_in() const override { return pipeline_->sources.standing_in(); }
+
     // refuses what can't work before touching the capture
     bool select(const std::string& id) override
     {

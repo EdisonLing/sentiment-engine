@@ -90,7 +90,7 @@ stops the engine gracefully: the reply is sent first, then every client is close
 what the engine is doing right now
 
 - params: none
-- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#..."}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected
 
 ### `monitor.list`
 the monitors that can be captured
@@ -105,7 +105,7 @@ captures another monitor from now on, without stopping anything: the buffer keep
 - result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting the monitor already captured changes nothing and sends no event
 - errors: `13001`, `13002`
 
-if the captured monitor is unplugged, the picture is black until it is back; no other monitor is captured in its place
+if the captured monitor is unplugged while the engine runs, the picture is black until it is back. if the chosen one is missing when the engine starts, the primary one is captured instead (see `engine.status`)
 
 ### `buffer.arm`
 starts the replay buffer. the reply comes once the encoders have started, which can take a moment

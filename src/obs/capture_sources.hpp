@@ -93,6 +93,10 @@ public:
     // the id of the monitor being captured, empty for black video
     std::string monitor() const;
 
+    // whether the captured monitor stands in for a chosen one that wasn't there at the start;
+    // false once a monitor has been selected
+    bool standing_in() const;
+
     // points the capture at another monitor while libobs keeps running; the picture follows a
     // frame or two later. false if it already captured it. the id must be one of monitor_ids().
     // throws std::logic_error for black video, which has no capture to point
@@ -105,6 +109,7 @@ private:
     // guards monitor_id_, which any thread may read or change
     mutable std::mutex monitor_mutex_;
     std::string monitor_id_;
+    bool standing_in_ = false;
     SourcePtr desktop_audio_;
     SourcePtr microphone_;
 };

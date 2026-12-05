@@ -7,17 +7,23 @@
 namespace sentiment::obs {
 
 // the id is looked for first; the index only counts when there is no id
-std::optional<std::size_t> choose_monitor(const std::vector<std::string>& ids, const std::string& chosen_id,
-                                          std::size_t index)
+std::optional<MonitorChoice> choose_monitor(const std::vector<std::string>& ids, const std::string& chosen_id,
+                                            std::size_t index, const std::string& primary_id)
 {
-    if (!chosen_id.empty()) {
-        const auto found = std::find(ids.begin(), ids.end(), chosen_id);
-        if (found == ids.end()) {
-            return std::nullopt;
-        }
-        return static_cast<std::size_t>(found - ids.begin());
+    const auto place_of = [&ids](const std::string& id) {
+        return static_cast<std::size_t>(std::find(ids.begin(), ids.end(), id) - ids.begin());
+    };
+    if (chosen_id.empty()) {
+        return index < ids.size() ? std::optional{MonitorChoice{index, false}} : std::nullopt;
     }
-    return index < ids.size() ? std::optional{index} : std::nullopt;
+    if (const std::size_t chosen = place_of(chosen_id); chosen < ids.size()) {
+        return MonitorChoice{chosen, false};
+    }
+    if (ids.empty()) {
+        return std::nullopt;
+    }
+    const std::size_t primary = place_of(primary_id);
+    return MonitorChoice{primary < ids.size() ? primary : 0, true};
 }
 
 } // namespace sentiment::obs

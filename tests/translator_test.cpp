@@ -109,11 +109,11 @@ TEST_F(TranslatorTest, StatusNamesEachState)
 {
     engine_.engine_status = {OutputState::active, OutputState::stopping, true};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null})"));
+              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false})"));
 
     engine_.engine_status = {};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null})"));
+              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false})"));
 }
 
 // guards against: a refusal reaching the client under the wrong code, so it can't tell "already

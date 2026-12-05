@@ -3,6 +3,7 @@
 #include "obs/capture_sources.hpp"
 
 #include "obs/monitor_choice.hpp"
+#include "platform/monitors.hpp"
 
 #include "obs/obs_context.hpp"
 
@@ -123,8 +124,18 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
     }
     const std::string wanted = settings.monitor_id.empty() ? "monitor " + std::to_string(settings.monitor_index)
                                                            : "the chosen monitor (" + settings.monitor_id + ")";
-    if (const auto chosen = choose_monitor(ids, settings.monitor_id, settings.monitor_index)) {
-        monitor_id_ = ids[*chosen];
+    std::string primary;
+    for (const platform::MonitorInfo& info : platform::list_monitors()) {
+        if (info.primary) {
+            primary = info.id;
+        }
+    }
+    if (const auto chosen = choose_monitor(ids, settings.monitor_id, settings.monitor_index, primary)) {
+        monitor_id_ = ids[chosen->index];
+        standing_in_ = chosen->stand_in;
+        if (standing_in_) {
+            blog(LOG_WARNING, "%s isn't connected: capturing the primary monitor instead", wanted.c_str());
+        }
         video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitor_id_);
         scene_ = scene_fitting_canvas(video_.get());
     } else if (settings.missing_video == MissingVideo::fail) {
@@ -171,6 +182,13 @@ std::string CaptureSources::monitor() const
     return monitor_id_;
 }
 
+// read under the same lock as the id
+bool CaptureSources::standing_in() const
+{
+    const std::lock_guard lock{monitor_mutex_};
+    return standing_in_;
+}
+
 // libobs applies the new setting on its next video frame, as when OBS's own setting is changed
 bool CaptureSources::select_monitor(const std::string& id)
 {
@@ -178,6 +196,8 @@ bool CaptureSources::select_monitor(const std::string& id)
         throw std::logic_error{"there is no monitor capture to change"};
     }
     const std::lock_guard lock{monitor_mutex_};
+    // any selection is the user's own choice, also of the monitor standing in
+    standing_in_ = false;
     if (id == monitor_id_) {
         return false;
     }

@@ -17,7 +17,7 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `video_bitrate_kbps` | `8000` | video bitrate. 8000 suits 1080p; for 4K around 25000 to 40000 looks good |
 | `audio_bitrate_kbps` | `160` | audio bitrate |
 | `monitor_index` | `0` | which monitor to capture, counted from 0 in libobs's list; only used while `monitor_id` is empty |
-| `monitor_id` | `""` | the monitor to capture by its Windows device path, which stays the same when others are plugged in or out. the engine writes it when a monitor is chosen. if that monitor isn't there, `missing_video` decides: another monitor is never captured in its place |
+| `monitor_id` | `""` | the monitor to capture by its Windows device path, which stays the same when others are plugged in or out. the engine writes it when a monitor is chosen. if that monitor isn't there when the engine starts, the primary one is captured instead, the launcher says so, and the setting is kept, so the next start finds the monitor again |
 | `microphone_device_id` | `"default"` | the microphone's WASAPI device id, `"default"` for the default one, `""` for no microphone |
 | `missing_video` | `"fail"` | what to do when the monitor can't be captured: `"fail"` refuses to start, `"black_video"` records black frames with the audio |
 | `black_video_files` | `"keep"` | with black video: `"keep"` leaves the MP4 as it is, `"extract_audio"` replaces each clip and recording with an `.m4a` of its audio |

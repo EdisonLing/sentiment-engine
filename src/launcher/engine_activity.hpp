@@ -18,6 +18,8 @@ struct Activity {
     bool recording = false;
     // the id of the monitor being captured; empty if the engine hasn't said
     std::string monitor{};
+    // that monitor stood in for the chosen one when the engine was reached
+    bool monitor_stand_in = false;
 
     bool operator==(const Activity&) const = default;
 };

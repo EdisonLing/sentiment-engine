@@ -119,7 +119,8 @@ boost::json::value Translator::handle_status(const boost::json::value& /*params*
     boost::json::object result{{"buffer", output_state_name(status.buffer)},
                                {"recording", output_state_name(status.recording)},
                                {"saving_clip", status.saving_clip},
-                               {"monitor", nullptr}};
+                               {"monitor", nullptr},
+                               {"monitor_stand_in", status.monitor_stand_in}};
     if (!status.monitor.empty()) {
         result["monitor"] = status.monitor;
     }

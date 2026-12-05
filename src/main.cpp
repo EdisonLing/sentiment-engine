@@ -18,6 +18,7 @@
 #include "platform/filesystem.hpp"
 #include "platform/hotkey.hpp"
 #include "platform/instance_lock.hpp"
+#include "platform/monitors.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
 #include "platform/secure_random.hpp"
@@ -91,11 +92,18 @@ int main()
         std::cout << "video: " << config.video.width << "x" << config.video.height << " at " << config.video.fps
                   << " fps" << std::endl;
         const std::vector<std::string> monitors = sentiment::obs::monitor_names();
-        const std::optional<std::size_t> captured = sentiment::obs::choose_monitor(
-            sentiment::obs::monitor_ids(), config.libobs.capture.monitor_id, config.libobs.capture.monitor_index);
+        const std::vector<std::string> monitor_ids = sentiment::obs::monitor_ids();
+        std::string primary;
+        for (const sentiment::platform::MonitorInfo& monitor : sentiment::platform::list_monitors()) {
+            if (monitor.primary) {
+                primary = monitor.id;
+            }
+        }
+        const auto captured = sentiment::obs::choose_monitor(monitor_ids, config.libobs.capture.monitor_id,
+                                                             config.libobs.capture.monitor_index, primary);
         for (std::size_t i = 0; i < monitors.size(); ++i) {
             std::cout << "monitor " << i << ": " << monitors[i]
-                      << (i == captured ? "  <- captured" : "") << std::endl;
+                      << (captured && i == captured->index ? "  <- captured" : "") << std::endl;
         }
         sentiment::app::ConsoleEngineListener console{std::cout};
         sentiment::obs::ObsEngineSettings engine_settings;

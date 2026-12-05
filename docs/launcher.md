@@ -15,7 +15,7 @@ Start at login is off until you turn it on. it is a per-user entry (no admin rig
 
 pausing stops the replay buffer, which discards what it holds, so nothing from before you resume can be clipped. it doesn't stop a recording, and it isn't remembered: a restarted engine follows `auto_arm` again. the line is missing while there is no engine to ask
 
-**Display** lists your monitors with a mark on the recorded one. choosing another switches at once and nothing is stopped: the buffered footage is kept and a recording carries on, so either may show both monitors in turn. the overlay moves with it, and the choice is saved for next time. the submenu is missing while there is no engine, or one that started with no monitor
+**Display** lists your monitors with a mark on the recorded one. choosing another switches at once and nothing is stopped: the buffered footage is kept and a recording carries on, so either may show both monitors in turn. the overlay moves with it, and the choice is saved for next time. the submenu is missing while there is no engine, or one that started with no monitor. if the chosen display isn't connected when the engine starts, the primary one is recorded and a notification says so
 
 ## the icon
 - red: clipping (the replay buffer is armed)

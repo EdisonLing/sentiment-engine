@@ -24,6 +24,8 @@ struct EngineStatus {
     bool saving_clip = false;
     // the id of the monitor being captured; empty when none is
     std::string monitor;
+    // the captured monitor stands in for a chosen one that wasn't there
+    bool monitor_stand_in = false;
 };
 
 // a monitor that can be captured
