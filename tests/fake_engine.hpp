@@ -29,6 +29,16 @@ public:
         return core::RecordingInfo{recording_path};
     }
 
+    // returns the monitors below
+    std::vector<core::Monitor> monitors() const override { return monitor_list; }
+
+    // notes the id, or throws
+    void select_monitor(const std::string& id) override
+    {
+        act("select_monitor");
+        selected_monitor = id;
+    }
+
     // returns the status below
     core::EngineStatus status() const override { return engine_status; }
 
@@ -41,6 +51,8 @@ public:
     std::optional<core::EngineError> failure;
     std::filesystem::path recording_path = "C:\\Videos\\recording.mp4";
     core::EngineStatus engine_status;
+    std::vector<core::Monitor> monitor_list;
+    std::string selected_monitor;
     core::EngineListener* listener = nullptr;
     // runs inside every call, before it ends, to simulate an event that comes from another thread
     // while a command is being handled

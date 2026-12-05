@@ -90,7 +90,22 @@ stops the engine gracefully: the reply is sent first, then every client is close
 what the engine is doing right now
 
 - params: none
-- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#..."}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is
+
+### `monitor.list`
+the monitors that can be captured
+
+- params: none
+- result: `[{"id": "\\\\?\\DISPLAY#...", "name": "DELL G2723H", "width": 1920, "height": 1080, "primary": false, "captured": true}]`. `id` is the monitor's Windows device interface path, which stays the same when others are plugged in or out; `name` may be empty; the size is in real pixels
+
+### `monitor.select`
+captures another monitor from now on, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show the old monitor and then the new one. the picture follows a frame or two later, scaled to fit the output size. the choice is also saved to the settings file for the next start
+
+- params: `{"id": "\\\\?\\DISPLAY#..."}`
+- result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting the monitor already captured changes nothing and sends no event
+- errors: `13001`, `13002`
+
+if the captured monitor is unplugged, the picture is black until it is back; no other monitor is captured in its place
 
 ### `buffer.arm`
 starts the replay buffer. the reply comes once the encoders have started, which can take a moment
@@ -137,6 +152,8 @@ stops the recording, ending with `recording.stopped` once the file is closed
 | `12001` | a recording is already running |
 | `12002` | no recording is running (or it is already stopping) |
 | `12003` | the recording failed to start; the message says why |
+| `13001` | there is no such monitor to capture |
+| `13002` | what is captured can't be changed, because the engine started with no monitor to capture |
 
 `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
@@ -159,6 +176,11 @@ the replay buffer started, after `buffer.arm` (or the engine's own start-up) suc
 a recording started, after `recording.start` succeeded and its reply was sent
 
 - params: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
+
+### `monitor.changed`
+another monitor is captured from now on, after `monitor.select`
+
+- params: `{"id": "\\\\?\\DISPLAY#..."}`
 
 ### `buffer.stopped`
 the replay buffer stopped, after `buffer.disarm` or on its own

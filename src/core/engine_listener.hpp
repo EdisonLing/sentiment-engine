@@ -4,6 +4,8 @@
 
 #include "core/engine_types.hpp"
 
+#include <string>
+
 namespace sentiment::core {
 
 // receives engine events; every callback has an empty default, so a listener overrides only the
@@ -20,6 +22,9 @@ public:
 
     // a recording started, after start_recording returned; the path is the file being written
     virtual void on_recording_started(const RecordingInfo& /*recording*/) {}
+
+    // another monitor is captured from now on
+    virtual void on_monitor_changed(const std::string& /*id*/) {}
 
     // a clip accepted by save_clip was written
     virtual void on_clip_saved(const ClipInfo& /*clip*/) {}

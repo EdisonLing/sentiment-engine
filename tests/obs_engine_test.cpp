@@ -1007,4 +1007,59 @@ TEST(ObsEngineListenerTest, ReplacingTheListenerWaitsForARunningCallback)
     EXPECT_TRUE(replaced);
 }
 
+// a capture over a list of ids, as the engine drives it
+class FakeMonitorCapture : public sentiment::obs::MonitorCapture {
+public:
+    std::vector<sentiment::core::Monitor> monitors() const override { return {{.id = "a"}, {.id = "b"}}; }
+    std::string current() const override { return captured; }
+    bool select(const std::string& id) override
+    {
+        if (id != "a" && id != "b") {
+            throw EngineError{EngineErrc::unknown_monitor, "no"};
+        }
+        return std::exchange(captured, id) != id;
+    }
+
+    std::string captured = "a";
+};
+
+// guards against: a monitor switch that stops the buffer (losing its footage), or clients not
+// hearing of it
+// expected: the buffer stays armed, status names the new monitor, and one event per real change
+// how: switch an armed engine, choose the same monitor again, then one that doesn't exist
+TEST(ObsEngineMonitorTest, SwitchesTheCaptureWithoutTouchingTheOutputs)
+{
+    auto control = std::make_shared<FakeReplayControl>();
+    auto factories = make_fake_output_factories(control);
+    factories.monitors = std::make_shared<FakeMonitorCapture>();
+    RecordingListener listener;
+    {
+        ObsEngine engine{std::move(factories)};
+        engine.set_listener(&listener);
+        engine.arm_buffer();
+        EXPECT_EQ(engine.status().monitor, "a");
+
+        engine.select_monitor("b");
+        engine.select_monitor("b");
+        EXPECT_THROW(engine.select_monitor("z"), EngineError);
+        EXPECT_EQ(engine.status().monitor, "b");
+        EXPECT_EQ(engine.status().buffer, OutputState::active);
+        EXPECT_EQ(engine.monitors().size(), 2u);
+    }
+    EXPECT_EQ(listener.monitor_changes(), std::vector<std::string>{"b"});
+}
+
+TEST(ObsEngineMonitorTest, RefusesToSwitchWithNoScreenToChoose)
+{
+    ObsEngine engine{make_fake_output_factories(std::make_shared<FakeReplayControl>())};
+    EXPECT_TRUE(engine.monitors().empty());
+    EXPECT_EQ(engine.status().monitor, "");
+    try {
+        engine.select_monitor("a");
+        FAIL() << "expected a refusal";
+    } catch (const EngineError& error) {
+        EXPECT_EQ(error.code(), EngineErrc::monitor_not_switchable);
+    }
+}
+
 } // namespace

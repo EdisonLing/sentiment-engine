@@ -36,6 +36,14 @@ public:
         }
     }
 
+    // passes the monitor on
+    void on_monitor_changed(const std::string& id) override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_monitor_changed(id);
+        }
+    }
+
     // passes the clip on
     void on_clip_saved(const ClipInfo& clip) override
     {

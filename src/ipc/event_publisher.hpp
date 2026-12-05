@@ -23,6 +23,9 @@ public:
     // recording.started
     void on_recording_started(const core::RecordingInfo& recording) override;
 
+    // monitor.changed
+    void on_monitor_changed(const std::string& id) override;
+
     // clip.saved
     void on_clip_saved(const core::ClipInfo& clip) override;
 

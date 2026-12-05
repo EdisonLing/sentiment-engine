@@ -161,7 +161,10 @@ int main()
             };
         signals.async_wait(on_signal);
 
-        sentiment::ipc::Translator translator{engine, shut_down};
+        // a monitor chosen while running is also the one captured next time
+        sentiment::ipc::Translator translator{engine, shut_down, [&config_path](const std::string& id) {
+                                                  sentiment::config::save_monitor_id(config_path, id);
+                                              }};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 
         listener = std::make_shared<sentiment::ipc::Listener>(

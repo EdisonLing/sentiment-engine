@@ -17,6 +17,9 @@ public:
     // prints to the stream, which must outlive this
     explicit ConsoleEngineListener(std::ostream& out);
 
+    // "capturing monitor <id>"
+    void on_monitor_changed(const std::string& id) override;
+
     // "clip saved: <path> (<seconds> s)"
     void on_clip_saved(const core::ClipInfo& clip) override;
 

@@ -2,12 +2,15 @@
 
 #include "obs/libobs_output.hpp"
 
+#include "core/engine_error.hpp"
 #include "obs/audio_extractor.hpp"
 #include "obs/libobs_recording_output.hpp"
 #include "obs/libobs_replay_output.hpp"
+#include "platform/monitors.hpp"
 
 #include <obs.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -19,6 +22,56 @@ CapturePipeline::CapturePipeline(const ObsContext& context, const LibobsSettings
     , encoders{context, settings.encoder}
 {
 }
+
+namespace {
+
+// the pipeline's monitor capture, as the engine drives it
+class LibobsMonitorCapture : public MonitorCapture {
+public:
+    // keeps the pipeline alive as long as it lives
+    explicit LibobsMonitorCapture(std::shared_ptr<CapturePipeline> pipeline)
+        : pipeline_{std::move(pipeline)}
+    {
+    }
+
+    // what libobs can capture, described as Windows describes it
+    std::vector<core::Monitor> monitors() const override
+    {
+        const std::vector<std::string> capturable = monitor_ids();
+        const std::string captured = current();
+        std::vector<core::Monitor> monitors;
+        for (const platform::MonitorInfo& info : platform::list_monitors()) {
+            if (std::find(capturable.begin(), capturable.end(), info.id) != capturable.end()) {
+                monitors.push_back(core::Monitor{info.id, info.name, info.bounds.width, info.bounds.height,
+                                                 info.primary, info.id == captured});
+            }
+        }
+        return monitors;
+    }
+
+    // what the sources are pointed at
+    std::string current() const override { return pipeline_->sources.monitor(); }
+
+    // refuses what can't work before touching the capture
+    bool select(const std::string& id) override
+    {
+        if (!pipeline_->sources.has_video()) {
+            throw core::EngineError{core::EngineErrc::monitor_not_switchable,
+                                    "the engine started with no monitor to capture; set monitor_id in the settings "
+                                    "file and restart it"};
+        }
+        const std::vector<std::string> capturable = monitor_ids();
+        if (std::find(capturable.begin(), capturable.end(), id) == capturable.end()) {
+            throw core::EngineError{core::EngineErrc::unknown_monitor, "there is no such monitor to capture"};
+        }
+        return pipeline_->sources.select_monitor(id);
+    }
+
+private:
+    std::shared_ptr<CapturePipeline> pipeline_;
+};
+
+} // namespace
 
 // releases the data object
 void DataRelease::operator()(obs_data* data) const noexcept
@@ -98,6 +151,7 @@ OutputFactories make_libobs_output_factories(const ObsContext& context, const Li
 {
     auto pipeline = std::make_shared<CapturePipeline>(context, settings);
     OutputFactories factories;
+    factories.monitors = std::make_shared<LibobsMonitorCapture>(pipeline);
     if (!pipeline->sources.has_video() && settings.capture.black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }

@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <string>
 
 namespace sentiment::core {
 
@@ -21,6 +22,23 @@ struct EngineStatus {
     OutputState recording = OutputState::stopped;
     // a clip save was accepted and hasn't finished yet
     bool saving_clip = false;
+    // the id of the monitor being captured; empty when none is
+    std::string monitor;
+};
+
+// a monitor that can be captured
+struct Monitor {
+    // stays the same when other monitors are plugged in or out
+    std::string id;
+    // the name the monitor gives itself; may be empty
+    std::string name;
+    int width = 0;
+    int height = 0;
+    bool primary = false;
+    // whether it is the one being captured
+    bool captured = false;
+
+    bool operator==(const Monitor&) const = default;
 };
 
 // a replay clip written to disk

@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "core/engine_types.hpp"
+
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sentiment::obs {
 
@@ -77,11 +80,29 @@ using RecordingOutputFactory =
 using FinishFile = std::function<std::filesystem::path(const std::filesystem::path& file)>;
 
 // how the engine creates its outputs; an empty factory means that output isn't available
+// the screen the outputs record, which can be changed while they run. safe to use from any thread
+class MonitorCapture {
+public:
+    virtual ~MonitorCapture() = default;
+
+    // the monitors that can be captured, the captured one marked
+    virtual std::vector<core::Monitor> monitors() const = 0;
+
+    // the id of the monitor being captured, empty when none is
+    virtual std::string current() const = 0;
+
+    // captures this monitor from now on; false if it already was. throws core::EngineError with
+    // unknown_monitor or monitor_not_switchable
+    virtual bool select(const std::string& id) = 0;
+};
+
 struct OutputFactories {
     ReplayOutputFactory replay;
     RecordingOutputFactory recording;
     // empty if finished files are reported as they are
     FinishFile finish_file;
+    // empty if there is no screen to choose
+    std::shared_ptr<MonitorCapture> monitors;
 };
 
 } // namespace sentiment::obs

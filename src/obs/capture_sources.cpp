@@ -124,7 +124,8 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
     const std::string wanted = settings.monitor_id.empty() ? "monitor " + std::to_string(settings.monitor_index)
                                                            : "the chosen monitor (" + settings.monitor_id + ")";
     if (const auto chosen = choose_monitor(ids, settings.monitor_id, settings.monitor_index)) {
-        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", ids[*chosen]);
+        monitor_id_ = ids[*chosen];
+        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitor_id_);
         scene_ = scene_fitting_canvas(video_.get());
     } else if (settings.missing_video == MissingVideo::fail) {
         throw std::runtime_error{wanted + " can't be captured: libobs found " + std::to_string(monitors.size()) +
@@ -161,6 +162,31 @@ CaptureSources::~CaptureSources()
 bool CaptureSources::has_video() const
 {
     return video_ != nullptr;
+}
+
+// a copy, so the caller holds no lock
+std::string CaptureSources::monitor() const
+{
+    const std::lock_guard lock{monitor_mutex_};
+    return monitor_id_;
+}
+
+// libobs applies the new setting on its next video frame, as when OBS's own setting is changed
+bool CaptureSources::select_monitor(const std::string& id)
+{
+    if (!video_) {
+        throw std::logic_error{"there is no monitor capture to change"};
+    }
+    const std::lock_guard lock{monitor_mutex_};
+    if (id == monitor_id_) {
+        return false;
+    }
+    obs_data_t* data = obs_data_create();
+    obs_data_set_string(data, "monitor_id", id.c_str());
+    obs_source_update(video_.get(), data);
+    obs_data_release(data);
+    monitor_id_ = id;
+    return true;
 }
 
 } // namespace sentiment::obs

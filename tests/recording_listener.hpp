@@ -30,6 +30,20 @@ public:
         order_.push_back("recording.started");
     }
 
+    // keeps the monitor
+    void on_monitor_changed(const std::string& id) override
+    {
+        const std::lock_guard lock{mutex_};
+        monitor_changes_.push_back(id);
+    }
+
+    // the monitors reported so far
+    std::vector<std::string> monitor_changes() const
+    {
+        const std::lock_guard lock{mutex_};
+        return monitor_changes_;
+    }
+
     // keeps the clip
     void on_clip_saved(const core::ClipInfo& clip) override
     {
@@ -114,6 +128,7 @@ public:
 private:
     std::vector<std::string> order_;
     int buffers_armed_ = 0;
+    std::vector<std::string> monitor_changes_;
     std::vector<core::RecordingInfo> recordings_started_;
     mutable std::mutex mutex_;
     std::vector<std::pair<core::RecordingInfo, core::StopReason>> recordings_;

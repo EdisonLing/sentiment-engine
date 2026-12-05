@@ -32,13 +32,18 @@ inline constexpr int kClipSaveInProgress = 11004;
 inline constexpr int kAlreadyRecording = 12001;
 inline constexpr int kNotRecording = 12002;
 inline constexpr int kRecordingStartFailed = 12003;
+inline constexpr int kUnknownMonitor = 13001;
+inline constexpr int kMonitorNotSwitchable = 13002;
 
 // turns client messages into engine calls and replies
 class Translator {
 public:
     // registers every engine command with the dispatcher; the engine must outlive the translator.
-    // request_shutdown starts a graceful engine shutdown and must return without waiting for it
-    Translator(core::Engine& engine, std::function<void()> request_shutdown);
+    // request_shutdown starts a graceful engine shutdown and must return without waiting for it.
+    // remember_monitor keeps a chosen monitor for the next start and throws if it can't; may be
+    // left empty, which keeps nothing
+    Translator(core::Engine& engine, std::function<void()> request_shutdown,
+               std::function<void(const std::string&)> remember_monitor = {});
 
     // handlers capture this, so copying would leave them pointing at the original
     Translator(const Translator&) = delete;
@@ -58,6 +63,12 @@ private:
     // engine.status: what the buffer and the recording are doing
     boost::json::value handle_status(const boost::json::value& params);
 
+    // monitor.list: the monitors that can be captured
+    boost::json::value handle_monitor_list(const boost::json::value& params);
+
+    // monitor.select: captures another monitor and remembers it
+    boost::json::value handle_monitor_select(const boost::json::value& params);
+
     // buffer.arm
     boost::json::value handle_buffer_arm(const boost::json::value& params);
 
@@ -75,6 +86,7 @@ private:
 
     core::Engine& engine_;
     std::function<void()> request_shutdown_;
+    std::function<void(const std::string&)> remember_monitor_;
     JsonRpcDispatcher dispatcher_;
 };
 

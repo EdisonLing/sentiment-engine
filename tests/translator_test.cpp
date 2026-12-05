@@ -109,11 +109,11 @@ TEST_F(TranslatorTest, StatusNamesEachState)
 {
     engine_.engine_status = {OutputState::active, OutputState::stopping, true};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true})"));
+              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null})"));
 
     engine_.engine_status = {};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false})"));
+              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null})"));
 }
 
 // guards against: a refusal reaching the client under the wrong code, so it can't tell "already
@@ -143,4 +143,57 @@ TEST_F(TranslatorTest, MapsEveryEngineRefusalToItsCodeAndMessage)
         EXPECT_EQ(error.at("code"), code) << method;
         EXPECT_EQ(error.at("message"), "the message for the user") << method;
     }
+}
+
+TEST_F(TranslatorTest, ListsTheMonitorsAndNamesTheCapturedOne)
+{
+    engine_.monitor_list = {{"a", "Left", 1920, 1080, false, true}, {"b", "", 3840, 2160, true, false}};
+    engine_.engine_status.monitor = "a";
+    EXPECT_EQ(call("monitor.list").at("result"), json::parse(R"([
+        {"id": "a", "name": "Left", "width": 1920, "height": 1080, "primary": false, "captured": true},
+        {"id": "b", "name": "", "width": 3840, "height": 2160, "primary": true, "captured": false}])"));
+    EXPECT_EQ(call("engine.status").at("result").at("monitor"), "a");
+}
+
+// guards against: a choice that is lost at the next start, or one that was refused being saved and
+// stopping the engine from starting
+// expected: a switch is remembered; a failure to remember is reported while the switch stands; a
+// refused switch and bad params remember nothing
+// how: select through a translator whose memory can be made to fail
+TEST(TranslatorMonitorTest, RemembersOnlyASwitchThatHappened)
+{
+    sentiment::test::FakeEngine engine;
+    std::vector<std::string> remembered;
+    bool refuse = false;
+    const sentiment::ipc::Translator translator{engine, [] {}, [&](const std::string& id) {
+                                                    if (refuse) {
+                                                        throw std::runtime_error{"read only"};
+                                                    }
+                                                    remembered.push_back(id);
+                                                }};
+    const auto select = [&translator](const std::string& params) {
+        std::string reply;
+        translator.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "monitor.select", "params": )" + params + "}",
+                          [&reply](std::string sent) { reply = std::move(sent); });
+        return json::parse(reply);
+    };
+
+    EXPECT_EQ(select(R"({"id": "b"})").at("result"), json::parse(R"({"saved": true})"));
+    EXPECT_EQ(engine.selected_monitor, "b");
+    EXPECT_EQ(remembered, std::vector<std::string>{"b"});
+
+    refuse = true;
+    EXPECT_EQ(select(R"({"id": "c"})").at("result"), json::parse(R"({"saved": false, "problem": "read only"})"));
+    EXPECT_EQ(engine.selected_monitor, "c");
+
+    refuse = false;
+    engine.failure = EngineError{EngineErrc::unknown_monitor, "no"};
+    EXPECT_EQ(select(R"({"id": "d"})").at("error").at("code"), sentiment::ipc::kUnknownMonitor);
+    engine.failure = EngineError{EngineErrc::monitor_not_switchable, "no"};
+    EXPECT_EQ(select(R"({"id": "d"})").at("error").at("code"), sentiment::ipc::kMonitorNotSwitchable);
+    engine.failure.reset();
+    for (const char* params : {"{}", R"({"id": 3})", R"({"id": ""})", "[]"}) {
+        EXPECT_EQ(select(params).at("error").at("code"), sentiment::ipc::kInvalidParams) << params;
+    }
+    EXPECT_EQ(remembered, std::vector<std::string>{"b"});
 }

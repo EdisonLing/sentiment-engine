@@ -56,6 +56,12 @@ ConsoleEngineListener::ConsoleEngineListener(std::ostream& out) : out_{out}
 {
 }
 
+// the id, which is what the settings file holds
+void ConsoleEngineListener::on_monitor_changed(const std::string& id)
+{
+    print("capturing monitor " + id);
+}
+
 // the path and the length of the clip
 void ConsoleEngineListener::on_clip_saved(const core::ClipInfo& clip)
 {

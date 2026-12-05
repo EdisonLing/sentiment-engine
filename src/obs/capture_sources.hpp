@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -89,10 +90,21 @@ public:
     // whether a monitor is being captured; false means black frames
     bool has_video() const;
 
+    // the id of the monitor being captured, empty for black video
+    std::string monitor() const;
+
+    // points the capture at another monitor while libobs keeps running; the picture follows a
+    // frame or two later. false if it already captured it. the id must be one of monitor_ids().
+    // throws std::logic_error for black video, which has no capture to point
+    bool select_monitor(const std::string& id);
+
 private:
     // the monitor, scaled to fit the video canvas inside this scene; both empty for black video
     SourcePtr video_;
     ScenePtr scene_;
+    // guards monitor_id_, which any thread may read or change
+    mutable std::mutex monitor_mutex_;
+    std::string monitor_id_;
     SourcePtr desktop_audio_;
     SourcePtr microphone_;
 };

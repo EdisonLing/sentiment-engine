@@ -17,6 +17,10 @@ enum class EngineErrc {
     not_recording,
     // the backend couldn't start an output (e.g. the encoder isn't available)
     start_failed,
+    // no monitor with that id can be captured
+    unknown_monitor,
+    // the engine can't change what it captures, e.g. it started with no monitor
+    monitor_not_switchable,
 };
 
 // thrown by Engine calls; what() is a message safe to show the user

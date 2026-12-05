@@ -63,7 +63,13 @@ public:
     // asks the recording output to stop; it ends with on_recording_stopped
     void stop_recording() override;
 
-    // both outputs' state and whether a save is running
+    // what the capture lists
+    std::vector<core::Monitor> monitors() const override;
+
+    // switches the capture and reports it; see core::Engine
+    void select_monitor(const std::string& id) override;
+
+    // both outputs' state, whether a save is running and the captured monitor
     core::EngineStatus status() const override;
 
     // replaces the listener, once no callback to the old one is running

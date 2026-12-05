@@ -6,6 +6,7 @@
 
 #include <boost/json.hpp>
 
+#include <exception>
 #include <utility>
 
 namespace sentiment::ipc {
@@ -40,6 +41,12 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
         case core::EngineErrc::start_failed:
             code = start_failed_code;
             break;
+        case core::EngineErrc::unknown_monitor:
+            code = kUnknownMonitor;
+            break;
+        case core::EngineErrc::monitor_not_switchable:
+            code = kMonitorNotSwitchable;
+            break;
         }
         throw CommandError{code, error.what()};
     }
@@ -48,9 +55,11 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
 } // namespace
 
 // registers every engine command with the dispatcher
-Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown)
+Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown,
+                       std::function<void(const std::string&)> remember_monitor)
     : engine_{engine}
     , request_shutdown_{std::move(request_shutdown)}
+    , remember_monitor_{std::move(remember_monitor)}
 {
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
@@ -60,6 +69,12 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     });
     dispatcher_.add("engine.status", [this](const boost::json::value& params) {
         return handle_status(params);
+    });
+    dispatcher_.add("monitor.list", [this](const boost::json::value& params) {
+        return handle_monitor_list(params);
+    });
+    dispatcher_.add("monitor.select", [this](const boost::json::value& params) {
+        return handle_monitor_select(params);
     });
     dispatcher_.add("buffer.arm", [this](const boost::json::value& params) {
         return handle_buffer_arm(params);
@@ -101,9 +116,53 @@ boost::json::value Translator::handle_shutdown(const boost::json::value& /*param
 boost::json::value Translator::handle_status(const boost::json::value& /*params*/)
 {
     const core::EngineStatus status = engine_.status();
-    return {{"buffer", output_state_name(status.buffer)},
-            {"recording", output_state_name(status.recording)},
-            {"saving_clip", status.saving_clip}};
+    boost::json::object result{{"buffer", output_state_name(status.buffer)},
+                               {"recording", output_state_name(status.recording)},
+                               {"saving_clip", status.saving_clip},
+                               {"monitor", nullptr}};
+    if (!status.monitor.empty()) {
+        result["monitor"] = status.monitor;
+    }
+    return result;
+}
+
+// each monitor with what a person needs to tell them apart
+boost::json::value Translator::handle_monitor_list(const boost::json::value& /*params*/)
+{
+    boost::json::array monitors;
+    for (const core::Monitor& monitor : engine_.monitors()) {
+        monitors.push_back({{"id", monitor.id},
+                            {"name", monitor.name},
+                            {"width", monitor.width},
+                            {"height", monitor.height},
+                            {"primary", monitor.primary},
+                            {"captured", monitor.captured}});
+    }
+    return monitors;
+}
+
+// the switch happens even if the choice can't be remembered, and the reply says which it was
+boost::json::value Translator::handle_monitor_select(const boost::json::value& params)
+{
+    const boost::json::object* fields = params.if_object();
+    const boost::json::value* id = fields != nullptr ? fields->if_contains("id") : nullptr;
+    if (id == nullptr || !id->is_string() || id->get_string().empty()) {
+        throw CommandError{kInvalidParams, "params must be {\"id\": \"<monitor id>\"}"};
+    }
+    const std::string chosen{id->get_string()};
+    // no output starts here, so the start_failed code is never used
+    run_engine_call(kInternalError, [&] {
+        engine_.select_monitor(chosen);
+        return boost::json::value{nullptr};
+    });
+    if (remember_monitor_) {
+        try {
+            remember_monitor_(chosen);
+        } catch (const std::exception& error) {
+            return {{"saved", false}, {"problem", error.what()}};
+        }
+    }
+    return {{"saved", true}};
 }
 
 // arming may take a moment while the encoders start

@@ -19,6 +19,7 @@
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace std::chrono_literals;
 using sentiment::core::OutputState;
@@ -219,6 +220,55 @@ TEST(ObsEngineLiveTest, SavedClipShowsTheScreenAtTheConfiguredSize)
     EXPECT_EQ(frame.width, 1280);
     EXPECT_EQ(frame.height, 720);
     EXPECT_GT(frame.luma_deviation, 3.0) << "the frame looks flat: mean luma " << frame.mean_luma;
+}
+
+// guards against: a switch that stops the buffer, loses the picture for good or isn't followed by
+// libobs at all
+// expected: the armed buffer survives the switch and saves, and a recording started after it shows
+// a real picture
+// how: arm, switch to each other monitor in turn, and record from each. needs two monitors with
+// something on them
+TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
+{
+    SKIP_WITHOUT_INTERACTIVE_DESKTOP();
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
+    const ObsContext context{VideoSettings{1280, 720, 30}};
+    ObsEngineSettings engine_settings;
+    engine_settings.recordings_directory = folder.path();
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+    engine.set_listener(&listener);
+    const std::vector<sentiment::core::Monitor> monitors = engine.monitors();
+    if (monitors.size() < 2) {
+        GTEST_SKIP() << "only one monitor to capture";
+    }
+    engine.arm_buffer();
+    std::this_thread::sleep_for(2s);
+
+    std::size_t switches = 0;
+    for (const sentiment::core::Monitor& monitor : monitors) {
+        if (monitor.captured) {
+            continue;
+        }
+        engine.select_monitor(monitor.id);
+        ++switches;
+        EXPECT_EQ(engine.status().monitor, monitor.id);
+        std::this_thread::sleep_for(2s);
+        engine.start_recording();
+        std::this_thread::sleep_for(1s);
+        engine.stop_recording();
+        ASSERT_TRUE(wait_for([&] { return listener.recordings().size() == switches; }));
+        const auto frame = sentiment::test::read_first_frame_stats(listener.recordings().back().first.path);
+        EXPECT_GT(frame.luma_deviation, 3.0) << monitor.name << " looks flat: mean luma " << frame.mean_luma;
+    }
+    EXPECT_EQ(engine.status().buffer, OutputState::active);
+    engine.save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+    EXPECT_EQ(listener.clips().size(), 1u);
+    EXPECT_TRUE(wait_for([&] { return listener.monitor_changes().size() == switches; }));
+    EXPECT_TRUE(listener.buffer_stops().empty());
 }
 
 // number of files in the folder, 0 if it doesn't exist

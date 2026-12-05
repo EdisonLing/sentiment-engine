@@ -84,3 +84,9 @@ TEST_F(EventPublisherTest, SendsPathsAsUtf8)
     EXPECT_EQ(sent(0).at("params").at("path"), "C:\\Videos\\cl\xC3\xAF"
                                                "p.mp4");
 }
+
+TEST_F(EventPublisherTest, SendsTheMonitorThatIsNowCaptured)
+{
+    publisher_.on_monitor_changed("a");
+    EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "monitor.changed", "params": {"id": "a"}})"));
+}

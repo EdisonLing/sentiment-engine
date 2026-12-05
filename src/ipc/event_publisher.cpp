@@ -28,6 +28,12 @@ void EventPublisher::on_recording_started(const core::RecordingInfo& recording)
     send_(notification("recording.started", {{"path", path_text(recording.path)}}));
 }
 
+// the id of the monitor now captured
+void EventPublisher::on_monitor_changed(const std::string& id)
+{
+    send_(notification("monitor.changed", {{"id", id}}));
+}
+
 // the length goes out in milliseconds
 void EventPublisher::on_clip_saved(const core::ClipInfo& clip)
 {

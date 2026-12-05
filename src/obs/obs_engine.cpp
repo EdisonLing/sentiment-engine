@@ -188,8 +188,28 @@ void ObsEngine::stop_recording()
 // a snapshot under the mutex
 core::EngineStatus ObsEngine::status() const
 {
+    // asked first: the capture locks for itself, so the engine's lock isn't held around it
+    std::string monitor = factories_.monitors ? factories_.monitors->current() : std::string{};
     std::lock_guard lock{mutex_};
-    return core::EngineStatus{buffer_.lifecycle.state(), recording_.lifecycle.state(), save_.saving()};
+    return core::EngineStatus{buffer_.lifecycle.state(), recording_.lifecycle.state(), save_.saving(),
+                              std::move(monitor)};
+}
+
+// without a capture there is nothing to list
+std::vector<core::Monitor> ObsEngine::monitors() const
+{
+    return factories_.monitors ? factories_.monitors->monitors() : std::vector<core::Monitor>{};
+}
+
+// the outputs aren't touched: they record whatever the capture shows
+void ObsEngine::select_monitor(const std::string& id)
+{
+    if (!factories_.monitors) {
+        throw EngineError{EngineErrc::monitor_not_switchable, "the engine has no screen to choose"};
+    }
+    if (factories_.monitors->select(id)) {
+        events_.post([this, id] { notify([&](core::EngineListener& listener) { listener.on_monitor_changed(id); }); });
+    }
 }
 
 // takes the listener lock, so it waits for a callback that is running

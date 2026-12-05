@@ -6,6 +6,9 @@
 #include "core/engine_listener.hpp"
 #include "core/engine_types.hpp"
 
+#include <string>
+#include <vector>
+
 namespace sentiment::core {
 
 // the Sentiment primitives every capture backend provides (engine interface layer); IPC and
@@ -47,6 +50,14 @@ public:
     // async: stops the recording, ending with on_recording_stopped once the file is closed.
     // throws not_recording if no recording is active
     virtual void stop_recording() = 0;
+
+    // the monitors that can be captured
+    virtual std::vector<Monitor> monitors() const = 0;
+
+    // captures this monitor from now on, without stopping any output, so the buffer keeps its
+    // footage and a recording carries on; ends with on_monitor_changed unless it was already the
+    // one captured. throws unknown_monitor or monitor_not_switchable
+    virtual void select_monitor(const std::string& id) = 0;
 
     // what the engine is doing right now; never blocks
     virtual EngineStatus status() const = 0;
