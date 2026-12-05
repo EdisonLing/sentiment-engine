@@ -95,6 +95,16 @@ std::vector<std::string> monitor_names()
     return names;
 }
 
+// the ids of the entries
+std::vector<std::string> monitor_ids()
+{
+    std::vector<std::string> ids;
+    for (MonitorEntry& entry : monitor_entries()) {
+        ids.push_back(std::move(entry.id));
+    }
+    return ids;
+}
+
 // releases the source
 void SourceRelease::operator()(obs_source* source) const noexcept
 {

@@ -4,6 +4,7 @@
 #include "obs/capture_sources.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/obs_context.hpp"
+#include "platform/monitors.hpp"
 
 #include <gtest/gtest.h>
 #include <obs.h>
@@ -258,4 +259,19 @@ TEST(EncoderSetTest, LeavesNothingBehind)
     }
     EXPECT_FALSE(log.contains("were remaining"));
     EXPECT_EQ(bnum_allocs(), allocations_before);
+}
+
+// guards against: the engine and the overlay naming monitors differently, so that a chosen or
+// captured monitor can't be found
+// expected: libobs and platform::list_monitors give the same ids in the same order
+// how: ask both while libobs runs
+TEST(CaptureSourcesTest, NamesMonitorsAsThePlatformDoes)
+{
+    const sentiment::obs::ObsContext context{sentiment::obs::VideoSettings{}};
+    std::vector<std::string> expected;
+    for (const auto& monitor : sentiment::platform::list_monitors()) {
+        expected.push_back(monitor.id);
+    }
+    ASSERT_FALSE(expected.empty());
+    EXPECT_EQ(sentiment::obs::monitor_ids(), expected);
 }

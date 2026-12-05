@@ -64,6 +64,7 @@ sentiment_add_layer_tests(platform
         hotkey_test.cpp
         instance_lock_test.cpp
         login_item_test.cpp
+        monitors_test.cpp
         process_test.cpp
         program_log_test.cpp
         secure_random_test.cpp

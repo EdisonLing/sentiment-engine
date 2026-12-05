@@ -63,6 +63,9 @@ using ScenePtr = std::unique_ptr<obs_scene, SceneRelease>;
 // running
 std::vector<std::string> monitor_names();
 
+// the ids of the same list, which are the ids of platform::list_monitors. libobs must be running
+std::vector<std::string> monitor_ids();
+
 // the screen and audio libobs captures, connected to its video and audio channels so every output
 // and encoder gets them. a device that isn't there (no microphone, no sound output) is skipped:
 // libobs logs it and the rest keeps working
