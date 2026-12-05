@@ -226,15 +226,17 @@ TEST(ObsEngineLiveTest, SavedClipShowsTheScreenAtTheConfiguredSize)
 // libobs at all
 // expected: the armed buffer survives the switch and saves, and a recording started after it shows
 // a real picture
-// how: arm, switch to each other monitor in turn, and record from each. needs two monitors with
-// something on them
+// how: arm, switch to each other monitor in turn, wait for libobs to log that its capture took the
+// new id (a picture alone looks real without any switch), and record from each. needs two monitors
+// with something on them
 TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
 {
     SKIP_WITHOUT_INTERACTIVE_DESKTOP();
     ClipFolder folder;
     LibobsSettings settings;
     settings.clip_directory = folder.path();
-    const ObsContext context{VideoSettings{1280, 720, 30}};
+    LogCapture log;
+    const ObsContext context{VideoSettings{1280, 720, 30}, log.handler()};
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path();
     RecordingListener listener;
@@ -255,6 +257,7 @@ TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
         engine.select_monitor(monitor.id);
         ++switches;
         EXPECT_EQ(engine.status().monitor, monitor.id);
+        EXPECT_TRUE(wait_for([&] { return log.contains("setting_id: " + monitor.id); })) << monitor.name;
         std::this_thread::sleep_for(2s);
         engine.start_recording();
         std::this_thread::sleep_for(1s);
