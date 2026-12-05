@@ -92,6 +92,26 @@ HICON make_icon(IconColour colour)
     return icon;
 }
 
+// builds a menu of the items; each line that can be chosen is added to chosen, and its number is
+// its place there, counted from 1. Windows destroys the submenus with the menu
+HMENU build_menu(const std::vector<MenuItem>& items, std::vector<const MenuItem*>& chosen)
+{
+    const HMENU menu = ::CreatePopupMenu();
+    for (const MenuItem& item : items) {
+        const UINT mark = item.checked ? MF_CHECKED : MF_UNCHECKED;
+        if (item.label.empty()) {
+            ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        } else if (!item.children.empty()) {
+            const HMENU submenu = build_menu(item.children, chosen);
+            ::AppendMenuW(menu, MF_POPUP | MF_STRING, reinterpret_cast<UINT_PTR>(submenu), item.label.c_str());
+        } else {
+            chosen.push_back(&item);
+            ::AppendMenuW(menu, MF_STRING | mark, chosen.size(), item.label.c_str());
+        }
+    }
+    return menu;
+}
+
 // the fields every call about our icon needs
 NOTIFYICONDATAW icon_data(void* window)
 {
@@ -264,20 +284,16 @@ void TrayIcon::notify(const std::wstring& text)
 void TrayIcon::show_menu()
 {
     const std::vector<MenuItem> items = callbacks_.menu();
-    const HMENU menu = ::CreatePopupMenu();
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        const UINT flags = items[i].label.empty() ? MF_SEPARATOR
-                                                  : MF_STRING | (items[i].checked ? MF_CHECKED : MF_UNCHECKED);
-        ::AppendMenuW(menu, flags, i + 1, items[i].label.c_str());
-    }
+    std::vector<const MenuItem*> lines;
+    const HMENU menu = build_menu(items, lines);
     POINT at{};
     ::GetCursorPos(&at);
     ::SetForegroundWindow(handle_of(window_));
     const int chosen = ::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, handle_of(window_),
                                         nullptr);
     ::DestroyMenu(menu);
-    if (chosen > 0 && items[chosen - 1].chosen) {
-        items[chosen - 1].chosen();
+    if (chosen > 0 && lines[chosen - 1]->chosen) {
+        lines[chosen - 1]->chosen();
     }
 }
 

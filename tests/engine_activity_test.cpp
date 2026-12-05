@@ -60,3 +60,12 @@ TEST(EngineActivityTest, KnowsNothingOnceTheEngineIsGone)
     activity.on_event(event("buffer.armed"));
     EXPECT_EQ(activity.current(), Activity{});
 }
+
+TEST(EngineActivityTest, FollowsTheCapturedMonitor)
+{
+    EngineActivity activity;
+    activity.on_connected(json::object{{"monitor", "a"}});
+    EXPECT_EQ(activity.current().monitor, "a");
+    activity.on_event(json::object{{"method", "monitor.changed"}, {"params", json::object{{"id", "b"}}}});
+    EXPECT_EQ(activity.current().monitor, "b");
+}

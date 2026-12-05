@@ -13,6 +13,8 @@ struct MenuItem {
     std::wstring label;
     std::function<void()> chosen;
     bool checked = false;
+    // the lines of a submenu; a line with any opens it instead of being chosen
+    std::vector<MenuItem> children{};
 };
 
 // what colour the dot in the notification area is

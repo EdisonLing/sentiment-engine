@@ -7,8 +7,11 @@
 #include "ipc/json_rpc.hpp"
 #include "ipc/translator.hpp"
 
+#include <boost/json.hpp>
+
 #include <chrono>
 #include <exception>
+#include <tuple>
 #include <utility>
 
 namespace sentiment::launcher {
@@ -21,10 +24,11 @@ constexpr std::chrono::seconds kCommandTimeout{15};
 } // namespace
 
 // a connection of its own for each command, so nothing is held open between them
-void send_engine_command(const std::filesystem::path& discovery_path, const std::string& method)
+boost::json::value send_engine_command(const std::filesystem::path& discovery_path, const std::string& method,
+                                       const boost::json::value& params)
 {
     ipc::EngineClient client{ipc::read_discovery_file(discovery_path), kCommandTimeout};
-    client.call(method);
+    return client.call(method, params);
 }
 
 // stopping the recording first keeps its file whole
@@ -72,11 +76,11 @@ CommandSender::~CommandSender()
 }
 
 // hands the command to the thread
-void CommandSender::send(std::string method)
+void CommandSender::send(std::string method, boost::json::value params)
 {
     {
         const std::lock_guard lock{mutex_};
-        queue_.push_back(std::move(method));
+        queue_.emplace_back(std::move(method), std::move(params));
     }
     changed_.notify_all();
 }
@@ -86,17 +90,27 @@ void CommandSender::run()
 {
     for (;;) {
         std::string method;
+        boost::json::value params;
         {
             std::unique_lock lock{mutex_};
             changed_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
             if (stopping_) {
                 return;
             }
-            method = std::move(queue_.front());
+            std::tie(method, params) = std::move(queue_.front());
             queue_.pop_front();
         }
         try {
-            send_engine_command(discovery_path_, method);
+            const boost::json::value result = send_engine_command(discovery_path_, method, params);
+            // monitor.select succeeds even when the engine couldn't keep the choice
+            const boost::json::object* fields = result.if_object();
+            const boost::json::value* saved = fields != nullptr ? fields->if_contains("saved") : nullptr;
+            if (saved != nullptr && saved->is_bool() && !saved->get_bool()) {
+                const boost::json::value* problem = fields->if_contains("problem");
+                report_("the choice wasn't saved: " +
+                        (problem != nullptr && problem->is_string() ? std::string{problem->get_string()}
+                                                                    : std::string{"unknown reason"}));
+            }
         } catch (const std::exception& error) {
             report_(method + " failed: " + error.what());
         }

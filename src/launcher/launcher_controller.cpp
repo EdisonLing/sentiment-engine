@@ -3,6 +3,7 @@
 #include "launcher/launcher_controller.hpp"
 
 #include <exception>
+#include <filesystem>
 #include <utility>
 
 namespace sentiment::launcher {
@@ -13,6 +14,21 @@ namespace {
 bool alive(const ProgramSupervisor& program)
 {
     return program.state() == ProgramState::running || program.state() == ProgramState::stopping;
+}
+
+// text for Windows from UTF-8
+std::wstring widen(const std::string& text)
+{
+    const std::u8string utf8{reinterpret_cast<const char8_t*>(text.data()), text.size()};
+    return std::filesystem::path{utf8}.wstring();
+}
+
+// "2: DELL G2723H (1920x1080, primary)"; the number tells two of the same model apart
+std::wstring monitor_label(std::size_t number, const platform::MonitorInfo& monitor)
+{
+    const std::wstring name = monitor.name.empty() ? L"Monitor" : widen(monitor.name);
+    return std::to_wstring(number) + L": " + name + L" (" + std::to_wstring(monitor.bounds.width) + L"x" +
+           std::to_wstring(monitor.bounds.height) + (monitor.primary ? L", primary)" : L")");
 }
 
 } // namespace
@@ -103,6 +119,18 @@ IconColour LauncherController::icon_colour(Clock::time_point now) const
     return activity.clipping ? IconColour::red : IconColour::grey;
 }
 
+// listed when the menu opens, so monitors plugged in since are there
+MenuItem LauncherController::display_menu(const Activity& activity) const
+{
+    MenuItem display{L"Display"};
+    for (const platform::MonitorInfo& monitor : actions_.monitors()) {
+        display.children.push_back({monitor_label(display.children.size() + 1, monitor),
+                                    [this, id = monitor.id] { actions_.select_monitor(id); },
+                                    monitor.id == activity.monitor});
+    }
+    return display;
+}
+
 // built each time the menu opens, so the login mark is current
 std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_point()>& now)
 {
@@ -132,6 +160,13 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
     // pausing disarms the buffer; with no engine there is nothing to pause
     const Activity activity = activity_.current();
     if (engine_reachable(activity)) {
+        // an engine that names no monitor has none it can switch
+        if (!activity.monitor.empty()) {
+            if (MenuItem display = display_menu(activity); !display.children.empty()) {
+                // above the separator that follows the recording lines
+                items.insert(items.begin() + 3, std::move(display));
+            }
+        }
         items.insert(items.begin(), activity.clipping
                                         ? MenuItem{L"Pause clipping", command("buffer.disarm")}
                                         : MenuItem{L"Resume clipping", command("buffer.arm")});

@@ -11,6 +11,7 @@
 #include "platform/filesystem.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/login_item.hpp"
+#include "platform/monitors.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
 
@@ -147,7 +148,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                      } else {
                          login.disable();
                      }
-                 }},
+                 },
+             .monitors = [] { return platform::list_monitors(); },
+             .select_monitor =
+                 [&commands](const std::string& id) { commands.send("monitor.select", {{"id", id}}); }},
             report};
 
         // keeps the icon and menu current; declared after what it writes to, so it stops first

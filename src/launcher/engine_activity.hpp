@@ -5,6 +5,7 @@
 #include <boost/json/value.hpp>
 
 #include <mutex>
+#include <string>
 
 namespace sentiment::launcher {
 
@@ -15,6 +16,8 @@ struct Activity {
     // the replay buffer is armed, so a clip can be saved
     bool clipping = false;
     bool recording = false;
+    // the id of the monitor being captured; empty if the engine hasn't said
+    std::string monitor{};
 
     bool operator==(const Activity&) const = default;
 };

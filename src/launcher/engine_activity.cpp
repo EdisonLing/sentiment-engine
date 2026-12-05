@@ -12,13 +12,13 @@ namespace sentiment::launcher {
 
 namespace {
 
-// whether the object has this text under the key
-bool has_text(const json::value& object, std::string_view key, std::string_view expected)
+// the text under a key of an object, or an empty view if it is missing or not text
+std::string_view text_of(const json::value& object, std::string_view key)
 {
     const json::object* fields = object.if_object();
     const json::value* value = fields != nullptr ? fields->if_contains(key) : nullptr;
     const json::string* text = value != nullptr ? value->if_string() : nullptr;
-    return text != nullptr && std::string_view{text->data(), text->size()} == expected;
+    return text != nullptr ? std::string_view{text->data(), text->size()} : std::string_view{};
 }
 
 } // namespace
@@ -27,7 +27,8 @@ bool has_text(const json::value& object, std::string_view key, std::string_view 
 void EngineActivity::on_connected(const json::value& status)
 {
     const std::lock_guard lock{mutex_};
-    activity_ = Activity{true, has_text(status, "buffer", "active"), has_text(status, "recording", "active")};
+    activity_ = Activity{true, text_of(status, "buffer") == "active", text_of(status, "recording") == "active",
+                         std::string{text_of(status, "monitor")}};
 }
 
 // forgets everything, so nothing stale is shown for the next engine
@@ -44,14 +45,20 @@ void EngineActivity::on_event(const json::value& notification)
     if (!activity_.connected) {
         return;
     }
-    if (has_text(notification, "method", "buffer.armed")) {
+    const std::string_view method = text_of(notification, "method");
+    if (method == "buffer.armed") {
         activity_.clipping = true;
-    } else if (has_text(notification, "method", "buffer.stopped")) {
+    } else if (method == "buffer.stopped") {
         activity_.clipping = false;
-    } else if (has_text(notification, "method", "recording.started")) {
+    } else if (method == "recording.started") {
         activity_.recording = true;
-    } else if (has_text(notification, "method", "recording.stopped")) {
+    } else if (method == "recording.stopped") {
         activity_.recording = false;
+    } else if (method == "monitor.changed") {
+        const json::value* params = notification.as_object().if_contains("params");
+        if (params != nullptr) {
+            activity_.monitor = std::string{text_of(*params, "id")};
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 #include "launcher/engine_activity.hpp"
 #include "launcher/program_supervisor.hpp"
 #include "launcher/tray_icon.hpp"
+#include "platform/monitors.hpp"
 
 #include <chrono>
 #include <functional>
@@ -28,6 +29,10 @@ struct LauncherActions {
     std::function<void()> open_logs;
     std::function<bool()> starts_at_login;
     std::function<void(bool on)> set_start_at_login;
+    // the monitors on the desktop
+    std::function<std::vector<platform::MonitorInfo>()> monitors;
+    // asks the engine to capture another one
+    std::function<void(const std::string& id)> select_monitor;
 };
 
 // what the launcher does, without its window: supervises the engine and the overlay, builds the
@@ -68,6 +73,9 @@ public:
     std::vector<MenuItem> menu(const std::function<Clock::time_point()>& now);
 
 private:
+    // the Display submenu: a line per monitor, the captured one marked
+    MenuItem display_menu(const Activity& activity) const;
+
     // whether there is an engine to pause or resume
     bool engine_reachable(const Activity& activity) const;
 

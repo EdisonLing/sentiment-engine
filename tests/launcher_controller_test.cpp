@@ -82,6 +82,7 @@ protected:
     std::vector<std::string> done_;
     std::vector<std::string> reports_;
     bool at_login_ = false;
+    std::vector<sentiment::platform::MonitorInfo> monitors_;
     bool refuse_login_ = false;
     LauncherController controller_{
         engine_,
@@ -97,7 +98,9 @@ protected:
                      throw std::runtime_error{"denied"};
                  }
                  at_login_ = on;
-             }},
+             },
+         .monitors = [this] { return monitors_; },
+         .select_monitor = [this](const std::string& id) { done_.push_back("select " + id); }},
         [this](const std::string& message) { reports_.push_back(message); }};
 };
 
@@ -243,4 +246,27 @@ TEST_F(LauncherControllerTest, OffersToPauseOrResumeOnlyWithAnEngineThere)
     EXPECT_FALSE(has_line(L"Pause clipping"));
     line(L"Resume clipping").chosen();
     EXPECT_EQ(done_, (std::vector<std::string>{"buffer.disarm", "buffer.arm"}));
+}
+
+// guards against: the tick on the wrong monitor, or a line that selects another than it names
+// expected: a numbered line per monitor with the captured one marked, each selecting its own id;
+// no submenu while the engine names no monitor
+// how: report a captured monitor, choose the other line, and then report none
+TEST_F(LauncherControllerTest, OffersTheMonitorsAndMarksTheCapturedOne)
+{
+    monitors_ = {{.id = "a", .name = "Left", .bounds = {-1920, 0, 1920, 1080}},
+                 {.id = "b", .bounds = {0, 0, 3840, 2160}, .primary = true}};
+    controller_.start(kStart);
+    engine_reports("active", "stopped");
+    EXPECT_FALSE(has_line(L"Display"));
+
+    activity_.on_connected(boost::json::object{{"buffer", "active"}, {"monitor", "a"}});
+    const MenuItem display = line(L"Display");
+    ASSERT_EQ(display.children.size(), 2u);
+    EXPECT_EQ(display.children[0].label, L"1: Left (1920x1080)");
+    EXPECT_EQ(display.children[1].label, L"2: Monitor (3840x2160, primary)");
+    EXPECT_TRUE(display.children[0].checked);
+    EXPECT_FALSE(display.children[1].checked);
+    display.children[1].chosen();
+    EXPECT_EQ(done_, std::vector<std::string>{"select b"});
 }
