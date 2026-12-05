@@ -1,11 +1,13 @@
 # Changelog
 what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
 
-## Unreleased
+## 0.2.0 - 2026-12-05
+a tray launcher and display switching. protocol version still 1
 
 ### Added
 - `sentiment-ctl watch`, which prints the engine's events
 - the captured monitor can be changed while running (`monitor.list`, `monitor.select`, `monitor.changed`), and a `monitor_id` setting remembers it (the primary monitor stands in if it is missing at startup)
+- `engine.status` reports the captured monitor (`monitor`, `monitor_stand_in`)
 - the engine logs its version and the video encoder it uses
 - `sentiment-launcher`: runs the engine and overlay with a tray icon and menu (the icon shows clipping, recording or paused, clipping can be paused and the recorded display chosen), restarts them after a crash, and can start at login
 - log files for the engine and overlay in `%LOCALAPPDATA%\Sentiment\logs`
@@ -22,6 +24,16 @@ what changed for users and client authors in each version. versions are `major.m
 - starting a recording or the buffer right after a slow stop could fail without waiting for the old output to close
 - the engine failing to start when a folder name has characters outside the Windows code page
 - connection errors from `sentiment-ctl` showing source file paths and function names
+
+### Known limitations
+- Windows only, and only built from source (no packages yet), with Visual Studio 2026
+- config changes other than the recorded display take effect when the engine restarts
+- unplugging the recorded monitor while running should leave a black picture until it is back; a chosen monitor missing at startup is only looked for again at the next start
+- signing out or shutting down while recording is not verified and may cut the file off: stop the recording first
+- not yet tried by hand: that the chosen display is kept across a restart, the notification for a missing display, opening the settings and logs from the tray, and start at login
+- the overlay doesn't show over exclusive full screen games
+- arming and starting a recording hold up other clients' commands while the encoders start
+- `engine.shutdown` doesn't yet refuse while recording
 
 ## 0.1.0 - 2026-12-03
 first version: headless clipping on Windows, protocol version 1

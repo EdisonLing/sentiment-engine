@@ -27,10 +27,12 @@ the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves
 [docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version
 
 ## Status
-the current version is 0.1.0: headless clipping works. the protocol and config may still change before 1.0.0
+the current version is 0.2.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
 
 not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
+- [ ] choosing the desktop audio and microphone devices from the tray; a "saving" notice as soon as a clip is asked for
+- [ ] later: separate audio tracks, per-app audio, microphone cleanup
 - [ ] packages, including the GPLv3 text and dependency licenses
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound
