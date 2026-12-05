@@ -1,6 +1,11 @@
 # Changelog
 what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
 
+## Unreleased
+
+### Added
+- the overlay shows "Saving clip..." as soon as a clip is asked for (`clip.saving` event)
+
 ## 0.2.0 - 2026-12-05
 a tray launcher and display switching. protocol version still 1
 

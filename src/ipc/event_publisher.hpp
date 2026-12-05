@@ -26,6 +26,9 @@ public:
     // monitor.changed
     void on_monitor_changed(const std::string& id) override;
 
+    // clip.saving
+    void on_clip_save_started() override;
+
     // clip.saved
     void on_clip_saved(const core::ClipInfo& clip) override;
 

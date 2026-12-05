@@ -34,6 +34,12 @@ void EventPublisher::on_monitor_changed(const std::string& id)
     send_(notification("monitor.changed", {{"id", id}}));
 }
 
+// the event has no params
+void EventPublisher::on_clip_save_started()
+{
+    send_(notification("clip.saving", {}));
+}
+
 // the length goes out in milliseconds
 void EventPublisher::on_clip_saved(const core::ClipInfo& clip)
 {

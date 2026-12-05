@@ -26,6 +26,9 @@ public:
     // another monitor is captured from now on
     virtual void on_monitor_changed(const std::string& /*id*/) {}
 
+    // a clip save was accepted by save_clip; on_clip_saved or on_clip_save_failed follows
+    virtual void on_clip_save_started() {}
+
     // a clip accepted by save_clip was written
     virtual void on_clip_saved(const ClipInfo& /*clip*/) {}
 

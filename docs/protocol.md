@@ -122,7 +122,7 @@ stops the replay buffer, ending with `buffer.stopped`
 - errors: `11002`
 
 ### `buffer.save`
-saves the buffered footage as a clip, ending with `clip.saved` or `clip.save_failed`
+saves the buffered footage as a clip, sending `clip.saving` and ending with `clip.saved` or `clip.save_failed`
 
 - params: none
 - result: `null`
@@ -188,6 +188,11 @@ the replay buffer stopped, after `buffer.disarm` or on its own
 - params: `{"reason": "requested"}`
 
 `reason` is one of `requested`, `bad_path` (output folder missing or not writable), `disk_full`, `encoder_failed`, `unsupported` (format or encoder not supported on this machine), `timed_out` (a requested stop never finished, so a recording file may not be complete), `unknown`
+
+### `clip.saving`
+a clip save was accepted, from `buffer.save` or the engine's own hotkey; `clip.saved` or `clip.save_failed` follows
+
+- params: `{}`
 
 ### `clip.saved`
 a clip from `buffer.save` was written

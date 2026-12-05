@@ -235,3 +235,40 @@ TEST(OverlayStateTest, KnowsWhichMonitorIsCaptured)
     state.on_connected(status("active", "stopped"));
     EXPECT_EQ(state.captured_monitor(), "");
 }
+
+// guards against: no sign that the hotkey did anything while the file is written, or a "saving"
+// notice that stays after the save has ended
+// expected: it shows from clip.saving, with no time limit, over an older notice, until the saved
+// or failed event replaces it
+// how: run two saves, one ending each way, and look long after each step
+TEST(OverlayStateTest, ShowsThatAClipIsBeingSavedUntilTheSaveEnds)
+{
+    OverlayState state;
+    state.on_connected(status("active", "stopped"));
+    state.on_event(event("clip.saving"), kStart);
+    ASSERT_TRUE(state.badge(kStart + 60s).notice);
+    EXPECT_EQ(state.badge(kStart + 60s).notice->text, "Saving clip...");
+    EXPECT_FALSE(state.badge(kStart).notice->failure);
+
+    state.on_event(event("clip.saved", R"({"duration_ms": 30000})"), kStart);
+    EXPECT_EQ(state.badge(kStart).notice->text, "Clip saved (30 s)");
+    EXPECT_FALSE(state.badge(kStart + 60s).notice);
+
+    state.on_event(event("clip.saving"), kStart + 1s);
+    EXPECT_EQ(state.badge(kStart + 1s).notice->text, "Saving clip...");
+    state.on_event(event("clip.save_failed", R"({"reason": "timed_out"})"), kStart + 2s);
+    EXPECT_TRUE(state.badge(kStart + 2s).notice->failure);
+    EXPECT_FALSE(state.badge(kStart + 60s).notice);
+}
+
+TEST(OverlayStateTest, ShowsASaveThatWasRunningWhenItConnected)
+{
+    OverlayState state;
+    state.on_connected(json::parse(R"({"buffer": "active", "recording": "stopped", "saving_clip": true})"));
+    ASSERT_TRUE(state.badge(kStart).notice);
+    EXPECT_EQ(state.badge(kStart).notice->text, "Saving clip...");
+
+    state.on_disconnected();
+    state.on_connected(status("active", "stopped"));
+    EXPECT_FALSE(state.badge(kStart).notice);
+}

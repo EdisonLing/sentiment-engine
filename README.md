@@ -31,7 +31,7 @@ the current version is 0.2.0: clipping and recording work, run from the tray. th
 
 not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
-- [ ] choosing the desktop audio and microphone devices from the tray; a "saving" notice as soon as a clip is asked for
+- [ ] choosing the desktop audio and microphone devices from the tray
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
 - [ ] packages, including the GPLv3 text and dependency licenses
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording

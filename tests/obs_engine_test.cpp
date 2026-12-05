@@ -146,6 +146,28 @@ TEST_F(ObsEngineTest, SavesAClipWithOneEvent)
     EXPECT_TRUE(listener_.save_failures().empty());
 }
 
+// guards against: "saving" shown after the clip it announces (and then forever), or for a save
+// that was refused
+// expected: each accepted save reports clip.saving once, ahead of its saved or failed event
+// how: save a clip the output finishes at once, ask for one it never finishes, and ask again while
+// that one runs; compare the order of events
+// note: posting the event after asking the output would still pass, as it would almost always
+// beat the finisher thread that reports the clip; the order in save_clip is what rules that out
+TEST_F(ObsEngineTest, ReportsASaveStartingBeforeItEnds)
+{
+    engine_->arm_buffer();
+    engine_->save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener_.clips().empty(); }));
+
+    control_->answer_save = false;
+    engine_->save_clip();
+    EXPECT_EQ(error_of([&] { engine_->save_clip(); }), EngineErrc::save_in_progress);
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+
+    EXPECT_EQ(listener_.order(), (std::vector<std::string>{"buffer.armed", "clip.saving", "clip.saved",
+                                                           "clip.saving", "clip.save_failed"}));
+}
+
 // guards against: a clip reported with no length, or a clip that can't be read failing the report
 // expected: the clip's duration is the one in its file, and 0 when the file has none
 // how: report a saved file made with a 7 s movie header, then one that doesn't exist

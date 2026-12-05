@@ -44,6 +44,14 @@ public:
         }
     }
 
+    // passes the save on
+    void on_clip_save_started() override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_clip_save_started();
+        }
+    }
+
     // passes the clip on
     void on_clip_saved(const ClipInfo& clip) override
     {

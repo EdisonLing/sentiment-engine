@@ -75,6 +75,8 @@ void OverlayState::on_connected(const json::value& status)
     connected_ = true;
     buffer_armed_ = text_of(status, "buffer") == "active";
     recording_ = text_of(status, "recording") == "active";
+    const json::value* saving = status.is_object() ? status.as_object().if_contains("saving_clip") : nullptr;
+    saving_ = saving != nullptr && saving->is_bool() && saving->as_bool();
     // null or missing (an older engine) leaves it empty
     monitor_ = std::string{text_of(status, "monitor")};
     notice_.reset();
@@ -86,6 +88,7 @@ void OverlayState::on_disconnected()
     connected_ = false;
     buffer_armed_ = false;
     recording_ = false;
+    saving_ = false;
     monitor_.clear();
     notice_.reset();
 }
@@ -118,15 +121,22 @@ void OverlayState::on_event(const json::value& notification, Clock::time_point n
         } else {
             show_notice("Recording stopped: " + reason_text(reason), true, now);
         }
+    } else if (method == "clip.saving") {
+        saving_ = true;
+        // an older notice, such as the last "Clip saved", would hide this one
+        notice_.reset();
     } else if (method == "clip.saved") {
+        saving_ = false;
         const std::int64_t seconds = (number_of(values, "duration_ms") + 500) / 1000;
         show_notice(seconds > 0 ? "Clip saved (" + std::to_string(seconds) + " s)" : "Clip saved", false, now);
     } else if (method == "clip.save_failed") {
+        saving_ = false;
         show_notice("Clip could not be saved", true, now);
     }
 }
 
-// nothing at all while the engine is away; the notice only until its time is up
+// nothing at all while the engine is away; a notice until its time is up, the saving one until the
+// save ends
 Badge OverlayState::badge(Clock::time_point now) const
 {
     Badge badge;
@@ -143,6 +153,9 @@ Badge OverlayState::badge(Clock::time_point now) const
     }
     if (notice_ && now < notice_until_) {
         badge.notice = notice_;
+    } else if (saving_) {
+        // no time limit: the engine ends every save with one event
+        badge.notice = Notice{"Saving clip...", false};
     }
     return badge;
 }

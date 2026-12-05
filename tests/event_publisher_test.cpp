@@ -78,6 +78,12 @@ TEST_F(EventPublisherTest, NamesEveryStopReasonAndSaveFailure)
     EXPECT_EQ(sent(std::size(reasons)).at("params").at("reason"), "write_failed");
 }
 
+TEST_F(EventPublisherTest, SendsThatAClipIsBeingSaved)
+{
+    publisher_.on_clip_save_started();
+    EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "clip.saving", "params": {}})"));
+}
+
 TEST_F(EventPublisherTest, SendsPathsAsUtf8)
 {
     publisher_.on_clip_saved({u8"C:\\Videos\\cl\u00efp.mp4", 1ms});

@@ -44,6 +44,13 @@ public:
         return monitor_changes_;
     }
 
+    // notes the save
+    void on_clip_save_started() override
+    {
+        const std::lock_guard lock{mutex_};
+        order_.push_back("clip.saving");
+    }
+
     // keeps the clip
     void on_clip_saved(const core::ClipInfo& clip) override
     {

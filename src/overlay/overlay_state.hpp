@@ -84,6 +84,8 @@ private:
     bool connected_ = false;
     bool buffer_armed_ = false;
     bool recording_ = false;
+    // a clip save was accepted and hasn't ended
+    bool saving_ = false;
     std::string monitor_;
     std::optional<Notice> notice_;
     Clock::time_point notice_until_{};

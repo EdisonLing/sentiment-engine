@@ -120,6 +120,8 @@ void ObsEngine::save_clip()
         throw EngineError{EngineErrc::save_in_progress, "a clip is still being saved"};
     }
     save_timer_ = events_.post_after(settings_.save_timeout, [this] { on_save_timeout(); });
+    // posted before the output is asked, so it runs ahead of whatever the save ends with
+    events_.post([this] { notify([](core::EngineListener& listener) { listener.on_clip_save_started(); }); });
     buffer_.output->save();
 }
 
