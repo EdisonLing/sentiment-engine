@@ -109,9 +109,15 @@ int main(int argc, char* argv[])
         while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
             if (message.message == WM_TIMER) {
                 overlay::Badge badge;
+                std::string captured;
                 {
                     const std::lock_guard guard{mutex};
                     badge = state.badge(overlay::Clock::now());
+                    captured = state.captured_monitor();
+                }
+                // kept where it was while there is no engine, so a restart doesn't make it jump
+                if (!captured.empty()) {
+                    window.follow(captured);
                 }
                 window.show(badge);
             }

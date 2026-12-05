@@ -116,7 +116,7 @@ target_include_directories(sentiment-overlay-lib PUBLIC src)
 
 target_compile_features(sentiment-overlay-lib PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json PRIVATE sentiment-ipc gdiplus gdi32 user32)
+target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json sentiment-platform PRIVATE sentiment-ipc gdiplus gdi32 user32)
 
 target_compile_definitions(sentiment-overlay-lib PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 

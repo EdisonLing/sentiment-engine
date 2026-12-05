@@ -70,6 +70,9 @@ public:
     // that is not understood is ignored, so a newer engine's events never break an older overlay
     void on_event(const boost::json::value& notification, Clock::time_point now);
 
+    // the id of the monitor the engine captures; empty if it hasn't said
+    const std::string& captured_monitor() const { return monitor_; }
+
     // what to draw at this moment
     Badge badge(Clock::time_point now) const;
 
@@ -81,6 +84,7 @@ private:
     bool connected_ = false;
     bool buffer_armed_ = false;
     bool recording_ = false;
+    std::string monitor_;
     std::optional<Notice> notice_;
     Clock::time_point notice_until_{};
 };

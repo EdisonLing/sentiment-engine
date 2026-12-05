@@ -52,7 +52,7 @@ std::string overlay_usage()
     return "usage: sentiment-overlay [--corner top-left|top-right|bottom-left|bottom-right]\n"
            "                         [--monitor <number>] [--quiet]\n"
            "  --corner   where on the monitor the indicator sits (default top-left)\n"
-           "  --monitor  which monitor, counted from 0 (default: the primary one)\n"
+           "  --monitor  which monitor, counted from 0 (default: the one being recorded)\n"
            "  --quiet    show the indicator only while recording and for notices\n";
 }
 

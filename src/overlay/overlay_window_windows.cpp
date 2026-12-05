@@ -35,19 +35,6 @@ void register_window_class()
     }
 }
 
-// adds each monitor's work area, in Windows's order
-BOOL CALLBACK collect_work_area(HMONITOR monitor, HDC, LPRECT, LPARAM result)
-{
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    if (::GetMonitorInfoW(monitor, &info)) {
-        const RECT& work = info.rcWork;
-        reinterpret_cast<std::vector<ScreenRect>*>(result)->push_back(
-            ScreenRect{work.left, work.top, work.right - work.left, work.bottom - work.top});
-    }
-    return TRUE;
-}
-
 // puts the picture on the screen at the position, with its own transparency per pixel
 void paint(HWND window, const BadgeImage& image, const ScreenRect& position)
 {
@@ -81,31 +68,39 @@ void paint(HWND window, const BadgeImage& image, const ScreenRect& position)
 
 } // namespace
 
-// the primary monitor holds the point 0,0; otherwise the monitors count in Windows's order
-ScreenRect monitor_work_area(const OverlayOptions& options)
+// a named monitor is never swapped for another; a captured one that is gone is
+ScreenRect overlay_area(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
+                        const std::string& captured_id)
 {
-    if (options.primary_monitor) {
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        if (!::GetMonitorInfoW(::MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info)) {
-            throw std::runtime_error{"can't read the primary monitor"};
+    const platform::MonitorInfo* chosen = nullptr;
+    if (!options.primary_monitor) {
+        if (options.monitor >= monitors.size()) {
+            throw std::runtime_error{"there is no monitor " + std::to_string(options.monitor) + " (Windows lists " +
+                                     std::to_string(monitors.size()) + ")"};
         }
-        const RECT& work = info.rcWork;
-        return ScreenRect{work.left, work.top, work.right - work.left, work.bottom - work.top};
+        chosen = &monitors[options.monitor];
+    } else {
+        for (const platform::MonitorInfo& monitor : monitors) {
+            if (!captured_id.empty() && monitor.id == captured_id) {
+                chosen = &monitor;
+                break;
+            }
+            if (monitor.primary) {
+                chosen = &monitor;
+            }
+        }
     }
-    std::vector<ScreenRect> areas;
-    ::EnumDisplayMonitors(nullptr, nullptr, &collect_work_area, reinterpret_cast<LPARAM>(&areas));
-    if (options.monitor >= areas.size()) {
-        throw std::runtime_error{"there is no monitor " + std::to_string(options.monitor) + " (Windows lists " +
-                                 std::to_string(areas.size()) + ")"};
+    if (chosen == nullptr) {
+        throw std::runtime_error{"there is no monitor to show on"};
     }
-    return areas[options.monitor];
+    const platform::DesktopArea& work = chosen->work_area;
+    return ScreenRect{work.left, work.top, work.width, work.height};
 }
 
 // transparent to input, on top, never active, not in the task bar, layered for per-pixel alpha
 OverlayWindow::OverlayWindow(const OverlayOptions& options)
     : options_{options}
-    , area_{monitor_work_area(options)}
+    , area_{overlay_area(platform::list_monitors(), options, {})}
     , scale_{badge_scale(area_.height)}
 {
     register_window_class();
@@ -129,6 +124,30 @@ OverlayWindow::OverlayWindow(const OverlayOptions& options)
 OverlayWindow::~OverlayWindow()
 {
     ::DestroyWindow(handle_of(window_));
+}
+
+// a desktop that is being rearranged may briefly have no usable monitor, so the last place stays
+void OverlayWindow::follow(const std::string& captured_id)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (captured_id == followed_ && now - looked_ < std::chrono::seconds{1}) {
+        return;
+    }
+    followed_ = captured_id;
+    looked_ = now;
+    ScreenRect area;
+    try {
+        area = overlay_area(platform::list_monitors(), options_, captured_id);
+    } catch (const std::runtime_error&) {
+        return;
+    }
+    if (area == area_) {
+        return;
+    }
+    area_ = area;
+    scale_ = badge_scale(area_.height);
+    // drawn again even though the badge is the same
+    shown_.reset();
 }
 
 // redraws only when the badge changed; shows without activating, and again raises it above other

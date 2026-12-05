@@ -20,7 +20,7 @@ enum class Corner {
 // how the overlay looks and where it goes, from its command line
 struct OverlayOptions {
     Corner corner = Corner::top_left;
-    // which monitor, counted from 0 in Windows's list (the primary monitor is the default)
+    // which monitor, counted from 0 in Windows's list (the recorded monitor is the default)
     std::size_t monitor = 0;
     bool primary_monitor = true;
     // false draws the indicator only while recording and for notices

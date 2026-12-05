@@ -121,6 +121,7 @@ sentiment_add_layer_tests(app
 sentiment_add_layer_tests(overlay
     SOURCES
         badge_image_test.cpp
+        overlay_area_test.cpp
         overlay_options_test.cpp
         overlay_state_test.cpp
     LIBRARIES

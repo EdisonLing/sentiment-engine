@@ -11,6 +11,7 @@ what changed for users and client authors in each version. versions are `major.m
 - log files for the engine and overlay in `%LOCALAPPDATA%\Sentiment\logs`
 
 ### Changed
+- the overlay sits on the monitor being recorded instead of the primary one
 - the overlay's dot is solid red while clipping, flashes only while recording and is light grey while paused (it used to flash for both, and show nothing while paused)
 - the engine and overlay exit with code 3 when another copy is already running, and the engine with code 4 when its settings file can't be used
 - all programs are built into one folder, `build\rundir\<config>\bin\64bit`

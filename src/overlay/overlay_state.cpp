@@ -75,6 +75,8 @@ void OverlayState::on_connected(const json::value& status)
     connected_ = true;
     buffer_armed_ = text_of(status, "buffer") == "active";
     recording_ = text_of(status, "recording") == "active";
+    // null or missing (an older engine) leaves it empty
+    monitor_ = std::string{text_of(status, "monitor")};
     notice_.reset();
 }
 
@@ -84,6 +86,7 @@ void OverlayState::on_disconnected()
     connected_ = false;
     buffer_armed_ = false;
     recording_ = false;
+    monitor_.clear();
     notice_.reset();
 }
 
@@ -95,7 +98,9 @@ void OverlayState::on_event(const json::value& notification, Clock::time_point n
     const json::value empty;
     const json::value& values = params != nullptr ? *params : empty;
 
-    if (method == "buffer.armed") {
+    if (method == "monitor.changed") {
+        monitor_ = std::string{text_of(values, "id")};
+    } else if (method == "buffer.armed") {
         buffer_armed_ = true;
     } else if (method == "buffer.stopped") {
         buffer_armed_ = false;

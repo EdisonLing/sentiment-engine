@@ -219,3 +219,19 @@ TEST(OverlayStateTest, ReportsAStopWithAnUnreadableReasonAsAFailure)
     ASSERT_TRUE(state.badge(kStart).notice);
     EXPECT_TRUE(state.badge(kStart).notice->failure);
 }
+
+// guards against: the indicator sitting on a screen that isn't being recorded
+// expected: the monitor comes from the status and each change; an engine without one gives none
+// how: connect, change, disconnect, and connect to an engine that sends no monitor
+TEST(OverlayStateTest, KnowsWhichMonitorIsCaptured)
+{
+    OverlayState state;
+    state.on_connected(json::parse(R"({"buffer": "active", "recording": "stopped", "monitor": "a"})"));
+    EXPECT_EQ(state.captured_monitor(), "a");
+    state.on_event(event("monitor.changed", R"({"id": "b"})"), kStart);
+    EXPECT_EQ(state.captured_monitor(), "b");
+    state.on_disconnected();
+    EXPECT_EQ(state.captured_monitor(), "");
+    state.on_connected(status("active", "stopped"));
+    EXPECT_EQ(state.captured_monitor(), "");
+}
