@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # builds the pinned libobs (no OBS UI) and installs it, with the DLLs it needs, into
-# <SourceDir>\install_sentiment; point SENTIMENT_LIBOBS_DIR there. run in Developer PowerShell
-# for VS. see BUILDING.md
+# <SourceDir>\install_sentiment; point SENTIMENT_LIBOBS_DIR there. run in x64 Native Tools
+# Command Prompt for VS. see BUILDING.md
 param(
     # obs-studio checkout; cloned at the pinned tag if missing
     [string]$SourceDir = 'C:\dev\obs-studio'
@@ -27,7 +27,7 @@ function Invoke-Checked {
 
 foreach ($tool in 'git', 'cmake', 'dumpbin') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        throw "$tool not found: run this from Developer PowerShell for VS"
+        throw "$tool not found: run this from x64 Native Tools Command Prompt for VS"
     }
 }
 

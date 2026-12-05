@@ -5,46 +5,54 @@ Windows is the only supported platform for now (Linux and macOS planned).
 ## Prerequisites
 
 - Windows 10/11 x64
-- Visual Studio 2022 or newer with the "Desktop development with C++" workload (Community is fine)
-- CMake 3.28+: included with the Visual Studio C++ workload (on PATH in Developer PowerShell)
+- Visual Studio 2026 (Community is fine) with the "Desktop development with C++" workload, keeping its default components (they include CMake and vcpkg) and the Windows 11 SDK 10.0.26100. Earlier Visual Studio versions can't build libobs as the script sets it up
 - Git: `winget install Git.Git`
-- vcpkg, with the `VCPKG_ROOT` environment variable pointing to it:
-  ```
-  git clone https://github.com/microsoft/vcpkg.git C:\dev\vcpkg
-  C:\dev\vcpkg\bootstrap-vcpkg.bat -disableMetrics
-  ```
-  Then set `VCPKG_ROOT` to `C:\dev\vcpkg` (any location works) and restart your terminal.
-- libobs, built from source by `scripts\build-libobs.ps1` (in Developer PowerShell for VS, from the repository root):
-  ```
-  powershell -ExecutionPolicy Bypass -File scripts\build-libobs.ps1
-  setx SENTIMENT_LIBOBS_DIR C:\dev\obs-studio\install_sentiment
-  ```
-  The script clones OBS Studio at the pinned release into `C:\dev\obs-studio` (`-SourceDir` to change it), builds libobs and its plugins without the OBS interface, and installs them with the DLLs they need. The first build takes a while; restart your terminal and Visual Studio after `setx`. Rerun the script after it changes (e.g. a new OBS release).
+
+Run every command below in **x64 Native Tools Command Prompt for VS** (Start menu). "Developer PowerShell for VS" targets 32-bit by default, which doesn't work here.
+
+## Set up (once)
+
+Get the source, then build libobs, the core of OBS Studio:
+
+```
+git clone https://github.com/EdisonLing/sentiment-engine.git
+cd sentiment-engine
+powershell -ExecutionPolicy Bypass -File scripts\build-libobs.ps1
+setx SENTIMENT_LIBOBS_DIR C:\dev\obs-studio\install_sentiment
+```
+
+The script clones OBS Studio at the pinned release into `C:\dev\obs-studio` (`-SourceDir` to change it, and use that folder in the `setx` line), builds libobs and its plugins without the OBS interface, and installs them with the DLLs they need. It takes a while. Rerun it after it changes (e.g. a new OBS release).
+
+**Close the prompt (and Visual Studio) and open it again** after `setx`, or the build won't see the setting.
 
 ## Build
 
-From the repository root, in "Developer PowerShell for VS" (Start menu; the Ninja generator needs its compiler environment):
+From the repository folder:
 
 ```
 cmake --preset default
 cmake --build --preset debug
 ```
 
-Use `--preset release` for an optimized build. The first configure takes a few minutes while vcpkg builds the dependencies; later runs use its cache.
+The first configure takes a few minutes while vcpkg builds the dependencies; later runs use its cache. The Visual Studio prompt points `VCPKG_ROOT` at the vcpkg that comes with it, so there is nothing else to install. `--preset release` on the build line makes an optimized build, in `build\rundir\Release`.
 
 ## Run
 
 ```
-build\rundir\Debug\bin\64bit\sentiment-engine.exe
+build\rundir\Debug\bin\64bit\sentiment-launcher.exe
 ```
 
-All the programs are built into that folder, because libobs finds its data and plugins relative to it; the engine can be started from any current folder. It reads its config on start (created with defaults on the first run, see [docs/configuration.md](docs/configuration.md)), arms the replay buffer, and prints a line for each clip saved.
+That is all it takes. The launcher has no window: it puts a dot in the notification area (by the clock, possibly under `^`) and starts the engine and the on-screen indicator. Clipping starts at once; **Ctrl+Alt+F10** saves the last 30 seconds to `Videos\Sentiment\Clips`. Click the dot to pick the display, record, or Exit. See [docs/launcher.md](docs/launcher.md), and [docs/configuration.md](docs/configuration.md) for settings.
 
-Stop it with Ctrl+C, or from another terminal with `build\rundir\Debug\bin\64bit\sentiment-ctl.exe stop`. If a build fails to link because `sentiment-engine.exe` is in use, run that command first. `sentiment-ctl` also has `watch` (print events as they arrive), `ping`, `status`, `arm`, `disarm`, `save`, `start-recording` and `stop-recording`; run it with no arguments for the list.
+Exit it before building again, or the build can't replace the running programs (`build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit` does the same).
 
-`build\rundir\Debug\bin\64bit\sentiment-overlay.exe` shows the engine's state in a corner of the screen (see [docs/overlay.md](docs/overlay.md)).
+### Running the parts by hand
 
-`sentiment-launcher.exe` in the same folder runs both for you from the notification area (see [docs/launcher.md](docs/launcher.md)). Close it with `--quit` before building, or the build can't replace the running programs.
+All the programs are in the same folder, because libobs finds its data and plugins relative to it; they can be started from any current folder.
+
+- `sentiment-engine.exe`: the engine in a console. It reads its config on start (created with defaults on the first run), arms the replay buffer, and prints a line for each clip saved. Stop it with Ctrl+C or `sentiment-ctl.exe stop`
+- `sentiment-ctl.exe`: `stop`, `watch` (print events as they arrive), `ping`, `status`, `arm`, `disarm`, `save`, `start-recording`, `stop-recording`; run it with no arguments for the list
+- `sentiment-overlay.exe`: the engine's state in a corner of the screen ([docs/overlay.md](docs/overlay.md))
 
 ## Test
 
@@ -56,7 +64,7 @@ See [TESTING.md](TESTING.md) for more.
 
 ## Visual Studio
 
-Open the repository folder with File > Open > Folder. Visual Studio reads `CMakePresets.json`; select the "Default (vcpkg)" configuration, choose `sentiment-engine.exe` as the startup item, and press F5.
+Open the repository folder with File > Open > Folder. Visual Studio reads `CMakePresets.json`; select the "Default (vcpkg)" configuration, choose `sentiment-launcher.exe` (or `sentiment-engine.exe`, to debug the engine) as the startup item, and press F5.
 
 ## Dependencies
 

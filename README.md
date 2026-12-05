@@ -14,9 +14,17 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - settings in one [JSON file](docs/configuration.md), and log files
 
 ## Getting started
-[BUILDING.md](BUILDING.md) for setup, building and running; [docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version
+there are no downloadable packages yet, so you build it yourself on Windows with Visual Studio 2026. after the one-time setup in [BUILDING.md](BUILDING.md), run this in x64 Native Tools Command Prompt for VS:
 
-there are no downloadable packages yet
+```
+cmake --preset default
+cmake --build --preset debug
+build\rundir\Debug\bin\64bit\sentiment-launcher.exe
+```
+
+the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves the last 30 seconds to `Videos\Sentiment\Clips`
+
+[docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version
 
 ## Status
 the current version is 0.1.0: headless clipping works. the protocol and config may still change before 1.0.0
