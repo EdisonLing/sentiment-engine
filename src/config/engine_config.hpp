@@ -60,4 +60,9 @@ std::string config_to_text(const EngineConfig& config);
 // read or written
 EngineConfig load_or_create_config(const std::filesystem::path& path, const EngineConfig& defaults);
 
+// writes the chosen monitor into the config file and leaves everything else as the file has it, so
+// edits made since the engine started are kept. throws ConfigError if the file can't be used as it
+// is (it is then left alone), and std::filesystem::filesystem_error if it can't be read or written
+void save_monitor_id(const std::filesystem::path& path, const std::string& monitor_id);
+
 } // namespace sentiment::config

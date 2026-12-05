@@ -176,6 +176,7 @@ sentiment_add_layer_tests(obs
     SOURCES
         clip_save_lifecycle_test.cpp
         encoder_choice_test.cpp
+        monitor_choice_test.cpp
         event_thread_test.cpp
         file_finisher_test.cpp
         output_reaper_test.cpp

@@ -79,6 +79,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "output_height": 2160,
         "fps": 120,
         "monitor_index": 2,
+        "monitor_id": "\\\\?\\DISPLAY#ABC",
         "microphone_device_id": "abc",
         "missing_video": "black_video",
         "black_video_files": "extract_audio",
@@ -97,6 +98,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.video.height, 2160u);
     EXPECT_EQ(config.video.fps, 120u);
     EXPECT_EQ(config.libobs.capture.monitor_index, 2u);
+    EXPECT_EQ(config.libobs.capture.monitor_id, R"(\\?\DISPLAY#ABC)");
     EXPECT_EQ(config.libobs.capture.microphone_device_id, "abc");
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::black_video);
     EXPECT_EQ(config.libobs.capture.black_video_files, BlackVideoFiles::extract_audio);
@@ -131,6 +133,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.video = {2560, 1440, 144};
     config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
     config.libobs.capture.monitor_index = 1;
+    config.libobs.capture.monitor_id = R"(\\?\DISPLAY#XYZ)";
     config.libobs.capture.microphone_device_id = "";
     config.libobs.capture.missing_video = MissingVideo::black_video;
     config.libobs.capture.black_video_files = BlackVideoFiles::extract_audio;
@@ -257,3 +260,26 @@ TEST(EngineConfigTest, TheDefaultPathIsInTheSentimentFolderOfTheLocalAppData)
 }
 
 } // namespace
+
+// guards against: choosing a monitor undoing what the user changed in the file since the engine
+// started, or replacing a file they are half way through editing
+// expected: only the monitor's key changes; a file that can't be used is left byte for byte
+// how: save into an edited file, then into a broken one
+TEST(EngineConfigTest, SavesTheChosenMonitorWithoutLosingOtherEdits)
+{
+    TempDirectory directory;
+    const auto path = directory.path() / "engine-config.json";
+    std::ofstream{path, std::ios::binary} << R"({"buffer_length_seconds": 12, "monitor_index": 1})";
+
+    sentiment::config::save_monitor_id(path, R"(\?\DISPLAY#XYZ)");
+    const EngineConfig saved = load_or_create_config(path, defaults());
+    EXPECT_EQ(saved.libobs.capture.monitor_id, R"(\?\DISPLAY#XYZ)");
+    EXPECT_EQ(saved.libobs.capture.monitor_index, 1u);
+    EXPECT_EQ(saved.libobs.buffer_length, 12s);
+    EXPECT_EQ(read_text(path).find("clip_directory"), std::string::npos);
+
+    const std::string broken = "{\"buffer_length_seconds\": 12,";
+    std::ofstream{path, std::ios::binary} << broken;
+    EXPECT_THROW(sentiment::config::save_monitor_id(path, "other"), ConfigError);
+    EXPECT_EQ(read_text(path), broken);
+}

@@ -12,6 +12,7 @@
 #include "ipc/wire_format.hpp"
 #include "obs/capture_sources.hpp"
 #include "obs/libobs_output.hpp"
+#include "obs/monitor_choice.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
 #include "platform/filesystem.hpp"
@@ -90,9 +91,11 @@ int main()
         std::cout << "video: " << config.video.width << "x" << config.video.height << " at " << config.video.fps
                   << " fps" << std::endl;
         const std::vector<std::string> monitors = sentiment::obs::monitor_names();
+        const std::optional<std::size_t> captured = sentiment::obs::choose_monitor(
+            sentiment::obs::monitor_ids(), config.libobs.capture.monitor_id, config.libobs.capture.monitor_index);
         for (std::size_t i = 0; i < monitors.size(); ++i) {
             std::cout << "monitor " << i << ": " << monitors[i]
-                      << (i == config.libobs.capture.monitor_index ? "  <- captured" : "") << std::endl;
+                      << (i == captured ? "  <- captured" : "") << std::endl;
         }
         sentiment::app::ConsoleEngineListener console{std::cout};
         sentiment::obs::ObsEngineSettings engine_settings;

@@ -41,6 +41,9 @@ struct CaptureSettings {
     BlackVideoFiles black_video_files = BlackVideoFiles::keep;
     // which monitor, counted in libobs's own list of monitors from 0
     std::size_t monitor_index = 0;
+    // the id of the monitor to capture (platform::MonitorInfo::id), which wins over the index;
+    // empty to go by the index
+    std::string monitor_id;
     // the microphone's WASAPI device id, "default" for the default one, empty for no microphone
     std::string microphone_device_id = "default";
 };

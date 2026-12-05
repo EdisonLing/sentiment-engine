@@ -2,6 +2,8 @@
 
 #include "obs/capture_sources.hpp"
 
+#include "obs/monitor_choice.hpp"
+
 #include "obs/obs_context.hpp"
 
 #include <obs.h>
@@ -115,16 +117,21 @@ void SourceRelease::operator()(obs_source* source) const noexcept
 CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSettings& settings)
 {
     const std::vector<MonitorEntry> monitors = monitor_entries();
-    if (settings.monitor_index < monitors.size()) {
-        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitors[settings.monitor_index].id);
+    std::vector<std::string> ids;
+    for (const MonitorEntry& entry : monitors) {
+        ids.push_back(entry.id);
+    }
+    const std::string wanted = settings.monitor_id.empty() ? "monitor " + std::to_string(settings.monitor_index)
+                                                           : "the chosen monitor (" + settings.monitor_id + ")";
+    if (const auto chosen = choose_monitor(ids, settings.monitor_id, settings.monitor_index)) {
+        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", ids[*chosen]);
         scene_ = scene_fitting_canvas(video_.get());
     } else if (settings.missing_video == MissingVideo::fail) {
-        throw std::runtime_error{"monitor " + std::to_string(settings.monitor_index) +
-                                 " can't be captured: libobs found " + std::to_string(monitors.size()) +
+        throw std::runtime_error{wanted + " can't be captured: libobs found " + std::to_string(monitors.size()) +
                                  " monitor(s)"};
     } else {
-        blog(LOG_WARNING, "no monitor %zu to capture (libobs found %zu): recording black video",
-             settings.monitor_index, monitors.size());
+        blog(LOG_WARNING, "%s can't be captured (libobs found %zu monitors): recording black video", wanted.c_str(),
+             monitors.size());
     }
 
     desktop_audio_ = create_source("wasapi_output_capture", "sentiment desktop audio", "device_id", "default");

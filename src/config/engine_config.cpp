@@ -29,7 +29,7 @@ namespace {
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
     "audio_bitrate_kbps",   "output_width",         "output_height",         "fps",
-    "monitor_index",        "microphone_device_id",  "missing_video",
+    "monitor_index",        "monitor_id",            "microphone_device_id",  "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
 };
 
@@ -173,6 +173,7 @@ json::object config_to_json(const EngineConfig& config)
     object["output_height"] = config.video.height;
     object["fps"] = config.video.fps;
     object["monitor_index"] = config.libobs.capture.monitor_index;
+    object["monitor_id"] = config.libobs.capture.monitor_id;
     object["microphone_device_id"] = config.libobs.capture.microphone_device_id;
     object["missing_video"] = config.libobs.capture.missing_video == obs::MissingVideo::fail ? "fail" : "black_video";
     object["black_video_files"] =
@@ -216,6 +217,17 @@ void write_file_atomically(const std::filesystem::path& path, const std::string&
         std::filesystem::remove(temp, ignored);
         throw;
     }
+}
+
+// the whole text of the config file
+std::string read_file(const std::filesystem::path& path)
+{
+    std::ifstream file{path, std::ios::binary};
+    if (!file) {
+        throw std::filesystem::filesystem_error{"cannot open the config file", path,
+                                                std::make_error_code(std::errc::permission_denied)};
+    }
+    return std::string{std::istreambuf_iterator<char>{file}, {}};
 }
 
 } // namespace
@@ -277,6 +289,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
         } else if (name == "monitor_index") {
             config.libobs.capture.monitor_index =
                 static_cast<std::size_t>(read_number("monitor_index", value, 0, kMaxMonitorIndex));
+        } else if (name == "monitor_id") {
+            config.libobs.capture.monitor_id = read_string("monitor_id", value);
         } else if (name == "microphone_device_id") {
             config.libobs.capture.microphone_device_id = read_string("microphone_device_id", value);
         } else if (name == "missing_video") {
@@ -313,6 +327,20 @@ std::string config_to_text(const EngineConfig& config)
     return pretty(config_to_json(config));
 }
 
+// the file is checked as the engine would read it, then only the one key is changed
+void save_monitor_id(const std::filesystem::path& path, const std::string& monitor_id)
+{
+    const std::string text = read_file(path);
+    try {
+        parse_config(text, EngineConfig{});
+    } catch (const ConfigError& problem) {
+        throw ConfigError{path_text(path) + ": " + problem.what()};
+    }
+    json::object object = json::parse(text).as_object();
+    object["monitor_id"] = monitor_id;
+    write_file_atomically(path, pretty(object));
+}
+
 // a file that is missing is created from the defaults; one that exists is never overwritten
 EngineConfig load_or_create_config(const std::filesystem::path& path, const EngineConfig& defaults)
 {
@@ -321,12 +349,7 @@ EngineConfig load_or_create_config(const std::filesystem::path& path, const Engi
         write_file_atomically(path, config_to_text(defaults));
         return defaults;
     }
-    std::ifstream file{path, std::ios::binary};
-    if (!file) {
-        throw std::filesystem::filesystem_error{"cannot open the config file", path,
-                                                std::make_error_code(std::errc::permission_denied)};
-    }
-    const std::string text{std::istreambuf_iterator<char>{file}, {}};
+    const std::string text = read_file(path);
     try {
         return parse_config(text, defaults);
     } catch (const ConfigError& problem) {
