@@ -27,13 +27,18 @@ struct FollowerCallbacks {
     std::function<void(std::string message)> problem;
 };
 
+// the pause between attempts just after following starts or an engine goes away, when one is
+// likely about to be there, and how long that lasts
+inline constexpr std::chrono::milliseconds kQuickRetryDelay{100};
+inline constexpr std::chrono::seconds kQuickRetryPeriod{5};
+
 // stays connected to whichever engine is running, on its own thread: it reads the discovery file,
 // connects, asks for the status and passes on every event, and when the engine goes away (or isn't
 // there yet) it tries again until it is destroyed
 class EngineFollower {
 public:
     // starts following the engine that writes discovery_path; retry_delay is the pause between
-    // attempts to reach it
+    // attempts to reach it once the quick ones haven't
     EngineFollower(std::filesystem::path discovery_path, FollowerCallbacks callbacks,
                    std::chrono::milliseconds retry_delay = std::chrono::seconds{1});
 

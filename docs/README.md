@@ -14,3 +14,4 @@ how the shipped engine works, in `architecture/`. the [README](../README.md) arc
 ### Developing the engine
 dev-only tooling and process, nothing that ships, in `development/`
 - [development/testing.md](development/testing.md): how the test suite is built and why
+- [development/performance.md](development/performance.md): what has been measured and tuned, and how to measure again

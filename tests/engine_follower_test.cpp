@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -135,6 +136,28 @@ TEST(EngineFollowerTest, ReportsTheStatusThenEveryEvent)
     engine.publisher.on_buffer_armed();
     EXPECT_EQ(reports.wait_for(3),
               (std::vector<std::string>{"connected active", "event clip.saved", "event buffer.armed"}));
+}
+
+// guards against: the launcher and overlay sitting dark for a whole retry pause after the engine
+// is ready, at startup and after a restart
+// expected: an engine that appears just after following started, or just after one went away, is
+// reached long before the retry pause is over
+// how: a pause far longer than the test waits, with the engine started late, then replaced
+TEST(EngineFollowerTest, ReachesAnEngineThatAppearsSoonWithoutWaitingTheRetryPause)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto discovery = directory.path() / "engine.json";
+    Reports reports;
+    const EngineFollower follower{discovery, reports.callbacks(), 60s};
+    std::this_thread::sleep_for(300ms);
+
+    std::optional<RunningEngine> engine{std::in_place, discovery};
+    ASSERT_EQ(reports.wait_for(1).size(), 1u);
+    engine.reset();
+    ASSERT_EQ(reports.wait_for(2).size(), 2u);
+    std::this_thread::sleep_for(300ms);
+    engine.emplace(discovery);
+    EXPECT_EQ(reports.wait_for(3).size(), 3u);
 }
 
 // guards against: an overlay that gives up when the engine isn't running yet, or stays on a dead

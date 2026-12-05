@@ -6,6 +6,7 @@
 #include "ipc/engine_client.hpp"
 #include "ipc/json_rpc.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <utility>
 
@@ -45,6 +46,7 @@ EngineFollower::~EngineFollower()
 // every failure (no discovery file, nothing listening, a broken connection) just means try again
 void EngineFollower::run()
 {
+    auto quick_until = std::chrono::steady_clock::now() + kQuickRetryPeriod;
     while (!stopping()) {
         bool connected = false;
         try {
@@ -61,9 +63,13 @@ void EngineFollower::run()
         }
         if (connected && !stopping()) {
             callbacks_.disconnected();
+            // most likely a restart
+            quick_until = std::chrono::steady_clock::now() + kQuickRetryPeriod;
         }
+        const bool quick = std::chrono::steady_clock::now() < quick_until;
         std::unique_lock lock{mutex_};
-        stop_requested_.wait_for(lock, retry_delay_, [this] { return stop_; });
+        stop_requested_.wait_for(lock, quick ? std::min(retry_delay_, kQuickRetryDelay) : retry_delay_,
+                                 [this] { return stop_; });
     }
 }
 
