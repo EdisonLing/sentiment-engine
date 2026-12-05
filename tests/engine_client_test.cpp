@@ -219,6 +219,8 @@ TEST_F(EngineClientTest, CallAfterNextEventIsRefused)
 TEST_F(EngineClientTest, NextEventSkipsRepliesNobodyIsWaitingFor)
 {
     EngineClient client{info(), kTimeout};
+    // a reply shows the session is open; one pushed before that would be dropped
+    client.call("test.echo");
     session_.lock()->send(R"({"jsonrpc": "2.0", "id": 99, "result": "late"})");
     session_.lock()->send(R"({"jsonrpc": "2.0", "method": "test.after"})");
     const auto event = client.next_event(kTimeout);

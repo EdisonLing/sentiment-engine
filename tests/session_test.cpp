@@ -44,6 +44,13 @@ protected:
         client_.handshake();
     }
 
+    // starts an echoing session whose server side is ready to push and close
+    void start_serving()
+    {
+        start(echo);
+        client_.wait_until_served();
+    }
+
     // starts the session and connects the client, leaving the handshake to the test
     void serve(MessageHandler handler,
                std::chrono::steady_clock::duration handshake_timeout = sentiment::ipc::kHandshakeTimeout)
@@ -167,7 +174,7 @@ TEST_F(SessionTest, PreservesMessageOrder)
 // how: call send() from the test thread while the session runs on its own thread
 TEST_F(SessionTest, DeliversPushedMessages)
 {
-    start(echo);
+    start_serving();
     session_.lock()->send("event");
     EXPECT_EQ(client_.read(), "event");
 }
@@ -290,7 +297,7 @@ TEST_F(SessionTest, EndsWhenClientDropsWithoutClosing)
 // how: queue two messages and close in one go, then read everything the client receives
 TEST_F(SessionTest, CloseSendsQueuedMessagesFirst)
 {
-    start(echo);
+    start_serving();
     {
         const auto session = session_.lock();
         session->send("first");
@@ -310,7 +317,7 @@ TEST_F(SessionTest, CloseSendsQueuedMessagesFirst)
 
 TEST_F(SessionTest, DropsMessagesSentAfterClose)
 {
-    start(echo);
+    start_serving();
     {
         const auto session = session_.lock();
         session->close();

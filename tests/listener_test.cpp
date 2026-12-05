@@ -179,6 +179,7 @@ TEST_F(ListenerTest, StopClosesClientsAndEndsEventLoop)
 {
     sentiment::test::TestClient client;
     client.open(listener_->port());
+    client.wait_until_served();
 
     std::atomic<bool> stopped = false;
     listener_->stop(std::chrono::seconds{5}, [&stopped] { stopped = true; });
@@ -239,6 +240,7 @@ TEST(ListenerTeardown, StopCallbackNeverRunsAfterLoopIsStopped)
 
         sentiment::test::TestClient client;
         client.open(listener->port());
+        client.wait_until_served();
         listener->stop(std::chrono::seconds{30}, [&stopped] { stopped = true; });
         std::this_thread::sleep_for(std::chrono::milliseconds{100});
 

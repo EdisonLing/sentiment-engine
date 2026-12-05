@@ -66,6 +66,16 @@ public:
         return boost::beast::buffers_to_string(buffer.data());
     }
 
+    // returns once the server side is serving this client. the handshake ends for the client
+    // before the server has marked the session open, and until then a push is dropped and a close
+    // just cuts the connection, so a test that does either from its own thread calls this first.
+    // needs a server that echoes messages
+    void wait_until_served()
+    {
+        send("served?");
+        read();
+    }
+
     // underlying stream, for tests that need lower-level control
     boost::beast::websocket::stream<boost::asio::ip::tcp::socket>& stream()
     {
