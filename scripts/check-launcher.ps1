@@ -171,10 +171,12 @@ try {
     foreach ($name in "engine", "launcher", "overlay") { Test-SecondCopy $name }
 
     Start-Sleep 3
-    $saved = @(Get-Events { & $ctl save } 1)
-    $clip = $saved[0].params.path
-    Assert-That "saving writes a clip" ($saved[0].method -eq "clip.saved" -and (Test-Path -LiteralPath $clip))
-    if ($saved[0].method -eq "clip.saved") {
+    # clip.saving, then how the save ended
+    $saved = @(Get-Events { & $ctl save } 2)
+    $clip = $saved[1].params.path
+    Assert-That "saving writes a clip" ($saved[0].method -eq "clip.saving" -and $saved[1].method -eq "clip.saved" -and
+        (Test-Path -LiteralPath $clip))
+    if ($saved[1].method -eq "clip.saved") {
         # the first frame is only reported: the last one says whether capture works
         if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
             Test-Picture "the clip's start" $clip @() -ReportOnly
@@ -188,10 +190,10 @@ try {
         $hotkey = if ($settings.save_clip_hotkey) { $settings.save_clip_hotkey } else { "ctrl+alt+f10" }
         $codes = Get-KeyCodes $hotkey
         # kept as a list: PowerShell 5.1 gives a single event back as one object with no Count
-        $pressed = @(Get-Events { Send-Keys $codes } 1)
-        $saved = $pressed.Count -gt 0 -and $pressed[0].method -eq "clip.saved"
+        $pressed = @(Get-Events { Send-Keys $codes } 2)
+        $saved = $pressed.Count -gt 1 -and $pressed[1].method -eq "clip.saved"
         Assert-That "pressing $hotkey saves a clip" $saved
-        if ($saved) { Remove-Item -LiteralPath $pressed[0].params.path }
+        if ($saved) { Remove-Item -LiteralPath $pressed[1].params.path }
     } else {
         Write-Host "skip  the clip hotkey: run with -PressKeys"
     }
