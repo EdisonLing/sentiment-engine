@@ -31,6 +31,18 @@ the launcher and overlay tried to reach the engine once a second. at startup the
 
 idle CPU didn't change
 
+## the start animation (2026-12-06)
+the border animation ([overlay](../overlay.md#start-animation)) runs in the overlay process, which is idle otherwise, so it can't slow the engine's capture or encoding. what it costs the overlay is measured by starting the overlay 8 times against a running engine with `--start-animation off` and with `border`, and reading its `TotalProcessorTime` 3 s after each start (the animation is about 2 s) and again over the next 10 s; the whole run was repeated twice
+
+the first version moved and repainted all four windows on every frame (about 66 a second). during the half second the whole border stays, nothing moves, so a window that hasn't changed is now left alone
+
+| overlay CPU | first 3 s, off | first 3 s, border | next 10 s |
+|---|---|---|---|
+| before | 37 ms | 365 to 440 ms | about 20 to 30 ms, with or without |
+| after | 37 to 41 ms | 244 to 277 ms | about 18 to 23 ms, with or without |
+
+so a play costs about 200 to 240 ms of CPU once (about 10% of one core for 2 s), and nothing between plays. the cost is the windows being resized, which Windows composes on the GPU. it was left there: it is paid once per start, outside the engine, and a smoother way (one layered window redrawn each frame) would cost more on a 4K screen
+
 ## not measured yet
 - from the clip hotkey to the file being written. saving writes already encoded video, so it should grow with the buffer's length
 - 4K and high frame rate capture
