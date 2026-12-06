@@ -30,13 +30,14 @@ void BorderAnimation::start(Clock::time_point now)
     started_ = now;
 }
 
-// the head draws and the tail, which sets off later, erases
+// the head draws, and once the border has been whole for a while the tail erases
 std::optional<Span> BorderAnimation::lit(Clock::time_point now) const
 {
-    if (!started_ || now - *started_ >= kBorderEraseDelay + kBorderDrawDuration) {
+    constexpr auto erase_after = kBorderDrawDuration + kBorderHoldDuration;
+    if (!started_ || now - *started_ >= erase_after + kBorderDrawDuration) {
         return std::nullopt;
     }
-    return Span{covered(now - *started_ - kBorderEraseDelay), covered(now - *started_)};
+    return Span{covered(now - *started_ - erase_after), covered(now - *started_)};
 }
 
 // top is drawn leftwards and left upwards, so their fractions count from the far end

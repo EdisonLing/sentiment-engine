@@ -22,20 +22,20 @@ const ScreenRect kMonitor{-1920, 100, 1920, 1080};
 
 } // namespace
 
-// guards against: erasing that waits for the border to close, or lines that never go away
-// expected: drawing from 0 to 1 s, erasing from 0.5 s to 1.5 s, then nothing
+// guards against: erasing before the border has closed and stayed, or lines that never go away
+// expected: drawing for 0.8 s, the whole border for 0.5 s, erasing for 0.8 s, then nothing
 // how: look at moments before, between and after those points
-TEST(BorderAnimationTest, DrawsAndStartsErasingHalfASecondLater)
+TEST(BorderAnimationTest, ErasesAfterTheWholeBorderHasStayed)
 {
     BorderAnimation animation;
     EXPECT_FALSE(animation.lit(kStart));
     animation.start(kStart);
     EXPECT_EQ(animation.lit(kStart), (Span{0, 0}));
-    EXPECT_EQ(animation.lit(kStart + 500ms), (Span{0, 0.5}));
-    EXPECT_EQ(animation.lit(kStart + 750ms), (Span{0.25, 0.75}));
-    EXPECT_EQ(animation.lit(kStart + 1000ms), (Span{0.5, 1}));
-    EXPECT_EQ(animation.lit(kStart + 1250ms), (Span{0.75, 1}));
-    EXPECT_FALSE(animation.lit(kStart + 1500ms));
+    EXPECT_EQ(animation.lit(kStart + 400ms), (Span{0, 0.5}));
+    EXPECT_EQ(animation.lit(kStart + 800ms), (Span{0, 1}));
+    EXPECT_EQ(animation.lit(kStart + 1300ms), (Span{0, 1}));
+    EXPECT_EQ(animation.lit(kStart + 1700ms), (Span{0.5, 1}));
+    EXPECT_FALSE(animation.lit(kStart + 2100ms));
 }
 
 TEST(BorderAnimationTest, PlaysAgainFromTheLatestStart)
@@ -43,7 +43,7 @@ TEST(BorderAnimationTest, PlaysAgainFromTheLatestStart)
     BorderAnimation animation;
     animation.start(kStart);
     animation.start(kStart + 10s);
-    EXPECT_EQ(animation.lit(kStart + 10s + 500ms), (Span{0, 0.5}));
+    EXPECT_EQ(animation.lit(kStart + 10s + 400ms), (Span{0, 0.5}));
 }
 
 // guards against: a line running the wrong way, e.g. from the top left, or off the monitor

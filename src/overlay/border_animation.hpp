@@ -10,10 +10,10 @@
 
 namespace sentiment::overlay {
 
-// how long the lines take to close the border, and how long after they set off the erasing
-// follows them
-inline constexpr std::chrono::milliseconds kBorderDrawDuration{1000};
-inline constexpr std::chrono::milliseconds kBorderEraseDelay{500};
+// how long the lines take to close the border, which is also how long erasing it takes, and how
+// long the whole border stays before that
+inline constexpr std::chrono::milliseconds kBorderDrawDuration{800};
+inline constexpr std::chrono::milliseconds kBorderHoldDuration{500};
 
 // the four straight pieces of the border. each has a corner it is drawn from: top and right from
 // the top right corner, left and bottom from the bottom left one

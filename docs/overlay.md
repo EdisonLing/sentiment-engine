@@ -13,9 +13,9 @@ build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|
 `--quiet` draws the dot only while recording (notices still show). it sits on the monitor being recorded and moves when that changes (the primary one while the engine hasn't said, or if the recorded one is unplugged). `--monitor` keeps it on one monitor instead, counted from 0 in Windows's list
 
 ## start animation
-off by default. with `--start-animation border` (the launcher's **Start animation** menu) a thin white line draws a border around the recorded monitor when clipping starts: from the top right corner leftwards and downwards, and from the bottom left corner upwards and rightwards, meeting after a second. erasing follows the same paths half a second behind. it plays when the overlay reaches an engine that is clipping and each time clipping resumes
+off by default. with `--start-animation border` (the launcher's **Start animation** menu) a thin white line draws a border around the recorded monitor when clipping starts: from the top right corner leftwards and downwards, and from the bottom left corner upwards and rightwards, meeting after 0.8 s. the whole border stays for half a second, then is erased along the same paths. it plays when the overlay reaches an engine that is clipping and each time clipping resumes
 
-like the indicator it lets clicks through and is left out of captures. it is four thin windows moved for about a second and a half, and nothing runs between plays. while it plays, a borderless-windowed game on that monitor may be composed by Windows instead of shown directly, as with any window on top
+like the indicator it lets clicks through and is left out of captures. it is four thin windows moved for about two seconds, and nothing runs between plays. while it plays, a borderless-windowed game on that monitor may be composed by Windows instead of shown directly, as with any window on top
 
 ## how it behaves
 - clicks and keys go to whatever is under it, and it never takes the focus or appears in the task bar or Alt+Tab
