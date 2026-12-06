@@ -77,6 +77,12 @@ public:
     // reached
     bool take_clipping_started();
 
+    // true once each time an engine that was reached has gone
+    bool take_engine_left();
+
+    // whether an engine is reached
+    bool connected() const { return connected_; }
+
     // what to draw at this moment
     Badge badge(Clock::time_point now) const;
 
@@ -89,6 +95,7 @@ private:
     bool buffer_armed_ = false;
     bool recording_ = false;
     bool clipping_started_ = false;
+    bool engine_left_ = false;
     // a clip save was accepted and hasn't ended
     bool saving_ = false;
     std::string monitor_;

@@ -294,3 +294,22 @@ TEST(OverlayStateTest, SaysOnceThatClippingStarted)
     state.on_connected(status("stopped", "stopped"));
     EXPECT_FALSE(state.take_clipping_started());
 }
+
+// guards against: an exit animation for an engine that was never reached, or one that repeats
+// expected: once when a reached engine goes, never before one was reached
+// how: disconnect before and after connecting, and take the cue twice
+TEST(OverlayStateTest, SaysOnceThatTheEngineLeft)
+{
+    OverlayState state;
+    state.on_disconnected();
+    EXPECT_FALSE(state.take_engine_left());
+    state.on_connected(status("active", "stopped"));
+    EXPECT_TRUE(state.connected());
+    EXPECT_FALSE(state.take_engine_left());
+    state.on_disconnected();
+    EXPECT_FALSE(state.connected());
+    EXPECT_TRUE(state.take_engine_left());
+    EXPECT_FALSE(state.take_engine_left());
+    state.on_disconnected();
+    EXPECT_FALSE(state.take_engine_left());
+}

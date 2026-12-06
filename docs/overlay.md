@@ -15,7 +15,9 @@ build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|
 ## start animation
 off by default. with `--start-animation border` (the launcher's **Start animation** menu) a thin white line draws a border around the recorded monitor when clipping starts: from the top right corner leftwards and downwards, and from the bottom left corner upwards and rightwards, meeting after 0.8 s. the whole border stays for half a second, then is erased along the same paths. it plays when the overlay reaches an engine that is clipping and each time clipping resumes
 
-like the indicator it lets clicks through and is left out of captures. it is four thin windows moved for about two seconds, and nothing runs between plays. while it plays, a borderless-windowed game on that monitor may be composed by Windows instead of shown directly, as with any window on top
+an exit animation goes with it: when the engine goes away (a restart, or Exit) and when the launcher closes the overlay, a half-second version plays from the top left and bottom right corners, so the opposite way round. when the engine comes back the start animation follows, after the exit has finished. the overlay is asked to finish by the launcher through a named event (`Sentiment.Overlay.Stop`), so the exit can play; run by hand it still ends with Ctrl+C at once
+
+like the indicator it lets clicks through and is left out of captures. it is four thin windows moved for about two seconds (half a second for the exit), and nothing runs between plays. while it plays, a borderless-windowed game on that monitor may be composed by Windows instead of shown directly, as with any window on top
 
 ## how it behaves
 - clicks and keys go to whatever is under it, and it never takes the focus or appears in the task bar or Alt+Tab

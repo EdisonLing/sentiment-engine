@@ -15,6 +15,7 @@
 #include "ipc/wire_format.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
+#include "platform/named_event.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
 
@@ -133,6 +134,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         launcher::WindowsProgramSettings overlay_settings;
         overlay_settings.executable = folder / "sentiment-overlay.exe";
         overlay_settings.launch.end_with_parent = true;
+        // it is asked to finish, so a start animation can end with the exit one; the supervisor ends
+        // it if it doesn't
+        overlay_settings.ask_to_stop = [] { return platform::raise_named_event(platform::kOverlayStopEventName); };
         launcher::WindowsProgram overlay_program{overlay_settings};
 
         const std::filesystem::path settings_file = platform::local_app_data_dir() / "Sentiment" / kSettingsFileName;

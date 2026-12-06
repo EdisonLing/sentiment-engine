@@ -10,9 +10,9 @@ namespace sentiment::overlay {
 namespace {
 
 // how much of an edge a line has covered this long after it set off
-double covered(Clock::duration since)
+double covered(Clock::duration since, std::chrono::milliseconds draw)
 {
-    const double fraction = std::chrono::duration<double>(since) / std::chrono::duration<double>(kBorderDrawDuration);
+    const double fraction = std::chrono::duration<double>(since) / std::chrono::duration<double>(draw);
     return std::clamp(fraction, 0.0, 1.0);
 }
 
@@ -25,19 +25,32 @@ int pixels(double fraction, int length)
 } // namespace
 
 // keeps the moment it set off
-void BorderAnimation::start(Clock::time_point now)
+void BorderAnimation::start(Clock::time_point now, const BorderPlan& plan)
 {
     started_ = now;
+    plan_ = plan;
 }
 
 // the head draws, and once the border has been whole for a while the tail erases
 std::optional<Span> BorderAnimation::lit(Clock::time_point now) const
 {
-    constexpr auto erase_after = kBorderDrawDuration + kBorderHoldDuration;
-    if (!started_ || now - *started_ >= erase_after + kBorderDrawDuration) {
+    const auto erase_after = plan_.draw + plan_.hold;
+    if (!started_ || now - *started_ >= erase_after + plan_.draw) {
         return std::nullopt;
     }
-    return Span{covered(now - *started_ - erase_after), covered(now - *started_)};
+    return Span{covered(now - *started_ - erase_after, plan_.draw), covered(now - *started_, plan_.draw)};
+}
+
+// an engine that has gone has had its exit played already
+bool plays_exit_on_close(bool animation_on, bool engine_connected)
+{
+    return animation_on && engine_connected;
+}
+
+// the distance from the monitor's left edge becomes the distance from its right edge
+ScreenRect mirrored_in(const ScreenRect& rect, const ScreenRect& monitor)
+{
+    return {monitor.left + monitor.width - (rect.left - monitor.left) - rect.width, rect.top, rect.width, rect.height};
 }
 
 // top is drawn leftwards and left upwards, so their fractions count from the far end

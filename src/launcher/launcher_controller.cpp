@@ -107,9 +107,10 @@ void LauncherController::end_session(const std::function<Clock::time_point()>& n
                                      const std::function<void()>& pause)
 {
     quit(now());
-    while (alive(engine_)) {
+    while (alive(engine_) || alive(overlay_)) {
         pause();
         engine_.update(now());
+        overlay_.update(now());
     }
 }
 

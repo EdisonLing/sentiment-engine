@@ -86,6 +86,7 @@ void OverlayState::on_connected(const json::value& status)
 // forgets everything, so a stale mark isn't left on the screen for an engine that is gone
 void OverlayState::on_disconnected()
 {
+    engine_left_ = engine_left_ || connected_;
     connected_ = false;
     buffer_armed_ = false;
     recording_ = false;
@@ -136,6 +137,12 @@ void OverlayState::on_event(const json::value& notification, Clock::time_point n
         saving_ = false;
         show_notice("Clip could not be saved", true, now);
     }
+}
+
+// read once, like the start
+bool OverlayState::take_engine_left()
+{
+    return std::exchange(engine_left_, false);
 }
 
 // read once, so one start plays one animation

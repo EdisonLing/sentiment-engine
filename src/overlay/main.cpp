@@ -8,6 +8,7 @@
 #include "overlay/overlay_state.hpp"
 #include "overlay/overlay_window.hpp"
 #include "platform/instance_lock.hpp"
+#include "platform/named_event.hpp"
 #include "platform/monitors.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
@@ -79,6 +80,12 @@ int main(int argc, char* argv[])
         overlay::OverlayWindow window{options};
         // costs nothing until it plays
         overlay::BorderWindow border;
+        // raised by the launcher to ask it to finish
+        const sentiment::platform::NamedEvent stop_asked{sentiment::platform::kOverlayStopEventName};
+        bool closing = false;
+        // a start waiting for the exit before it to finish, so one leads into the other
+        bool start_waiting = false;
+        std::string last_captured;
 
         // the follower's thread writes the state and the window thread reads it
         std::mutex mutex;
@@ -116,24 +123,53 @@ int main(int argc, char* argv[])
                 overlay::Badge badge;
                 std::string captured;
                 bool clipping_started = false;
+                bool engine_left = false;
+                bool connected = false;
                 {
                     const std::lock_guard guard{mutex};
                     badge = state.badge(overlay::Clock::now());
                     captured = state.captured_monitor();
                     clipping_started = state.take_clipping_started();
+                    engine_left = state.take_engine_left();
+                    connected = state.connected();
                 }
                 // kept where it was while there is no engine, so a restart doesn't make it jump
                 if (!captured.empty()) {
                     window.follow(captured);
                 }
                 window.show(badge);
-                if (clipping_started && options.border_animation) {
+                if (!captured.empty()) {
+                    last_captured = captured;
+                }
+                // the screen the engine was recording, also once it has gone
+                const auto play = [&](const overlay::BorderPlan& plan) {
                     try {
                         const overlay::ScreenRect screen = overlay::overlay_monitor(
-                            sentiment::platform::list_monitors(), options, captured);
-                        border.play(screen, overlay::badge_scale(screen.height));
+                            sentiment::platform::list_monitors(), options, last_captured);
+                        border.play(screen, overlay::badge_scale(screen.height), plan);
                     } catch (const std::runtime_error&) {
                         // no monitor to play on just now
+                    }
+                };
+                if (stop_asked.raised() && !closing) {
+                    closing = true;
+                    start_waiting = false;
+                    if (overlay::plays_exit_on_close(options.border_animation, connected)) {
+                        play(overlay::kExitBorder);
+                    }
+                }
+                if (closing) {
+                    // the exit that is playing is finished first
+                    if (!border.playing()) {
+                        ::PostQuitMessage(0);
+                    }
+                } else if (options.border_animation) {
+                    start_waiting = start_waiting || clipping_started;
+                    if (engine_left) {
+                        play(overlay::kExitBorder);
+                    } else if (start_waiting && !border.playing()) {
+                        start_waiting = false;
+                        play(overlay::kStartBorder);
                     }
                 }
             }

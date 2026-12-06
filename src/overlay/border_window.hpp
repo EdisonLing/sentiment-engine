@@ -25,7 +25,7 @@ public:
 
     // plays once around this monitor, driving itself from the message loop. does nothing if
     // Windows refuses the windows: it is only decoration
-    void play(const ScreenRect& monitor, double scale);
+    void play(const ScreenRect& monitor, double scale, const BorderPlan& plan);
 
     // whether a play is under way
     bool playing() const { return playing_; }
@@ -53,8 +53,11 @@ private:
     ScreenRect monitor_;
     int line_ = 0;
     int shade_ = 0;
+    bool mirrored_ = false;
     bool playing_ = false;
     std::array<void*, 4> windows_{};
+    // where each window was last put, so one that hasn't moved is left alone
+    std::array<ScreenRect, 4> placed_{};
 };
 
 } // namespace sentiment::overlay

@@ -20,7 +20,7 @@ TEST(BorderWindowLiveTest, PlaysOnceThenLeavesNothingRunning)
 {
     BorderWindow border;
     EXPECT_EQ(border.native_handle(Edge::top), nullptr);
-    border.play({0, 0, 640, 480}, 1);
+    border.play({0, 0, 640, 480}, 1, sentiment::overlay::kStartBorder);
     ASSERT_TRUE(border.playing());
     for (const Edge edge : {Edge::top, Edge::right, Edge::left, Edge::bottom}) {
         const HWND window = static_cast<HWND>(border.native_handle(edge));
@@ -50,4 +50,25 @@ TEST(BorderWindowLiveTest, PlaysOnceThenLeavesNothingRunning)
     }
     ::Sleep(100);
     EXPECT_FALSE(::PeekMessageW(&message, nullptr, WM_TIMER, WM_TIMER, PM_REMOVE));
+}
+
+// guards against: the exit animation leaving a window or a timer behind
+// expected: it plays on the same windows, mirrored, and ends within a second
+// how: play it after the start one and pump messages until it ends
+TEST(BorderWindowLiveTest, PlaysTheExitAfterTheStart)
+{
+    BorderWindow border;
+    border.play({0, 0, 640, 480}, 1, sentiment::overlay::kStartBorder);
+    border.play({0, 0, 640, 480}, 1, sentiment::overlay::kExitBorder);
+    ASSERT_TRUE(border.playing());
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+    MSG message;
+    while (border.playing() && std::chrono::steady_clock::now() < give_up) {
+        ::MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+        while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            ::DispatchMessageW(&message);
+        }
+    }
+    EXPECT_FALSE(border.playing());
+    EXPECT_FALSE(::IsWindowVisible(static_cast<HWND>(border.native_handle(Edge::left))));
 }

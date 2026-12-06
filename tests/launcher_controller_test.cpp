@@ -190,8 +190,9 @@ TEST_F(LauncherControllerTest, FinishesOnlyWhenBothProgramsHaveGone)
 }
 
 // guards against: Windows ending the launcher, and with it the wait, while the engine still writes
-// expected: end_session returns only after the engine has gone
-// how: count the pauses and let the fake engine end on the third
+// expected: end_session returns only after the engine has gone, and the overlay, which may be
+// playing its exit animation, has finished
+// how: count the pauses and let the fake engine end on the third, the overlay on the fifth
 TEST_F(LauncherControllerTest, WaitsForTheEngineWhenTheSessionEnds)
 {
     controller_.start(kStart);
@@ -199,10 +200,13 @@ TEST_F(LauncherControllerTest, WaitsForTheEngineWhenTheSessionEnds)
     controller_.end_session([] { return kStart; }, [this, &pauses] {
         if (++pauses == 3) {
             engine_.code = 0;
+        } else if (pauses == 5) {
+            overlay_.code = 0;
         }
     });
-    EXPECT_EQ(pauses, 3);
+    EXPECT_EQ(pauses, 5);
     EXPECT_EQ(engine_.stop_requests, 1);
+    EXPECT_EQ(overlay_.stop_requests, 1);
 }
 
 TEST_F(LauncherControllerTest, ColoursTheIconByWhatTheEngineIsDoing)

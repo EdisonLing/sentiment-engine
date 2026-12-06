@@ -56,20 +56,22 @@ BorderWindow::~BorderWindow()
 }
 
 // the first window carries the timer
-void BorderWindow::play(const ScreenRect& monitor, double scale)
+void BorderWindow::play(const ScreenRect& monitor, double scale, const BorderPlan& plan)
 {
     if (!create_windows()) {
         return;
     }
     finish();
     monitor_ = monitor;
+    mirrored_ = plan.mirrored;
     line_ = static_cast<int>(std::lround(kLineWidth * scale));
     shade_ = std::max(1, static_cast<int>(std::lround(kShadeWidth * scale)));
     if (::SetTimer(handle_of(windows_.front()), kFrameTimer, kFrameMilliseconds, nullptr) == 0) {
         return;
     }
     playing_ = true;
-    animation_.start(Clock::now());
+    placed_.fill({});
+    animation_.start(Clock::now(), plan);
     step();
 }
 
@@ -121,7 +123,15 @@ void BorderWindow::step()
     }
     for (const Edge edge : kEdges) {
         const HWND window = handle_of(windows_[static_cast<std::size_t>(edge)]);
-        const ScreenRect rect = edge_rect(edge, *span, monitor_, line_ + shade_);
+        ScreenRect rect = edge_rect(edge, *span, monitor_, line_ + shade_);
+        if (mirrored_) {
+            rect = mirrored_in(rect, monitor_);
+        }
+        ScreenRect& placed = placed_[static_cast<std::size_t>(edge)];
+        if (rect == placed) {
+            continue;
+        }
+        placed = rect;
         if (rect.width <= 0 || rect.height <= 0) {
             ::ShowWindow(window, SW_HIDE);
             continue;
@@ -156,11 +166,13 @@ void BorderWindow::paint(void* window) const
     const HBRUSH dark = ::CreateSolidBrush(RGB(40, 40, 44));
     ::FillRect(context, &area, dark);
     ::DeleteObject(dark);
+    // a mirrored right edge lies on the left
+    const bool left_side = (window == windows_[static_cast<std::size_t>(Edge::left)]) != mirrored_;
     if (window == windows_[static_cast<std::size_t>(Edge::top)]) {
         area.bottom = line_;
     } else if (window == windows_[static_cast<std::size_t>(Edge::bottom)]) {
         area.top = area.bottom - line_;
-    } else if (window == windows_[static_cast<std::size_t>(Edge::left)]) {
+    } else if (left_side) {
         area.right = line_;
     } else {
         area.left = area.right - line_;
