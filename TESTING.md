@@ -24,6 +24,8 @@ Visual Studio: Test > Test Explorer
 ### Adding tests
 tests live in `tests/`, add the `.cpp` to its layer's `sentiment_add_layer_tests` in `tests/CMakeLists.txt`. each `TEST` is picked up by CTest automatically and labeled with the layer
 
+don't write a `main`: the function links the shared one, which makes crashes and failed assertions print instead of opening a dialog
+
 how the suite is put together and why: [docs/development/testing.md](docs/development/testing.md)
 
 ### Test helpers

@@ -9,6 +9,7 @@ tests/
   <component>_test.cpp   one file per component, named after it
   test_client.hpp        shared helpers (header-only, test code only)
   temp_directory.hpp
+  test_main.cpp          the entry point of every test program
   blocking_reader.hpp
 ```
 
@@ -16,7 +17,7 @@ tests mirror the engine's layers, lowest first:
 
 | Layer (label) | Library | Executable | Tests |
 |---|---|---|---|
-| core | `sentiment-core` | `sentiment-core-tests` | `engine_interface`, `event_fan_out` |
+| core | `sentiment-core` | `sentiment-core-tests` | `engine_interface`, `event_fan_out`, `test_main` (failure dialogs stay off) |
 | platform | `sentiment-platform` | `sentiment-platform-tests` | `instance_lock`, `secure_random`, `filesystem` (known folders, atomic replace), `audio_devices`, `hotkey` (the combination text and what it refuses), `process`, `monitors` (each monitor listed once, one primary), `child_process` (starting, ending and tying programs to their parent, using a stand-in), `login_item` (start at login, in a key of the test's own), `program_log` (copying output to files, a failing console, removing old logs) |
 | ipc | `sentiment-ipc` | `sentiment-ipc-tests` | `handshake`, `json_rpc`, `translator` (over a `FakeEngine`, including the monitor commands), `event_publisher`, `discovery`, `session`, `listener`, `engine_client`, `engine_follower` (connects, follows events and reconnects, against the real server over a fake engine), `ipc_integration` (server + real translator + discovery file) |
 | app | `sentiment-app` | `sentiment-app-tests` | `console_listener` (the lines printed for engine events, from several threads) |
@@ -33,6 +34,11 @@ tests mirror the engine's layers, lowest first:
 labels name only the test's own layer, not the layers it builds on: those are listed by hand when running (`-L "ipc|ctl"`), since nothing derives them from the build graph
 
 tests that start libobs are also labeled `live`: they need a GPU, a display and capture devices, so machines without them (CI runners) skip them with `-LE live`. they live in their own executable, built into the libobs runtime folder (`build/rundir/<config>/bin/64bit`, see [BUILDING.md](../../BUILDING.md#dependencies)) since Windows looks for DLLs next to the exe. CTest lists their tests when it runs (`DISCOVERY_MODE PRE_TEST`) instead of right after linking, so a build never depends on loading libobs. they run one at a time (`RUN_SERIAL`): libobs is one per process, and parallel tests would compete for the GPU's encoder sessions. each takes a second or two, mostly libobs starting, and a few seconds more when it records. libobs can be started only once per process (a second start is refused, see `ObsContext`), and CTest runs every test in its own process, so to run one by hand give `--gtest_filter` a single test, never the whole executable
+
+### No dialogs
+`sentiment_add_layer_tests` links every test program with the same `main` (`tests/test_main.cpp`), so a new one needs nothing extra. it turns off the boxes Windows and the C runtime show for a crash, `abort()`, `assert` or a debug runtime check: the test fails at once with the message on stderr instead of waiting for a click until its timeout
+
+it can't cover a program that never reaches `main`. if a test run is cut off without ending it (for example its terminal is closed), `ctest` can keep starting programs that fail to load (`0xc0000142`), each with a box: end `ctest.exe`
 
 ### Layer boundaries
 every library exports all of `src/`, so the compiler alone would let a layer include one above it. the `LayerIncludes` test (`tests/check_layer_includes.cmake`, labeled with every layer) reads each `#include` in `src/` and fails on any edge outside its rules: core and platform include only themselves, ipc may use platform and core, ctl may use ipc and platform, overlay and launcher may use ipc, platform and core, obs may use core and platform, and `src/main.cpp` may use anything since it wires the layers together. a new folder in `src/` fails until it gets a rule. this is the same idea as Chromium's `checkdeps`

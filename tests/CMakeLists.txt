@@ -4,6 +4,11 @@ find_package(GTest CONFIG REQUIRED)
 
 include(GoogleTest)
 
+# the entry point every test program gets: failures are printed, never shown in a dialog
+add_library(sentiment-test-main OBJECT test_main.cpp)
+target_link_libraries(sentiment-test-main PUBLIC GTest::gtest)
+target_compile_definitions(sentiment-test-main PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+
 # one test executable per engine layer, linking only that layer and what its tests call directly;
 # every test is labeled with the layer, so ctest -L <layer> runs it. options:
 #   NAME        executable is sentiment-<NAME>-tests instead of sentiment-<layer>-tests, for a
@@ -25,7 +30,7 @@ function(sentiment_add_layer_tests layer)
 
     add_executable(${target} ${arg_SOURCES})
 
-    target_link_libraries(${target} PRIVATE ${arg_LIBRARIES} GTest::gtest_main)
+    target_link_libraries(${target} PRIVATE ${arg_LIBRARIES} sentiment-test-main)
 
     target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
@@ -53,6 +58,7 @@ sentiment_add_layer_tests(core
         engine_interface_test.cpp
         event_fan_out_test.cpp
         scoped_listener_test.cpp
+        test_main_test.cpp
     LIBRARIES
         sentiment-core
 )
