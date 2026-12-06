@@ -73,6 +73,10 @@ public:
     // the id of the monitor the engine captures; empty if it hasn't said
     const std::string& captured_monitor() const { return monitor_; }
 
+    // true once each time clipping starts: the buffer arms, or an engine that is clipping is
+    // reached
+    bool take_clipping_started();
+
     // what to draw at this moment
     Badge badge(Clock::time_point now) const;
 
@@ -84,6 +88,7 @@ private:
     bool connected_ = false;
     bool buffer_armed_ = false;
     bool recording_ = false;
+    bool clipping_started_ = false;
     // a clip save was accepted and hasn't ended
     bool saving_ = false;
     std::string monitor_;

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include "overlay/border_animation.hpp"
+
+#include <array>
+
+namespace sentiment::overlay {
+
+// the start animation on the screen: a white line with a dark edge, as four thin windows that are
+// moved and resized, so no screen-sized picture is ever drawn. like the indicator they let input
+// through, never take the focus and are left out of captures. nothing exists until the first
+// play() and no timer runs between plays. it belongs to the thread that made it, which must run a
+// message loop
+class BorderWindow {
+public:
+    BorderWindow() = default;
+
+    // destroys the windows
+    ~BorderWindow();
+
+    BorderWindow(const BorderWindow&) = delete;
+    BorderWindow& operator=(const BorderWindow&) = delete;
+
+    // plays once around this monitor, driving itself from the message loop. does nothing if
+    // Windows refuses the windows: it is only decoration
+    void play(const ScreenRect& monitor, double scale);
+
+    // whether a play is under way
+    bool playing() const { return playing_; }
+
+    // the Windows handle (an HWND) of an edge, nullptr before the first play(), for tests
+    void* native_handle(Edge edge) const { return windows_[static_cast<std::size_t>(edge)]; }
+
+private:
+    // receives the windows' messages
+    struct Messages;
+
+    // creates the four windows if there are none; false if Windows refuses
+    bool create_windows();
+
+    // moves the windows to where the animation is now, and ends the play when it is over
+    void step();
+
+    // hides the windows and stops the timer
+    void finish();
+
+    // fills one window: the line along the monitor's edge, the dark edge inside it
+    void paint(void* window) const;
+
+    BorderAnimation animation_;
+    ScreenRect monitor_;
+    int line_ = 0;
+    int shade_ = 0;
+    bool playing_ = false;
+    std::array<void*, 4> windows_{};
+};
+
+} // namespace sentiment::overlay

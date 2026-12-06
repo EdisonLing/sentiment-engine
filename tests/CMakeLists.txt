@@ -122,6 +122,7 @@ sentiment_add_layer_tests(app
 sentiment_add_layer_tests(overlay
     SOURCES
         badge_image_test.cpp
+        border_animation_test.cpp
         overlay_area_test.cpp
         overlay_options_test.cpp
         overlay_state_test.cpp
@@ -135,6 +136,7 @@ sentiment_add_layer_tests(overlay
 sentiment_add_layer_tests(overlay
     NAME overlay-live
     SOURCES
+        border_window_live_test.cpp
         overlay_window_live_test.cpp
         ${PROJECT_SOURCE_DIR}/src/sentiment-engine.manifest
     LIBRARIES
@@ -149,6 +151,7 @@ sentiment_add_layer_tests(launcher
         engine_activity_test.cpp
         engine_commands_test.cpp
         launcher_controller_test.cpp
+        launcher_settings_test.cpp
         program_supervisor_test.cpp
         restart_policy_test.cpp
         tray_icon_test.cpp

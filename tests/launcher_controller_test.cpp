@@ -84,6 +84,7 @@ protected:
     bool at_login_ = false;
     std::vector<sentiment::platform::MonitorInfo> monitors_;
     bool refuse_login_ = false;
+    bool border_animation_ = false;
     std::vector<sentiment::platform::AudioDeviceInfo> speakers_;
     std::vector<sentiment::platform::AudioDeviceInfo> microphones_;
     LauncherController controller_{
@@ -110,7 +111,9 @@ protected:
          .select_audio_device =
              [this](sentiment::core::AudioKind kind, const std::string& id) {
                  done_.push_back((kind == sentiment::core::AudioKind::desktop ? "desktop " : "microphone ") + id);
-             }},
+             },
+         .border_animation = [this] { return border_animation_; },
+         .set_border_animation = [this](bool on) { border_animation_ = on; }},
         [this](const std::string& message) { reports_.push_back(message); }};
 };
 
@@ -311,4 +314,29 @@ TEST_F(LauncherControllerTest, OffersTheAudioDevicesOfEachKind)
     desktop.children[3].chosen();
     microphone.children[1].chosen();
     EXPECT_EQ(done_, (std::vector<std::string>{"desktop ", "microphone m1"}));
+}
+
+// guards against: a choice that only applies at the next launch, or a restart that leaves the
+// overlay gone
+// expected: the marked line follows the setting; choosing stores it and starts the overlay again
+// once the old one has ended
+// how: choose Border lines, let the old overlay exit and update
+TEST_F(LauncherControllerTest, RestartsTheOverlayForAnotherStartAnimation)
+{
+    controller_.start(kStart);
+    const MenuItem menu = line(L"Start animation");
+    ASSERT_EQ(menu.children.size(), 2u);
+    EXPECT_TRUE(menu.children[0].checked);
+    EXPECT_FALSE(menu.children[1].checked);
+
+    menu.children[1].chosen();
+    EXPECT_TRUE(border_animation_);
+    EXPECT_EQ(overlay_.stop_requests, 1);
+    EXPECT_EQ(overlay_.starts, 1);
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
+    EXPECT_EQ(engine_.starts, 1);
+    EXPECT_TRUE(line(L"Start animation").children[1].checked);
 }

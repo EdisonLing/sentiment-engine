@@ -50,10 +50,11 @@ std::size_t parse_monitor(std::string_view word)
 std::string overlay_usage()
 {
     return "usage: sentiment-overlay [--corner top-left|top-right|bottom-left|bottom-right]\n"
-           "                         [--monitor <number>] [--quiet]\n"
+           "                         [--monitor <number>] [--quiet] [--start-animation off|border]\n"
            "  --corner   where on the monitor the indicator sits (default top-left)\n"
            "  --monitor  which monitor, counted from 0 (default: the one being recorded)\n"
-           "  --quiet    show the indicator only while recording and for notices\n";
+           "  --quiet    show the indicator only while recording and for notices\n"
+           "  --start-animation  border draws lines around the screen when clipping starts (default off)\n";
 }
 
 // each option is read in turn; a value is the argument after it
@@ -64,13 +65,18 @@ OverlayOptions parse_overlay_options(const std::vector<std::string>& arguments)
         const std::string& argument = arguments[i];
         if (argument == "--quiet") {
             options.show_idle_dot = false;
-        } else if (argument == "--corner" || argument == "--monitor") {
+        } else if (argument == "--corner" || argument == "--monitor" || argument == "--start-animation") {
             if (i + 1 >= arguments.size()) {
                 throw OptionsError{argument + " needs a value"};
             }
             const std::string& value = arguments[++i];
             if (argument == "--corner") {
                 options.corner = parse_corner(value);
+            } else if (argument == "--start-animation") {
+                if (value != "off" && value != "border") {
+                    throw OptionsError{"--start-animation must be off or border, not \"" + value + "\""};
+                }
+                options.border_animation = value == "border";
             } else {
                 options.monitor = parse_monitor(value);
                 options.primary_monitor = false;

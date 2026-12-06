@@ -66,6 +66,10 @@ void LauncherController::update(Clock::time_point now)
         restarting_engine_ = false;
         engine_.start(now);
     }
+    if (restarting_overlay_ && !quitting_ && overlay_.state() == ProgramState::stopped) {
+        restarting_overlay_ = false;
+        overlay_.start(now);
+    }
 }
 
 // quitting wins over a restart that is under way
@@ -86,6 +90,16 @@ void LauncherController::restart_engine(Clock::time_point now)
     // the old engine's state must not be shown for the new one
     activity_.on_disconnected();
     engine_.stop(now);
+}
+
+// like the engine's restart
+void LauncherController::restart_overlay(Clock::time_point now)
+{
+    if (quitting_) {
+        return;
+    }
+    restarting_overlay_ = true;
+    overlay_.stop(now);
 }
 
 // the supervisor forces an engine that takes too long, so this ends
@@ -154,6 +168,24 @@ MenuItem LauncherController::audio_menu(core::AudioKind kind, const std::string&
     return menu;
 }
 
+// the overlay is restarted to take the choice, which also plays the new animation once
+MenuItem LauncherController::animation_menu(const std::function<Clock::time_point()>& now)
+{
+    const bool on = actions_.border_animation();
+    const auto choose = [this, now](bool wanted) {
+        return [this, now, wanted] {
+            try {
+                actions_.set_border_animation(wanted);
+            } catch (const std::exception& error) {
+                report_(std::string{"can't save the start animation: "} + error.what());
+            }
+            restart_overlay(now());
+        };
+    };
+    return MenuItem{L"Start animation", {}, false,
+                    {{L"Off", choose(false), !on}, {L"Border lines", choose(true), on}}};
+}
+
 // built each time the menu opens, so the login mark is current
 std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_point()>& now)
 {
@@ -164,6 +196,7 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
         {L"Start recording", command("recording.start")},
         {L"Stop recording", command("recording.stop")},
         {},
+        animation_menu(now),
         {L"Open settings file", actions_.open_settings},
         {L"Open logs folder", actions_.open_logs},
         // the engine reads its settings only when it starts

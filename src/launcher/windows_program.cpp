@@ -35,6 +35,12 @@ void WindowsProgram::start()
     process_ = platform::ProcessHandle::start(settings_.executable, options);
 }
 
+// a running copy keeps the ones it has
+void WindowsProgram::set_arguments(std::vector<std::wstring> arguments)
+{
+    settings_.launch.arguments = std::move(arguments);
+}
+
 // asked of the handle, which stays valid after the process ends
 std::optional<std::uint32_t> WindowsProgram::exit_code()
 {

@@ -38,6 +38,10 @@ struct LauncherActions {
     std::function<std::vector<platform::AudioDeviceInfo>(core::AudioKind kind)> audio_devices;
     // asks the engine to capture another one, the default or none
     std::function<void(core::AudioKind kind, const std::string& id)> select_audio_device;
+    // whether the overlay's start animation is on
+    std::function<bool()> border_animation;
+    // remembers the choice and gives it to the next overlay start; may throw
+    std::function<void(bool on)> set_border_animation;
 };
 
 // what the launcher does, without its window: supervises the engine and the overlay, builds the
@@ -62,6 +66,9 @@ public:
     // stops the engine and starts it again once it has gone
     void restart_engine(Clock::time_point now);
 
+    // stops the overlay and starts it again once it has gone, as it reads its options only then
+    void restart_overlay(Clock::time_point now);
+
     // quits and returns only when the engine has gone, since Windows ends the launcher as soon as
     // the end of a session has been handled. now reads the clock and pause waits a moment
     void end_session(const std::function<Clock::time_point()>& now, const std::function<void()>& pause);
@@ -85,6 +92,9 @@ private:
     // marked
     MenuItem audio_menu(core::AudioKind kind, const std::string& chosen) const;
 
+    // the Start animation submenu; now gives the time when a line is chosen
+    MenuItem animation_menu(const std::function<Clock::time_point()>& now);
+
     // whether there is an engine to pause or resume
     bool engine_reachable(const Activity& activity) const;
 
@@ -94,6 +104,7 @@ private:
     ProgramSupervisor engine_;
     ProgramSupervisor overlay_;
     bool restarting_engine_ = false;
+    bool restarting_overlay_ = false;
     bool quitting_ = false;
 };
 

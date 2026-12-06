@@ -272,3 +272,25 @@ TEST(OverlayStateTest, ShowsASaveThatWasRunningWhenItConnected)
     state.on_connected(status("active", "stopped"));
     EXPECT_FALSE(state.badge(kStart).notice);
 }
+
+// guards against: the start animation replaying on every refresh or event, or never playing
+// expected: once when an engine that clips is reached and once each time the buffer arms
+// how: take the cue after each step
+TEST(OverlayStateTest, SaysOnceThatClippingStarted)
+{
+    OverlayState state;
+    EXPECT_FALSE(state.take_clipping_started());
+    state.on_connected(status("active", "stopped"));
+    EXPECT_TRUE(state.take_clipping_started());
+    EXPECT_FALSE(state.take_clipping_started());
+
+    state.on_event(event("buffer.armed"), kStart);
+    EXPECT_FALSE(state.take_clipping_started());
+    state.on_event(event("buffer.stopped", R"({"reason": "requested"})"), kStart);
+    EXPECT_FALSE(state.take_clipping_started());
+    state.on_event(event("buffer.armed"), kStart);
+    EXPECT_TRUE(state.take_clipping_started());
+
+    state.on_connected(status("stopped", "stopped"));
+    EXPECT_FALSE(state.take_clipping_started());
+}

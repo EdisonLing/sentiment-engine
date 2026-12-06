@@ -68,8 +68,10 @@ void paint(HWND window, const BadgeImage& image, const ScreenRect& position)
 
 } // namespace
 
+namespace {
+
 // a named monitor is never swapped for another; a captured one that is gone is
-ScreenRect overlay_area(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
+const platform::MonitorInfo& overlay_monitor_info(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
                         const std::string& captured_id)
 {
     const platform::MonitorInfo* chosen = nullptr;
@@ -93,8 +95,25 @@ ScreenRect overlay_area(const std::vector<platform::MonitorInfo>& monitors, cons
     if (chosen == nullptr) {
         throw std::runtime_error{"there is no monitor to show on"};
     }
-    const platform::DesktopArea& work = chosen->work_area;
+    return *chosen;
+}
+
+} // namespace
+
+// without the taskbar
+ScreenRect overlay_area(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
+                        const std::string& captured_id)
+{
+    const platform::DesktopArea& work = overlay_monitor_info(monitors, options, captured_id).work_area;
     return ScreenRect{work.left, work.top, work.width, work.height};
+}
+
+// all of it
+ScreenRect overlay_monitor(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
+                           const std::string& captured_id)
+{
+    const platform::DesktopArea& bounds = overlay_monitor_info(monitors, options, captured_id).bounds;
+    return ScreenRect{bounds.left, bounds.top, bounds.width, bounds.height};
 }
 
 // transparent to input, on top, never active, not in the task bar, layered for per-pixel alpha

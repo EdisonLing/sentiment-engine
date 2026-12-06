@@ -21,6 +21,10 @@ namespace sentiment::overlay {
 ScreenRect overlay_area(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
                         const std::string& captured_id);
 
+// the whole screen of the monitor overlay_area picks; throws like it
+ScreenRect overlay_monitor(const std::vector<platform::MonitorInfo>& monitors, const OverlayOptions& options,
+                           const std::string& captured_id);
+
 // the indicator on the screen: a small window that stays on top, lets every mouse click and key
 // go to whatever is under it, never takes the focus or a place in the task bar or Alt+Tab, and is
 // left out of screen captures, so it never appears in the user's own clips. it shows over normal

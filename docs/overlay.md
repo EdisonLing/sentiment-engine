@@ -2,7 +2,7 @@
 `sentiment-overlay` is a small separate program that shows what the engine is doing in a corner of the screen, like the indicator of ShadowPlay or ReLive. it is a client of the engine like any other: it finds it through the discovery file, talks [the protocol](protocol.md), and the engine runs the same without it
 
 ```
-build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet]
+build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet] [--start-animation off|border]
 ```
 
 ## what it shows
@@ -11,6 +11,11 @@ build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|
 - a short notice beside the dot when a clip is saved (with its length), a recording is saved, or something fails (the buffer or a recording stopping by itself, a clip that couldn't be written). failures stay longer
 
 `--quiet` draws the dot only while recording (notices still show). it sits on the monitor being recorded and moves when that changes (the primary one while the engine hasn't said, or if the recorded one is unplugged). `--monitor` keeps it on one monitor instead, counted from 0 in Windows's list
+
+## start animation
+off by default. with `--start-animation border` (the launcher's **Start animation** menu) a thin white line draws a border around the recorded monitor when clipping starts: from the top right corner leftwards and downwards, and from the bottom left corner upwards and rightwards, meeting after a second. erasing follows the same paths half a second behind. it plays when the overlay reaches an engine that is clipping and each time clipping resumes
+
+like the indicator it lets clicks through and is left out of captures. it is four thin windows moved for about a second and a half, and nothing runs between plays. while it plays, a borderless-windowed game on that monitor may be composed by Windows instead of shown directly, as with any window on top
 
 ## how it behaves
 - clicks and keys go to whatever is under it, and it never takes the focus or appears in the task bar or Alt+Tab

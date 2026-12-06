@@ -72,3 +72,13 @@ TEST(OverlayOptionsTest, UsageMentionsEveryOption)
         EXPECT_NE(overlay_usage().find(option), std::string::npos) << option;
     }
 }
+
+TEST(OverlayOptionsTest, TurnsTheStartAnimationOnOnlyWhenAsked)
+{
+    using sentiment::overlay::parse_overlay_options;
+    EXPECT_FALSE(parse_overlay_options({}).border_animation);
+    EXPECT_FALSE(parse_overlay_options({"--start-animation", "off"}).border_animation);
+    EXPECT_TRUE(parse_overlay_options({"--start-animation", "border"}).border_animation);
+    EXPECT_THROW(parse_overlay_options({"--start-animation", "spin"}), sentiment::overlay::OptionsError);
+    EXPECT_THROW(parse_overlay_options({"--start-animation"}), sentiment::overlay::OptionsError);
+}

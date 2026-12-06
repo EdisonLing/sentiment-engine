@@ -3,10 +3,12 @@
 #include "ipc/discovery.hpp"
 #include "ipc/engine_follower.hpp"
 #include "overlay/badge_image.hpp"
+#include "overlay/border_window.hpp"
 #include "overlay/overlay_options.hpp"
 #include "overlay/overlay_state.hpp"
 #include "overlay/overlay_window.hpp"
 #include "platform/instance_lock.hpp"
+#include "platform/monitors.hpp"
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
 
@@ -75,6 +77,8 @@ int main(int argc, char* argv[])
 
         const overlay::GdiplusSession gdiplus;
         overlay::OverlayWindow window{options};
+        // costs nothing until it plays
+        overlay::BorderWindow border;
 
         // the follower's thread writes the state and the window thread reads it
         std::mutex mutex;
@@ -107,19 +111,31 @@ int main(int argc, char* argv[])
         ::SetTimer(nullptr, 0, kRefreshMilliseconds, nullptr);
         MSG message;
         while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
-            if (message.message == WM_TIMER) {
+            // the loop's own timer has no window; the border's frame timer does
+            if (message.message == WM_TIMER && message.hwnd == nullptr) {
                 overlay::Badge badge;
                 std::string captured;
+                bool clipping_started = false;
                 {
                     const std::lock_guard guard{mutex};
                     badge = state.badge(overlay::Clock::now());
                     captured = state.captured_monitor();
+                    clipping_started = state.take_clipping_started();
                 }
                 // kept where it was while there is no engine, so a restart doesn't make it jump
                 if (!captured.empty()) {
                     window.follow(captured);
                 }
                 window.show(badge);
+                if (clipping_started && options.border_animation) {
+                    try {
+                        const overlay::ScreenRect screen = overlay::overlay_monitor(
+                            sentiment::platform::list_monitors(), options, captured);
+                        border.play(screen, overlay::badge_scale(screen.height));
+                    } catch (const std::runtime_error&) {
+                        // no monitor to play on just now
+                    }
+                }
             }
             ::DispatchMessageW(&message);
         }

@@ -6,6 +6,7 @@
 #include "launcher/engine_activity.hpp"
 #include "launcher/engine_commands.hpp"
 #include "launcher/launcher_controller.hpp"
+#include "launcher/launcher_settings.hpp"
 #include "launcher/tray_icon.hpp"
 #include "launcher/windows_program.hpp"
 #include "platform/filesystem.hpp"
@@ -30,6 +31,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 #include <thread>
 #include <utility>
 
@@ -46,12 +48,14 @@ constexpr const char* kInstanceLockName = "Sentiment.Launcher.Dev";
 constexpr const wchar_t* kWindowName = L"Sentiment launcher (dev)";
 constexpr const wchar_t* kLoginItemName = L"Sentiment.Dev";
 constexpr const wchar_t* kConfigFileName = L"engine-config-dev.json";
+constexpr const char* kSettingsFileName = "launcher-config-dev.json";
 constexpr const char* kLogName = "launcher-dev";
 #else
 constexpr const char* kInstanceLockName = "Sentiment.Launcher";
 constexpr const wchar_t* kWindowName = L"Sentiment launcher";
 constexpr const wchar_t* kLoginItemName = L"Sentiment";
 constexpr const wchar_t* kConfigFileName = L"engine-config.json";
+constexpr const char* kSettingsFileName = "launcher-config.json";
 constexpr const char* kLogName = "launcher";
 #endif
 
@@ -131,6 +135,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         overlay_settings.launch.end_with_parent = true;
         launcher::WindowsProgram overlay_program{overlay_settings};
 
+        const std::filesystem::path settings_file = platform::local_app_data_dir() / "Sentiment" / kSettingsFileName;
+        launcher::LauncherSettings own = launcher::load_launcher_settings(settings_file);
+        const auto apply_settings = [&overlay_program, &own] {
+            overlay_program.set_arguments(own.border_animation
+                                              ? std::vector<std::wstring>{L"--start-animation", L"border"}
+                                              : std::vector<std::wstring>{});
+        };
+        apply_settings();
+
         launcher::CommandSender commands{discovery, report};
         platform::LoginItem login{kLoginItemName};
         launcher::EngineActivity activity;
@@ -164,6 +177,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                  [&commands](sentiment::core::AudioKind kind, const std::string& id) {
                      commands.send("audio.select",
                                    {{"kind", sentiment::ipc::audio_kind_name(kind)}, {"id", id}});
+                 },
+             .border_animation = [&own] { return own.border_animation; },
+             .set_border_animation =
+                 [&](bool on) {
+                     // applied first, so it holds for this run even if it can't be saved
+                     own.border_animation = on;
+                     apply_settings();
+                     launcher::save_launcher_settings(settings_file, own);
                  }},
             report};
 

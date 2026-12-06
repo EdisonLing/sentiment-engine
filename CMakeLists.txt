@@ -108,6 +108,8 @@ target_link_libraries(sentiment-app PUBLIC sentiment-core)
 
 add_library(sentiment-overlay-lib STATIC
     src/overlay/badge_image_windows.cpp
+    src/overlay/border_animation.cpp
+    src/overlay/border_window_windows.cpp
     src/overlay/overlay_options.cpp
     src/overlay/overlay_state.cpp
     src/overlay/overlay_window_windows.cpp
@@ -139,6 +141,7 @@ add_library(sentiment-launcher-lib STATIC
     src/launcher/engine_activity.cpp
     src/launcher/engine_commands.cpp
     src/launcher/launcher_controller.cpp
+    src/launcher/launcher_settings.cpp
     src/launcher/program_supervisor.cpp
     src/launcher/restart_policy.cpp
     src/launcher/tray_icon_windows.cpp

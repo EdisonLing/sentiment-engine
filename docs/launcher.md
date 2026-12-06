@@ -9,7 +9,7 @@ build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit   close the running o
 it starts `sentiment-engine` and `sentiment-overlay` from its own folder, so the three have to stay together. one launcher runs per user
 
 ## the menu
-click the icon (a dot): pause or resume clipping, save clip, start and stop recording, choose the display, desktop audio and microphone to record, open the settings file, open the logs folder, restart the engine (it reads its settings only when it starts), start at login, and Exit
+click the icon (a dot): pause or resume clipping, save clip, start and stop recording, choose the display, desktop audio and microphone to record, open the settings file, open the logs folder, pick a start animation, restart the engine (it reads its settings only when it starts), start at login, and Exit
 
 Start at login is off until you turn it on. it is a per-user entry (no admin rights) that points at the launcher you turned it on from
 
@@ -18,6 +18,8 @@ pausing stops the replay buffer, which discards what it holds, so nothing from b
 **Display** lists your monitors with a mark on the recorded one. choosing another switches at once and nothing is stopped: the buffered footage is kept and a recording carries on, so either may show both monitors in turn. the overlay moves with it, and the choice is saved for next time. the submenu is missing while there is no engine, or one that started with no monitor. if the chosen display isn't connected when the engine starts, the primary one is recorded and a notification says so
 
 **Desktop audio** (the speakers or headphones whose sound is recorded) and **Microphone** each list **Windows default**, your devices and **Off**. a choice applies at once without stopping anything and is saved. **Windows default** follows the device you pick in Windows. if a chosen device isn't connected when the engine starts, the default is recorded and a notification says so. the submenus are missing while there is no engine
+
+**Start animation** is **Off** or **Border lines** ([what it looks like](overlay.md#start-animation)). the choice is saved in `%LOCALAPPDATA%\Sentiment\launcher-config.json` (`launcher-config-dev.json` for dev builds), and the overlay restarts to apply it, which also plays it once
 
 ## the icon
 - red: clipping (the replay buffer is armed)

@@ -9,6 +9,9 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace sentiment::launcher {
 
@@ -32,6 +35,9 @@ public:
 
     // takes over a running copy of the same executable if there is one, otherwise starts one
     void start() override;
+
+    // the arguments the next start() uses
+    void set_arguments(std::vector<std::wstring> arguments);
 
     // nullopt while it runs
     std::optional<std::uint32_t> exit_code() override;
