@@ -102,7 +102,7 @@ bool BorderWindow::create_windows()
             return false;
         }
         if (!::SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA) ||
-            !::SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)) {
+            (!capturable_ && !::SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE))) {
             ::DestroyWindow(window);
             return false;
         }

@@ -18,8 +18,11 @@ TEST(LauncherSettingsTest, KeepsWhatWasSaved)
     EXPECT_EQ(load_launcher_settings(file), LauncherSettings{});
     save_launcher_settings(file, {.border_animation = true});
     EXPECT_TRUE(load_launcher_settings(file).border_animation);
-    save_launcher_settings(file, {});
+    save_launcher_settings(file, {.overlay_in_recordings = true});
     EXPECT_FALSE(load_launcher_settings(file).border_animation);
+    EXPECT_TRUE(load_launcher_settings(file).overlay_in_recordings);
+    save_launcher_settings(file, {});
+    EXPECT_EQ(load_launcher_settings(file), LauncherSettings{});
 }
 
 // guards against: a damaged file keeping the launcher from starting, or switching the animation on
@@ -29,7 +32,7 @@ TEST(LauncherSettingsTest, ReadsAFileItCantUseAsTheDefaults)
 {
     const sentiment::test::TempDirectory directory;
     const auto file = directory.path() / "launcher.json";
-    for (const char* text : {"", "not json", "[1]", R"({"start_animation": 3})", R"({"start_animation": "x"})"}) {
+    for (const char* text : {"", "not json", "[1]", R"({"start_animation": 3})", R"({"start_animation": "x"})", R"({"overlay_in_recordings": "yes"})"}) {
         std::ofstream{file, std::ios::binary} << text;
         EXPECT_EQ(load_launcher_settings(file), LauncherSettings{}) << text;
     }

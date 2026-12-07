@@ -27,6 +27,8 @@ struct OverlayOptions {
     bool show_idle_dot = true;
     // lines around the screen when clipping starts
     bool border_animation = false;
+    // false keeps everything the overlay draws out of screen captures, clips and recordings
+    bool capturable = false;
 };
 
 // the command line is wrong: what() says how, and the usage text follows it
@@ -39,7 +41,7 @@ public:
 std::string overlay_usage();
 
 // reads the arguments after the program name: --corner top-left|top-right|bottom-left|bottom-right,
-// --monitor <number> (otherwise the primary one), --quiet (no indicator unless recording), --start-animation off|border (default off). throws
+// --monitor <number> (otherwise the primary one), --quiet (no indicator unless recording), --start-animation off|border (default off), --capturable (shown in clips and recordings). throws
 // OptionsError for anything else, a missing value or a number out of range
 OverlayOptions parse_overlay_options(const std::vector<std::string>& arguments);
 

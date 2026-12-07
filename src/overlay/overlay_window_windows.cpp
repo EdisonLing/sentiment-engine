@@ -130,8 +130,8 @@ OverlayWindow::OverlayWindow(const OverlayOptions& options)
     if (window == nullptr) {
         throw std::runtime_error{"can't create the overlay window (error " + std::to_string(::GetLastError()) + ")"};
     }
-    // without this the indicator would be part of every clip
-    if (!::SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)) {
+    // without this the indicator would be part of every clip, which only --capturable wants
+    if (!options.capturable && !::SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)) {
         const DWORD error = ::GetLastError();
         ::DestroyWindow(window);
         throw std::runtime_error{"can't keep the overlay out of captures (error " + std::to_string(error) + ")"};

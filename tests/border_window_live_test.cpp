@@ -72,3 +72,15 @@ TEST(BorderWindowLiveTest, PlaysTheExitAfterTheStart)
     EXPECT_FALSE(border.playing());
     EXPECT_FALSE(::IsWindowVisible(static_cast<HWND>(border.native_handle(Edge::left))));
 }
+
+// guards against: the border lines staying hidden from captures when the overlay is to be seen in them
+// expected: windows made capturable have no display affinity
+// how: play one capturable and read an edge's affinity back
+TEST(BorderWindowLiveTest, CanBeShownInCaptures)
+{
+    BorderWindow border{true};
+    border.play({0, 0, 640, 480}, 1, sentiment::overlay::kStartBorder);
+    DWORD affinity = 1;
+    ASSERT_TRUE(::GetWindowDisplayAffinity(static_cast<HWND>(border.native_handle(Edge::top)), &affinity));
+    EXPECT_EQ(affinity, static_cast<DWORD>(WDA_NONE));
+}

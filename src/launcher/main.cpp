@@ -142,9 +142,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         const std::filesystem::path settings_file = platform::local_app_data_dir() / "Sentiment" / kSettingsFileName;
         launcher::LauncherSettings own = launcher::load_launcher_settings(settings_file);
         const auto apply_settings = [&overlay_program, &own] {
-            overlay_program.set_arguments(own.border_animation
-                                              ? std::vector<std::wstring>{L"--start-animation", L"border"}
-                                              : std::vector<std::wstring>{});
+            std::vector<std::wstring> arguments;
+            if (own.border_animation) {
+                arguments.insert(arguments.end(), {L"--start-animation", L"border"});
+            }
+            if (own.overlay_in_recordings) {
+                arguments.push_back(L"--capturable");
+            }
+            overlay_program.set_arguments(std::move(arguments));
         };
         apply_settings();
 
@@ -187,6 +192,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                  [&](bool on) {
                      // applied first, so it holds for this run even if it can't be saved
                      own.border_animation = on;
+                     apply_settings();
+                     launcher::save_launcher_settings(settings_file, own);
+                 },
+             .overlay_in_recordings = [&own] { return own.overlay_in_recordings; },
+             .set_overlay_in_recordings =
+                 [&](bool on) {
+                     own.overlay_in_recordings = on;
                      apply_settings();
                      launcher::save_launcher_settings(settings_file, own);
                  }},

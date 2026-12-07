@@ -42,6 +42,10 @@ struct LauncherActions {
     std::function<bool()> border_animation;
     // remembers the choice and gives it to the next overlay start; may throw
     std::function<void(bool on)> set_border_animation;
+    // whether the overlay shows in clips and recordings
+    std::function<bool()> overlay_in_recordings;
+    // like set_border_animation
+    std::function<void(bool on)> set_overlay_in_recordings;
 };
 
 // what the launcher does, without its window: supervises the engine and the overlay, builds the
@@ -92,6 +96,9 @@ private:
     // marked
     MenuItem audio_menu(core::AudioKind kind, const std::string& chosen) const;
 
+    // the line that puts the overlay in clips and recordings or takes it out; the overlay restarts
+    MenuItem recordings_item(const std::function<Clock::time_point()>& now);
+
     // the Start animation submenu; now gives the time when a line is chosen
     MenuItem animation_menu(const std::function<Clock::time_point()>& now);
 
@@ -103,6 +110,7 @@ private:
     std::function<void(const std::string&)> report_;
     ProgramSupervisor engine_;
     ProgramSupervisor overlay_;
+    Program& overlay_program_;
     bool restarting_engine_ = false;
     bool restarting_overlay_ = false;
     bool quitting_ = false;

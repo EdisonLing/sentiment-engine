@@ -52,6 +52,19 @@ TEST_F(OverlayWindowLiveTest, IsClickThroughTopmostAndLeftOutOfCaptures)
     EXPECT_EQ(affinity, static_cast<DWORD>(WDA_EXCLUDEFROMCAPTURE));
 }
 
+// guards against: --capturable being ignored, or the overlay staying hidden from captures when asked to show
+// expected: with the option the window has no display affinity, so captures see it
+// how: create the window with the option and read the affinity back
+TEST_F(OverlayWindowLiveTest, CanBeShownInCaptures)
+{
+    OverlayOptions options;
+    options.capturable = true;
+    OverlayWindow overlay{options};
+    DWORD affinity = 1;
+    ASSERT_TRUE(::GetWindowDisplayAffinity(static_cast<HWND>(overlay.native_handle()), &affinity));
+    EXPECT_EQ(affinity, static_cast<DWORD>(WDA_NONE));
+}
+
 // guards against: the indicator showing when there is nothing to show, or eating the mouse where it
 // is drawn
 // expected: hidden until a badge has content, hidden again when it has none; while shown, the window

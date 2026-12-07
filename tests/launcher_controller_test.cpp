@@ -85,6 +85,7 @@ protected:
     std::vector<sentiment::platform::MonitorInfo> monitors_;
     bool refuse_login_ = false;
     bool border_animation_ = false;
+    bool in_recordings_ = false;
     std::vector<sentiment::platform::AudioDeviceInfo> speakers_;
     std::vector<sentiment::platform::AudioDeviceInfo> microphones_;
     LauncherController controller_{
@@ -113,7 +114,9 @@ protected:
                  done_.push_back((kind == sentiment::core::AudioKind::desktop ? "desktop " : "microphone ") + id);
              },
          .border_animation = [this] { return border_animation_; },
-         .set_border_animation = [this](bool on) { border_animation_ = on; }},
+         .set_border_animation = [this](bool on) { border_animation_ = on; },
+         .overlay_in_recordings = [this] { return in_recordings_; },
+         .set_overlay_in_recordings = [this](bool on) { in_recordings_ = on; }},
         [this](const std::string& message) { reports_.push_back(message); }};
 };
 
@@ -190,9 +193,9 @@ TEST_F(LauncherControllerTest, FinishesOnlyWhenBothProgramsHaveGone)
 }
 
 // guards against: Windows ending the launcher, and with it the wait, while the engine still writes
-// expected: end_session returns only after the engine has gone, and the overlay, which may be
-// playing its exit animation, has finished
-// how: count the pauses and let the fake engine end on the third, the overlay on the fifth
+// expected: end_session returns only after the engine has gone, and the overlay is ended at once
+// instead of being left to play its exit animation
+// how: count the pauses and let the fake engine end on the third
 TEST_F(LauncherControllerTest, WaitsForTheEngineWhenTheSessionEnds)
 {
     controller_.start(kStart);
@@ -200,13 +203,12 @@ TEST_F(LauncherControllerTest, WaitsForTheEngineWhenTheSessionEnds)
     controller_.end_session([] { return kStart; }, [this, &pauses] {
         if (++pauses == 3) {
             engine_.code = 0;
-        } else if (pauses == 5) {
-            overlay_.code = 0;
         }
     });
-    EXPECT_EQ(pauses, 5);
+    EXPECT_EQ(pauses, 3);
     EXPECT_EQ(engine_.stop_requests, 1);
-    EXPECT_EQ(overlay_.stop_requests, 1);
+    // ended by force, which the fake reports as code 1
+    EXPECT_EQ(overlay_.code, 1u);
 }
 
 TEST_F(LauncherControllerTest, ColoursTheIconByWhatTheEngineIsDoing)
@@ -343,4 +345,25 @@ TEST_F(LauncherControllerTest, RestartsTheOverlayForAnotherStartAnimation)
     EXPECT_EQ(overlay_.starts, 2);
     EXPECT_EQ(engine_.starts, 1);
     EXPECT_TRUE(line(L"Start animation").children[1].checked);
+}
+
+// guards against: a tick on the wrong state, or a choice that waits for the next launch
+// expected: the line is ticked while the overlay is in recordings; choosing flips it, stores it and
+// restarts the overlay
+// how: choose the line twice and let the old overlay exit each time
+TEST_F(LauncherControllerTest, TogglesTheOverlayInRecordingsAndRestartsTheOverlay)
+{
+    controller_.start(kStart);
+    EXPECT_FALSE(line(L"Show overlay in recordings").checked);
+
+    line(L"Show overlay in recordings").chosen();
+    EXPECT_TRUE(in_recordings_);
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
+    EXPECT_TRUE(line(L"Show overlay in recordings").checked);
+
+    line(L"Show overlay in recordings").chosen();
+    EXPECT_FALSE(in_recordings_);
 }

@@ -27,6 +27,8 @@ LauncherSettings load_launcher_settings(const std::filesystem::path& file)
         const json::value* animation = value.as_object().if_contains("start_animation");
         settings.border_animation =
             animation != nullptr && animation->is_string() && animation->get_string() == "border";
+        const json::value* recordings = value.as_object().if_contains("overlay_in_recordings");
+        settings.overlay_in_recordings = recordings != nullptr && recordings->is_bool() && recordings->get_bool();
     }
     return settings;
 }
@@ -35,7 +37,8 @@ LauncherSettings load_launcher_settings(const std::filesystem::path& file)
 void save_launcher_settings(const std::filesystem::path& file, const LauncherSettings& settings)
 {
     std::filesystem::create_directories(file.parent_path());
-    const json::object object{{"start_animation", settings.border_animation ? "border" : "off"}};
+    const json::object object{{"start_animation", settings.border_animation ? "border" : "off"},
+                              {"overlay_in_recordings", settings.overlay_in_recordings}};
     std::filesystem::path temporary = file;
     temporary += ".tmp";
     std::ofstream output{temporary, std::ios::binary};

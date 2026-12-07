@@ -30,6 +30,9 @@ public:
     // whether it has been raised, without waiting
     bool raised() const;
 
+    // the Windows handle, to wait on together with other things
+    void* native_handle() const { return handle_; }
+
 private:
     // opaque OS handle, so this header doesn't need <windows.h>
     void* handle_ = nullptr;

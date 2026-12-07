@@ -27,7 +27,7 @@ ScreenRect overlay_monitor(const std::vector<platform::MonitorInfo>& monitors, c
 
 // the indicator on the screen: a small window that stays on top, lets every mouse click and key
 // go to whatever is under it, never takes the focus or a place in the task bar or Alt+Tab, and is
-// left out of screen captures, so it never appears in the user's own clips. it shows over normal
+// left out of screen captures (unless the options ask for it), so it never appears in the user's own clips. it shows over normal
 // and borderless-windowed programs, not over games in exclusive full screen. it belongs to the
 // thread that made it, which must run a message loop; GDI+ must be started
 class OverlayWindow {

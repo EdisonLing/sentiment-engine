@@ -79,7 +79,7 @@ int main(int argc, char* argv[])
         const overlay::GdiplusSession gdiplus;
         overlay::OverlayWindow window{options};
         // costs nothing until it plays
-        overlay::BorderWindow border;
+        overlay::BorderWindow border{options.capturable};
         // raised by the launcher to ask it to finish
         const sentiment::platform::NamedEvent stop_asked{sentiment::platform::kOverlayStopEventName};
         bool closing = false;
@@ -115,65 +115,85 @@ int main(int argc, char* argv[])
         ::SetConsoleCtrlHandler(&on_console_event, TRUE);
         std::cout << "overlay running; Ctrl+C to stop" << std::endl;
 
-        ::SetTimer(nullptr, 0, kRefreshMilliseconds, nullptr);
-        MSG message;
-        while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
-            // the loop's own timer has no window; the border's frame timer does
-            if (message.message == WM_TIMER && message.hwnd == nullptr) {
-                overlay::Badge badge;
-                std::string captured;
-                bool clipping_started = false;
-                bool engine_left = false;
-                bool connected = false;
-                {
-                    const std::lock_guard guard{mutex};
-                    badge = state.badge(overlay::Clock::now());
-                    captured = state.captured_monitor();
-                    clipping_started = state.take_clipping_started();
-                    engine_left = state.take_engine_left();
-                    connected = state.connected();
-                }
-                // kept where it was while there is no engine, so a restart doesn't make it jump
-                if (!captured.empty()) {
-                    window.follow(captured);
-                }
-                window.show(badge);
-                if (!captured.empty()) {
-                    last_captured = captured;
-                }
-                // the screen the engine was recording, also once it has gone
-                const auto play = [&](const overlay::BorderPlan& plan) {
-                    try {
-                        const overlay::ScreenRect screen = overlay::overlay_monitor(
-                            sentiment::platform::list_monitors(), options, last_captured);
-                        border.play(screen, overlay::badge_scale(screen.height), plan);
-                    } catch (const std::runtime_error&) {
-                        // no monitor to play on just now
-                    }
-                };
-                if (stop_asked.raised() && !closing) {
-                    closing = true;
-                    start_waiting = false;
-                    if (overlay::plays_exit_on_close(options.border_animation, connected)) {
-                        play(overlay::kExitBorder);
-                    }
-                }
-                if (closing) {
-                    // the exit that is playing is finished first
-                    if (!border.playing()) {
-                        ::PostQuitMessage(0);
-                    }
-                } else if (options.border_animation) {
-                    start_waiting = start_waiting || clipping_started;
-                    if (engine_left) {
-                        play(overlay::kExitBorder);
-                    } else if (start_waiting && !border.playing()) {
-                        start_waiting = false;
-                        play(overlay::kStartBorder);
-                    }
-                }
+        // the screen the engine was recording, also once it has gone
+        const auto play = [&](const overlay::BorderPlan& plan) {
+            try {
+                const overlay::ScreenRect screen = overlay::overlay_monitor(sentiment::platform::list_monitors(),
+                                                                            options, last_captured);
+                border.play(screen, overlay::badge_scale(screen.height), plan);
+            } catch (const std::runtime_error&) {
+                // no monitor to play on just now
             }
-            ::DispatchMessageW(&message);
+        };
+        // ends the loop once nothing is left to play; an exit that is playing is finished first
+        const auto quit_when_done = [&] {
+            if (closing && !border.playing()) {
+                ::PostQuitMessage(0);
+            }
+        };
+        // asked to finish: plays the exit if an engine is there to say goodbye to
+        const auto begin_closing = [&] {
+            closing = true;
+            start_waiting = false;
+            bool connected = false;
+            {
+                const std::lock_guard guard{mutex};
+                connected = state.connected();
+            }
+            if (overlay::plays_exit_on_close(options.border_animation, connected)) {
+                play(overlay::kExitBorder);
+            }
+            quit_when_done();
+        };
+
+        ::SetTimer(nullptr, 0, kRefreshMilliseconds, nullptr);
+        bool running = true;
+        while (running) {
+            // wakes for the stop request itself; once seen, the event stays raised, so it isn't waited on
+            const HANDLE stop_handle = stop_asked.native_handle();
+            const DWORD woken = ::MsgWaitForMultipleObjects(closing ? 0 : 1, closing ? nullptr : &stop_handle, FALSE,
+                                                            INFINITE, QS_ALLINPUT);
+            if (woken == WAIT_OBJECT_0 && !closing) {
+                begin_closing();
+            }
+            MSG message;
+            while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (message.message == WM_QUIT) {
+                    running = false;
+                    break;
+                }
+                // the loop's own timer has no window; the border's frame timer does
+                if (message.message == WM_TIMER && message.hwnd == nullptr) {
+                    overlay::Badge badge;
+                    std::string captured;
+                    bool clipping_started = false;
+                    bool engine_left = false;
+                    {
+                        const std::lock_guard guard{mutex};
+                        badge = state.badge(overlay::Clock::now());
+                        captured = state.captured_monitor();
+                        clipping_started = state.take_clipping_started();
+                        engine_left = state.take_engine_left();
+                    }
+                    // kept where it was while there is no engine, so a restart doesn't make it jump
+                    if (!captured.empty()) {
+                        window.follow(captured);
+                        last_captured = captured;
+                    }
+                    window.show(badge);
+                    if (!closing && options.border_animation) {
+                        start_waiting = start_waiting || clipping_started;
+                        if (engine_left) {
+                            play(overlay::kExitBorder);
+                        } else if (start_waiting && !border.playing()) {
+                            start_waiting = false;
+                            play(overlay::kStartBorder);
+                        }
+                    }
+                    quit_when_done();
+                }
+                ::DispatchMessageW(&message);
+            }
         }
         ::SetConsoleCtrlHandler(&on_console_event, FALSE);
     } catch (const overlay::OptionsError& error) {

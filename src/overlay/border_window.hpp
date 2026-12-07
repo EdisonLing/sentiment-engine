@@ -10,12 +10,16 @@ namespace sentiment::overlay {
 
 // the start animation on the screen: a white line with a dark edge, as four thin windows that are
 // moved and resized, so no screen-sized picture is ever drawn. like the indicator they let input
-// through, never take the focus and are left out of captures. nothing exists until the first
+// through, never take the focus and are left out of captures (unless capturable). nothing exists until the first
 // play() and no timer runs between plays. it belongs to the thread that made it, which must run a
 // message loop
 class BorderWindow {
 public:
-    BorderWindow() = default;
+    // capturable lets screen captures see the lines, instead of leaving them out
+    explicit BorderWindow(bool capturable = false)
+        : capturable_{capturable}
+    {
+    }
 
     // destroys the windows
     ~BorderWindow();
@@ -54,6 +58,7 @@ private:
     int line_ = 0;
     int shade_ = 0;
     bool mirrored_ = false;
+    bool capturable_ = false;
     bool playing_ = false;
     std::array<void*, 4> windows_{};
     // where each window was last put, so one that hasn't moved is left alone

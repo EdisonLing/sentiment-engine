@@ -2,7 +2,7 @@
 `sentiment-overlay` is a small separate program that shows what the engine is doing in a corner of the screen, like the indicator of ShadowPlay or ReLive. it is a client of the engine like any other: it finds it through the discovery file, talks [the protocol](protocol.md), and the engine runs the same without it
 
 ```
-build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet] [--start-animation off|border]
+build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|bottom-left|bottom-right] [--monitor <number>] [--quiet] [--start-animation off|border] [--capturable]
 ```
 
 ## what it shows
@@ -11,6 +11,9 @@ build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|
 - a short notice beside the dot when a clip is saved (with its length), a recording is saved, or something fails (the buffer or a recording stopping by itself, a clip that couldn't be written). failures stay longer
 
 `--quiet` draws the dot only while recording (notices still show). it sits on the monitor being recorded and moves when that changes (the primary one while the engine hasn't said, or if the recorded one is unplugged). `--monitor` keeps it on one monitor instead, counted from 0 in Windows's list
+
+## in clips and recordings
+the overlay is kept out of everything that captures the screen, so it never appears in your clips. with `--capturable` (the launcher's **Show overlay in recordings**) it is left in: the dot, the notices and the animations then show in clips, recordings and screenshots, and also in screen sharing, since Windows can't make it visible to Sentiment alone. it is also how to check the overlay's look with a screenshot
 
 ## start animation
 off by default. with `--start-animation border` (the launcher's **Start animation** menu) a thin white line draws a border around the recorded monitor when clipping starts: from the top right corner leftwards and downwards, and from the bottom left corner upwards and rightwards, meeting after 0.8 s. the whole border stays for half a second, then is erased along the same paths. it plays when the overlay reaches an engine that is clipping and each time clipping resumes

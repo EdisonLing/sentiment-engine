@@ -9,7 +9,7 @@ build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit   close the running o
 it starts `sentiment-engine` and `sentiment-overlay` from its own folder, so the three have to stay together. one launcher runs per user
 
 ## the menu
-click the icon (a dot): pause or resume clipping, save clip, start and stop recording, choose the display, desktop audio and microphone to record, open the settings file, open the logs folder, pick a start animation, restart the engine (it reads its settings only when it starts), start at login, and Exit
+click the icon (a dot): pause or resume clipping, save clip, start and stop recording, choose the display, desktop audio and microphone to record, open the settings file, open the logs folder, pick a start animation, show the overlay in recordings, restart the engine (it reads its settings only when it starts), start at login, and Exit
 
 Start at login is off until you turn it on. it is a per-user entry (no admin rights) that points at the launcher you turned it on from
 
@@ -20,6 +20,8 @@ pausing stops the replay buffer, which discards what it holds, so nothing from b
 **Desktop audio** (the speakers or headphones whose sound is recorded) and **Microphone** each list **Windows default**, your devices and **Off**. a choice applies at once without stopping anything and is saved. **Windows default** follows the device you pick in Windows. if a chosen device isn't connected when the engine starts, the default is recorded and a notification says so. the submenus are missing while there is no engine
 
 **Start animation** is **Off** or **Border lines** ([what it looks like](overlay.md#start-animation)). the choice is saved in `%LOCALAPPDATA%\Sentiment\launcher-config.json` (`launcher-config-dev.json` for dev builds), and the overlay restarts to apply it, which also plays it once. with it on, Exit and Restart engine play a short exit animation first
+
+**Show overlay in recordings** is ticked when the overlay is left in clips, recordings and screenshots ([why you might](overlay.md#in-clips-and-recordings)). it is off by default and saved with the start animation in the same file, and the overlay restarts to apply it
 
 ## the icon
 - red: clipping (the replay buffer is armed)
@@ -33,7 +35,7 @@ pausing stops the replay buffer, which discards what it holds, so nothing from b
 - a program that ends normally stays stopped, so `sentiment-ctl stop` or Ctrl+C isn't undone
 - an engine that is already running is taken over, not duplicated. an overlay started by hand is left alone, and the launcher says it can't manage it
 - Exit and `--quit` ask the engine to stop and wait for it, so a recording is finished properly; it is ended by force only after 30 seconds
-- when you sign out or shut down, the launcher asks the engine to stop first. Windows may not wait long enough, so stop a recording before signing out (this hasn't been verified)
+- when you sign out or shut down, the launcher ends the overlay at once, without its exit animation, and asks the engine to stop first. Windows may not wait long enough, so stop a recording before signing out (this hasn't been verified)
 - if the launcher itself crashes, the overlay closes with it but the engine keeps running, so a recording isn't cut off. starting the launcher again takes the engine over
 
 what happens is written to `launcher-*.log` in the [logs folder](configuration.md#logs)

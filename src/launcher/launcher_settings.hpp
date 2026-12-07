@@ -10,6 +10,8 @@ namespace sentiment::launcher {
 struct LauncherSettings {
     // the overlay draws lines around the screen when clipping starts
     bool border_animation = false;
+    // the overlay shows in clips and recordings
+    bool overlay_in_recordings = false;
 
     bool operator==(const LauncherSettings&) const = default;
 };

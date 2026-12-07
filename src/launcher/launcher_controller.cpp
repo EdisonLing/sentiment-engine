@@ -47,6 +47,7 @@ LauncherController::LauncherController(Program& engine, Program& overlay, Engine
     , report_{std::move(report)}
     , engine_{"the engine", engine, kEngineStopTimeout, report_}
     , overlay_{"the overlay", overlay, kOverlayStopTimeout, report_}
+    , overlay_program_{overlay}
 {
 }
 
@@ -107,6 +108,8 @@ void LauncherController::end_session(const std::function<Clock::time_point()>& n
                                      const std::function<void()>& pause)
 {
     quit(now());
+    // Windows won't wait for decoration
+    overlay_program_.terminate();
     while (alive(engine_) || alive(overlay_)) {
         pause();
         engine_.update(now());
@@ -187,6 +190,22 @@ MenuItem LauncherController::animation_menu(const std::function<Clock::time_poin
                     {{L"Off", choose(false), !on}, {L"Border lines", choose(true), on}}};
 }
 
+// the overlay is restarted to take the choice
+MenuItem LauncherController::recordings_item(const std::function<Clock::time_point()>& now)
+{
+    const bool on = actions_.overlay_in_recordings();
+    return MenuItem{L"Show overlay in recordings",
+                    [this, now, on] {
+                        try {
+                            actions_.set_overlay_in_recordings(!on);
+                        } catch (const std::exception& error) {
+                            report_(std::string{"can't save the overlay setting: "} + error.what());
+                        }
+                        restart_overlay(now());
+                    },
+                    on};
+}
+
 // built each time the menu opens, so the login mark is current
 std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_point()>& now)
 {
@@ -198,6 +217,7 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
         {L"Stop recording", command("recording.stop")},
         {},
         animation_menu(now),
+        recordings_item(now),
         {L"Open settings file", actions_.open_settings},
         {L"Open logs folder", actions_.open_logs},
         // the engine reads its settings only when it starts
