@@ -8,13 +8,15 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - normal recordings, alongside the buffer, from one capture and one encode
 - one monitor with desktop audio and microphone (devices chosen from the tray), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
-- on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with an optional start animation
+- on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
 - [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
 - settings in one [JSON file](docs/configuration.md), and log files
 
 ## Getting started
-there are no downloadable packages yet, so you build it yourself on Windows with Visual Studio 2026. after the one-time setup in [BUILDING.md](BUILDING.md), run this in x64 Native Tools Command Prompt for VS:
+to just use it, download `sentiment-<version>-windows-x64.zip` from the releases page, unzip it anywhere and run `bin\64bit\sentiment-launcher.exe`; nothing else to install. Windows may show a SmartScreen warning, as the programs aren't signed yet.
+
+to build it yourself on Windows with Visual Studio 2026, do the one-time setup in [BUILDING.md](BUILDING.md), then run this in x64 Native Tools Command Prompt for VS:
 
 ```
 cmake --preset default
@@ -27,12 +29,12 @@ the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves
 [docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version
 
 ## Status
-the current version is 0.2.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
+the current version is 0.3.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
 
 not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
-- [ ] a published release: the zip and its source archive are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md)); an installer, signing and building them in CI come later
+- [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound
 - [ ] changing settings without restarting; an output size that follows the monitor

@@ -1,9 +1,11 @@
 # Changelog
 what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
 
-## Unreleased
+## 0.3.0 - 2026-12-07
+overlay animations, audio device menus and a downloadable zip. protocol version still 1
 
 ### Added
+- a release zip with everything needed (FFmpeg, the Visual C++ runtime and all license texts), a symbols zip and a sources zip with the complete corresponding source; unzip and run `bin\64bit\sentiment-launcher.exe`
 - the overlay shows "Saving clip..." as soon as a clip is asked for (`clip.saving` event)
 - an optional start animation: lines drawn around the recorded monitor when clipping starts (tray **Start animation**, or `sentiment-overlay --start-animation border`); off by default; it also plays a short exit animation when Sentiment closes or the engine restarts, and the border glides to the new monitor when the recorded display is switched
 - an option to show the overlay in clips, recordings and screenshots, instead of hiding it from them (tray **Show overlay in recordings**, or `sentiment-overlay --capturable`)
@@ -11,6 +13,14 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Changed
 - the launcher and overlay notice a starting or restarted engine sooner, about half a second at startup
+
+### Known limitations
+- Windows only (64-bit); the programs are not signed, so Windows shows a SmartScreen warning on first run
+- config changes other than the recorded display and audio devices take effect when the engine restarts
+- unplugging the recorded monitor while running should leave a black picture until it is back; a chosen monitor missing at startup is only looked for again at the next start
+- signing out or shutting down while recording is not verified and may cut the file off: stop the recording first; no exit animation plays at sign-out
+- not yet tried by hand: the notification for a missing display, opening the settings and logs from the tray, and start at login
+- the overlay doesn't show over exclusive full screen games
 
 ## 0.2.0 - 2026-12-05
 a tray launcher and display switching. protocol version still 1
