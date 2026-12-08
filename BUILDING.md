@@ -71,7 +71,7 @@ Open the repository folder with File > Open > Folder. Visual Studio reads `CMake
 Managed by vcpkg in manifest mode (`vcpkg.json`) and installed automatically on configure. Versions are pinned by the baseline in `vcpkg-configuration.json`.
 
 - Boost.Beast: WebSocket server for the IPC control plane
-- Boost.JSON: discovery file and IPC messages
+- Boost.JSON: discovery file and IPC messages (compiled into our programs, not used as vcpkg's DLL)
 - GoogleTest: test framework
 
 libobs (GPL-2.0-or-later) is pinned by `scripts\build-libobs.ps1`. The build copies its runtime (DLLs, data, plugins) into `build\rundir\<config>\`, and everything that loads libobs runs from `bin\64bit` there. The runtime includes OBS's prebuilt FFmpeg (GPL-3.0-or-later), x264 (GPL-2.0-or-later), libcurl (curl), librist (BSD-2-Clause), SRT (MPL-2.0) and zlib (zlib); libobs's CMake package also uses SIMDe's headers (MIT). The engine links FFmpeg's libavformat, libavcodec and libavutil from the same obs-deps (the script copies their headers and import libraries next to libobs's).

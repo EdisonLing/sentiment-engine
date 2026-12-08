@@ -13,8 +13,31 @@ endif()
 
 option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
 
+# what is built is shared with other people, so it carries no folder names from this PC: file
+# names in assertions start below the project folder, and a program names its .pdb by file name
+# alone
+if(MSVC)
+    file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/" sentiment_native_source_dir)
+    add_compile_options("/d1trimfile:${sentiment_native_source_dir}")
+    add_link_options("/PDBALTPATH:%_PDB%")
+endif()
+
 find_package(boost_beast CONFIG REQUIRED)
 find_package(boost_json CONFIG REQUIRED)
+
+# Boost.JSON is compiled into our programs (src/platform/boost_json_source.cpp), not used as the DLL
+# vcpkg builds: the DLL carries the paths of the PC it was built on. what the imported target says
+# about include folders and the libraries it needs is used without its DLL
+get_target_property(sentiment_json_includes Boost::json INTERFACE_INCLUDE_DIRECTORIES)
+get_target_property(sentiment_json_needs Boost::json INTERFACE_LINK_LIBRARIES)
+add_library(sentiment-json-source STATIC src/platform/boost_json_source.cpp)
+target_compile_features(sentiment-json-source PUBLIC cxx_std_20)
+target_include_directories(sentiment-json-source PUBLIC ${sentiment_json_includes})
+target_link_libraries(sentiment-json-source PUBLIC ${sentiment_json_needs})
+# a build that is neither a DLL nor an import library
+target_compile_definitions(sentiment-json-source PUBLIC BOOST_JSON_STATIC_LINK)
+add_library(sentiment-json INTERFACE)
+target_link_libraries(sentiment-json INTERFACE sentiment-json-source)
 
 # libobs, built and installed by scripts/build-libobs.ps1 (see BUILDING.md); the default preset
 # passes the SENTIMENT_LIBOBS_DIR environment variable on every configure
@@ -120,7 +143,7 @@ target_include_directories(sentiment-overlay-lib PUBLIC src)
 
 target_compile_features(sentiment-overlay-lib PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-overlay-lib PUBLIC Boost::json sentiment-platform PRIVATE sentiment-ipc gdiplus gdi32 user32)
+target_link_libraries(sentiment-overlay-lib PUBLIC sentiment-json sentiment-platform PRIVATE sentiment-ipc gdiplus gdi32 user32)
 
 target_compile_definitions(sentiment-overlay-lib PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
@@ -130,7 +153,7 @@ add_executable(sentiment-overlay
     src/sentiment-engine.manifest
 )
 
-target_link_libraries(sentiment-overlay PRIVATE sentiment-overlay-lib sentiment-ipc sentiment-platform Boost::json)
+target_link_libraries(sentiment-overlay PRIVATE sentiment-overlay-lib sentiment-ipc sentiment-platform sentiment-json)
 
 target_compile_definitions(sentiment-overlay PRIVATE
     WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
@@ -153,7 +176,7 @@ target_include_directories(sentiment-launcher-lib PUBLIC src)
 
 target_compile_features(sentiment-launcher-lib PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-launcher-lib PUBLIC sentiment-platform Boost::json PRIVATE sentiment-ipc gdi32 shell32 user32)
+target_link_libraries(sentiment-launcher-lib PUBLIC sentiment-platform sentiment-json PRIVATE sentiment-ipc gdi32 shell32 user32)
 
 target_compile_definitions(sentiment-launcher-lib PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
@@ -163,7 +186,7 @@ add_executable(sentiment-launcher WIN32
     src/sentiment-engine.manifest
 )
 
-target_link_libraries(sentiment-launcher PRIVATE sentiment-launcher-lib sentiment-ipc sentiment-platform Boost::json shell32)
+target_link_libraries(sentiment-launcher PRIVATE sentiment-launcher-lib sentiment-ipc sentiment-platform sentiment-json shell32)
 
 target_compile_definitions(sentiment-launcher PRIVATE
     WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
@@ -181,7 +204,7 @@ target_include_directories(sentiment-config PUBLIC src)
 
 target_compile_features(sentiment-config PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-config PUBLIC sentiment-obs PRIVATE Boost::json sentiment-platform)
+target_link_libraries(sentiment-config PUBLIC sentiment-obs PRIVATE sentiment-json sentiment-platform)
 
 # dev and release builds keep separate config files, like their discovery files
 target_compile_definitions(sentiment-config PUBLIC $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
@@ -202,7 +225,7 @@ target_include_directories(sentiment-ipc PUBLIC src)
 
 target_compile_features(sentiment-ipc PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-ipc PUBLIC Boost::beast Boost::json sentiment-core PRIVATE sentiment-platform)
+target_link_libraries(sentiment-ipc PUBLIC Boost::beast sentiment-json sentiment-core PRIVATE sentiment-platform)
 
 target_compile_definitions(sentiment-ipc PUBLIC $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
 
@@ -270,3 +293,6 @@ if(SENTIMENT_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+# the release package
+include(packaging/packaging.cmake)

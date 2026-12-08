@@ -1,0 +1,38 @@
+# every file in the release package, by the part it belongs to. scripts\check-package.ps1 fails on a
+# file no line here matches, and on a line nothing matches, so a new library can't ship without being
+# looked at: add its license to packaging\licenses (scripts\gather-licenses.ps1) and its source to
+# packaging\sources.csv, then a line here. * matches any characters, / included
+# pattern | part and license
+
+LICENSE | Sentiment, GPL-2.0-or-later
+README.txt | package
+SOURCE.txt | package
+THIRD-PARTY-NOTICES.txt | package
+licenses/* | license texts
+
+bin/64bit/sentiment-*.exe | Sentiment, GPL-2.0-or-later
+
+bin/64bit/avcodec-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/avdevice-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/avfilter-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/avformat-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/avutil-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/swresample-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/swscale-*.dll | FFmpeg, GPL-3.0-or-later as built
+bin/64bit/libx264-*.dll | x264, GPL-2.0-or-later
+bin/64bit/libcurl.dll | curl
+bin/64bit/librist.dll | librist, BSD-2-Clause
+bin/64bit/srt.dll | SRT, MPL-2.0
+bin/64bit/zlib.dll | zlib
+bin/64bit/w32-pthreads.dll | w32-pthreads, from OBS Studio
+
+bin/64bit/obs.dll | OBS Studio, GPL-2.0-or-later
+bin/64bit/obs-*.dll | OBS Studio, GPL-2.0-or-later
+bin/64bit/obs-*.exe | OBS Studio, GPL-2.0-or-later
+bin/64bit/libobs-*.dll | OBS Studio, GPL-2.0-or-later
+core/* | OBS Studio plugins, GPL-2.0-or-later
+data/* | OBS Studio data, GPL-2.0-or-later
+
+bin/64bit/vcruntime140*.dll | Microsoft Visual C++ runtime, redistributable
+bin/64bit/msvcp140*.dll | Microsoft Visual C++ runtime, redistributable
+bin/64bit/concrt140.dll | Microsoft Visual C++ runtime, redistributable

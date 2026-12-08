@@ -1,0 +1,37 @@
+Source code
+===========
+
+You are free to get, study, change and share the source code of everything in
+this package. It is all free software; this file says where the source is.
+
+For each release
+----------------
+Every release on GitHub carries two source archives next to the program zip:
+
+  sentiment-<version>-sources.zip   the complete corresponding source: Sentiment,
+                                    OBS Studio and its build script, the obs-deps
+                                    build scripts and patches, and the source of
+                                    every library below, at the exact versions used
+  sentiment-<version>-symbols.zip   debugging symbols (not source)
+
+  https://github.com/EdisonLing/sentiment-engine/releases
+
+Inside the sources archive, SOURCES.txt lists each part with its version and the
+original place it came from.
+
+Where each part comes from
+--------------------------
+Sentiment (this program)
+  https://github.com/EdisonLing/sentiment-engine, the tag of the version you have
+OBS Studio 33.0.3 (libobs, the plugins in the core folder)
+  https://github.com/obsproject/obs-studio, commit f2aa9ce69caa7239ef26660b5889de4f53d9880e
+  built by scripts\build-libobs.ps1 in the Sentiment source, which says exactly how
+obs-deps 2026-10-23 (FFmpeg, x264 and the other libraries, as built for OBS)
+  https://github.com/obsproject/obs-deps, tag 2026-10-23
+  its scripts name the exact source of each library and the patches applied
+
+The libraries inside, with the version and the place the source of each comes from,
+are in THIRD-PARTY-NOTICES.txt.
+
+If you can't get the source from these places, ask in the project's issue tracker
+and it will be provided.

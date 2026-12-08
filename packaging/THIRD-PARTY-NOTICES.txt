@@ -1,0 +1,106 @@
+Third-party software in this package
+====================================
+
+Sentiment itself is GPL-2.0-or-later (see LICENSE). The package as a whole is
+GPL-3.0-or-later, because the FFmpeg that is built into it is (its configuration:
+--enable-gpl --enable-version3 --enable-libx264). The texts are in the licenses
+folder: GPL-2.0.txt, GPL-3.0.txt, LGPL-2.1.txt and LGPL-3.0.txt, and the license
+files of each library under licenses\obs-deps, licenses\obs-studio and licenses\boost.
+
+Where the source of each is: SOURCE.txt, and the sources archive of the release.
+
+Libraries (built by OBS's obs-deps, or part of OBS Studio)
+---------------------------------------------------------
+OBS Studio (libobs and its plugins) 33.0.3
+    license: GPL-2.0-or-later
+    source:  https://github.com/obsproject/obs-studio.git
+obs-deps (build scripts and patches) 2026-10-23
+    license: GPL-2.0-or-later
+    source:  https://github.com/obsproject/obs-deps.git
+FFmpeg 8.1.2
+    license: GPL-3.0-or-later (as built)
+    source:  https://github.com/FFmpeg/FFmpeg.git
+x264 r3106
+    license: GPL-2.0-or-later
+    source:  https://github.com/mirror/x264.git
+zlib 1.3.1
+    license: Zlib
+    source:  https://github.com/madler/zlib.git
+libpng 1.6.47
+    license: libpng-2.0
+    source:  https://sourceforge.net/projects/libpng/files/libpng16/1.6.47/lpng1647.zip
+opus 1.5.2
+    license: BSD-3-Clause
+    source:  https://github.com/xiph/opus.git
+libogg 1.3.5
+    license: BSD-3-Clause
+    source:  https://github.com/xiph/ogg.git
+libvorbis 1.3.7
+    license: BSD-3-Clause
+    source:  https://gitlab.xiph.org/xiph/vorbis.git
+libvpx 1.14.1
+    license: BSD-3-Clause
+    source:  https://github.com/webmproject/libvpx/archive/refs/tags/v1.14.1.zip
+SVT-AV1 2.3.0
+    license: BSD-3-Clause-Clear
+    source:  https://gitlab.com/AOMediaCodec/SVT-AV1.git
+libaom 3.13.1
+    license: BSD-2-Clause
+    source:  https://aomedia.googlesource.com/aom.git
+libtheora 1.1.1
+    license: BSD-3-Clause
+    source:  https://ftp.osuosl.org/pub/xiph/releases/theora/libtheora-1.1.1.zip
+LAME 3.100
+    license: LGPL-2.0-or-later
+    source:  https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+Mbed TLS 3.6.4
+    license: Apache-2.0 OR GPL-2.0-or-later
+    source:  https://github.com/Mbed-TLS/mbedtls.git
+SRT 1.5.2
+    license: MPL-2.0
+    source:  https://github.com/Haivision/srt/archive/refs/tags/v1.5.2.zip
+librist 0.2.7
+    license: BSD-2-Clause
+    source:  https://code.videolan.org/rist/librist.git
+FreeType 2.13.3
+    license: FTL OR GPL-2.0-only
+    source:  https://github.com/freetype/freetype.git
+curl 8.12.1
+    license: curl
+    source:  https://github.com/curl/curl.git
+jansson 2.14.1
+    license: MIT
+    source:  https://github.com/akheron/jansson.git
+RNNoise 2020-07-28
+    license: BSD-3-Clause
+    source:  https://github.com/xiph/rnnoise.git
+SpeexDSP 1.2.1
+    license: BSD-3-Clause
+    source:  https://github.com/xiph/speexdsp.git
+zstd 1.5.7
+    license: BSD-3-Clause OR GPL-2.0-only
+    source:  https://github.com/facebook/zstd.git
+oneVPL 2.14.0
+    license: MIT
+    source:  https://github.com/intel/libvpl.git
+SIMDe 0.8.2
+    license: MIT
+    source:  https://github.com/simd-everywhere/simde.git
+
+Code built into OBS's own programs and plugins
+---------------------------------------------
+blake2, json11, libcaption, libdshowcapture, libnsgif, media-playback, librtmp,
+rnnoise and w32-pthreads: their license files are in licenses\obs-studio. all of them
+are part of the OBS Studio source in the sources archive.
+
+Boost
+-----
+Boost 1.92 (Beast, Asio, JSON and what they use), license BSL-1.0, in licenses\boost.
+It is built into Sentiment's programs.
+Source: https://www.boost.org, and the vcpkg port named in the Sentiment source.
+
+Microsoft Visual C++ runtime
+----------------------------
+msvcp140*.dll and vcruntime140*.dll in bin\64bit are Microsoft's redistributable files,
+included so the programs start on a PC without them. They are not covered by the GPL;
+they are system libraries under Microsoft's redistribution terms.
