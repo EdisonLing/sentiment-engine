@@ -15,10 +15,13 @@ constexpr const wchar_t* kWindowClass = L"SentimentOverlayBorder";
 constexpr UINT_PTR kFrameTimer = 1;
 // about one frame at 60 Hz
 constexpr UINT kFrameMilliseconds = 15;
-// the widths on a 1080p monitor
-constexpr double kLineWidth = 3;
-constexpr double kShadeWidth = 1;
 constexpr std::array<Edge, 4> kEdges{Edge::top, Edge::right, Edge::left, Edge::bottom};
+
+// the colour as Windows wants it, from 0xRRGGBB
+COLORREF colour_of(unsigned rgb)
+{
+    return RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+}
 
 // the window handle, typed
 HWND handle_of(void* window)
@@ -64,8 +67,8 @@ void BorderWindow::play(const ScreenRect& monitor, double scale, const BorderPla
     finish();
     monitor_ = monitor;
     mirrored_ = plan.mirrored;
-    line_ = static_cast<int>(std::lround(kLineWidth * scale));
-    shade_ = std::max(1, static_cast<int>(std::lround(kShadeWidth * scale)));
+    sliding_ = false;
+    set_widths(scale);
     if (::SetTimer(handle_of(windows_.front()), kFrameTimer, kFrameMilliseconds, nullptr) == 0) {
         return;
     }
@@ -73,6 +76,32 @@ void BorderWindow::play(const ScreenRect& monitor, double scale, const BorderPla
     placed_.fill({});
     animation_.start(Clock::now(), plan);
     step();
+}
+
+// the first window carries the timer, as in play()
+void BorderWindow::slide(const ScreenRect& from, const ScreenRect& to, double scale)
+{
+    if (!create_windows()) {
+        return;
+    }
+    finish();
+    mirrored_ = false;
+    sliding_ = true;
+    set_widths(scale);
+    if (::SetTimer(handle_of(windows_.front()), kFrameTimer, kFrameMilliseconds, nullptr) == 0) {
+        return;
+    }
+    playing_ = true;
+    placed_.fill({});
+    slide_.start(Clock::now(), from, to);
+    step();
+}
+
+// the line and its dark edge, in pixels
+void BorderWindow::set_widths(double scale)
+{
+    line_ = static_cast<int>(std::lround(kBorderLineWidth * scale));
+    shade_ = std::max(1, static_cast<int>(std::lround(kBorderShadeWidth * scale)));
 }
 
 // layered and transparent so clicks pass through, and kept out of every capture
@@ -116,30 +145,53 @@ bool BorderWindow::create_windows()
 // ahead instead of slowing the animation down
 void BorderWindow::step()
 {
+    if (sliding_) {
+        const Clock::time_point now = Clock::now();
+        if (const std::optional<ScreenRect> frame = slide_.frame(now)) {
+            const std::array<ScreenRect, 4> strips = frame_strips(*frame, line_ + shade_);
+            for (const Edge edge : kEdges) {
+                place(edge, strips[static_cast<std::size_t>(edge)]);
+            }
+        } else if (const std::optional<Span> left = slide_.erased(now)) {
+            // arrived: the border is erased into the corners, as the start animation's is
+            for (const Edge edge : kEdges) {
+                place(edge, edge_rect(edge, *left, slide_.destination(), line_ + shade_));
+            }
+        } else {
+            finish();
+        }
+        return;
+    }
     const std::optional<Span> span = animation_.lit(Clock::now());
     if (!span) {
         finish();
         return;
     }
     for (const Edge edge : kEdges) {
-        const HWND window = handle_of(windows_[static_cast<std::size_t>(edge)]);
         ScreenRect rect = edge_rect(edge, *span, monitor_, line_ + shade_);
         if (mirrored_) {
             rect = mirrored_in(rect, monitor_);
         }
-        ScreenRect& placed = placed_[static_cast<std::size_t>(edge)];
-        if (rect == placed) {
-            continue;
-        }
-        placed = rect;
-        if (rect.width <= 0 || rect.height <= 0) {
-            ::ShowWindow(window, SW_HIDE);
-            continue;
-        }
-        ::SetWindowPos(window, HWND_TOPMOST, rect.left, rect.top, rect.width, rect.height,
-                       SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        ::UpdateWindow(window);
+        place(edge, rect);
     }
+}
+
+// nothing is asked of Windows for a window that is where it should be
+void BorderWindow::place(Edge edge, const ScreenRect& rect)
+{
+    const HWND window = handle_of(windows_[static_cast<std::size_t>(edge)]);
+    ScreenRect& placed = placed_[static_cast<std::size_t>(edge)];
+    if (rect == placed) {
+        return;
+    }
+    placed = rect;
+    if (rect.width <= 0 || rect.height <= 0) {
+        ::ShowWindow(window, SW_HIDE);
+        return;
+    }
+    ::SetWindowPos(window, HWND_TOPMOST, rect.left, rect.top, rect.width, rect.height,
+                   SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ::UpdateWindow(window);
 }
 
 // nothing is left running
@@ -163,7 +215,7 @@ void BorderWindow::paint(void* window) const
     const HDC context = ::BeginPaint(handle_of(window), &paint_info);
     RECT area{};
     ::GetClientRect(handle_of(window), &area);
-    const HBRUSH dark = ::CreateSolidBrush(RGB(40, 40, 44));
+    const HBRUSH dark = ::CreateSolidBrush(colour_of(kBorderShadeColour));
     ::FillRect(context, &area, dark);
     ::DeleteObject(dark);
     // a mirrored right edge lies on the left
@@ -177,7 +229,9 @@ void BorderWindow::paint(void* window) const
     } else {
         area.left = area.right - line_;
     }
-    ::FillRect(context, &area, static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH)));
+    const HBRUSH line = ::CreateSolidBrush(colour_of(kBorderLineColour));
+    ::FillRect(context, &area, line);
+    ::DeleteObject(line);
     ::EndPaint(handle_of(window), &paint_info);
 }
 

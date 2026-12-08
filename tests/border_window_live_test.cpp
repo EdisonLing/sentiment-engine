@@ -84,3 +84,25 @@ TEST(BorderWindowLiveTest, CanBeShownInCaptures)
     ASSERT_TRUE(::GetWindowDisplayAffinity(static_cast<HWND>(border.native_handle(Edge::top)), &affinity));
     EXPECT_EQ(affinity, static_cast<DWORD>(WDA_NONE));
 }
+
+// guards against: a slide that leaves windows or a timer behind, or that starts on nothing
+// expected: four windows glide between two monitors' rectangles and are hidden when it is done
+// how: slide, pump messages until it ends and look at the windows
+TEST(BorderWindowLiveTest, SlidesBetweenMonitorsThenLeavesNothingRunning)
+{
+    BorderWindow border;
+    border.slide({0, 0, 640, 480}, {700, 0, 800, 600}, 1);
+    ASSERT_TRUE(border.playing());
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+    MSG message;
+    while (border.playing() && std::chrono::steady_clock::now() < give_up) {
+        ::MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+        while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            ::DispatchMessageW(&message);
+        }
+    }
+    EXPECT_FALSE(border.playing());
+    for (const Edge edge : {Edge::top, Edge::right, Edge::left, Edge::bottom}) {
+        EXPECT_FALSE(::IsWindowVisible(static_cast<HWND>(border.native_handle(edge))));
+    }
+}

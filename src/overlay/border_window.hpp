@@ -31,6 +31,9 @@ public:
     // Windows refuses the windows: it is only decoration
     void play(const ScreenRect& monitor, double scale, const BorderPlan& plan);
 
+    // glides the border from one monitor to another, as the recorded display changes. like play()
+    void slide(const ScreenRect& from, const ScreenRect& to, double scale);
+
     // whether a play is under way
     bool playing() const { return playing_; }
 
@@ -47,6 +50,13 @@ private:
     // moves the windows to where the animation is now, and ends the play when it is over
     void step();
 
+    // puts one window on its place; a window that hasn't moved is left alone, and one with no size
+    // is hidden
+    void place(Edge edge, const ScreenRect& rect);
+
+    // sets the line widths for a monitor scale
+    void set_widths(double scale);
+
     // hides the windows and stops the timer
     void finish();
 
@@ -54,6 +64,8 @@ private:
     void paint(void* window) const;
 
     BorderAnimation animation_;
+    BorderSlide slide_;
+    bool sliding_ = false;
     ScreenRect monitor_;
     int line_ = 0;
     int shade_ = 0;

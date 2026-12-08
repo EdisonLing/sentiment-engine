@@ -178,6 +178,21 @@ int main(int argc, char* argv[])
                     // kept where it was while there is no engine, so a restart doesn't make it jump
                     if (!captured.empty()) {
                         window.follow(captured);
+                        // the recorded display was switched: the border glides across to it
+                        if (!closing && options.border_animation && !last_captured.empty() &&
+                            captured != last_captured) {
+                            try {
+                                const auto monitors = sentiment::platform::list_monitors();
+                                const overlay::ScreenRect from =
+                                    overlay::overlay_monitor(monitors, options, last_captured);
+                                const overlay::ScreenRect to = overlay::overlay_monitor(monitors, options, captured);
+                                if (!(from == to)) {
+                                    border.slide(from, to, overlay::badge_scale(to.height));
+                                }
+                            } catch (const std::runtime_error&) {
+                                // a monitor that is gone has nothing to glide from
+                            }
+                        }
                         last_captured = captured;
                     }
                     window.show(badge);

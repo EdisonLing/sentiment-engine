@@ -5,6 +5,7 @@
 #include "overlay/badge_image.hpp"
 #include "overlay/overlay_state.hpp"
 
+#include <array>
 #include <chrono>
 #include <optional>
 
@@ -19,11 +20,33 @@ struct BorderPlan {
     bool mirrored;
 };
 
+// ---- everything that can be tuned about the border animations is in this block ----
+
+// how the border looks: the white line's width and its dark edge's, in pixels on a 1080p monitor
+// (larger monitors scale them), and their colours as 0xRRGGBB
+inline constexpr double kBorderLineWidth = 3;
+inline constexpr double kBorderShadeWidth = 1;
+inline constexpr unsigned kBorderLineColour = 0xFFFFFF;
+inline constexpr unsigned kBorderShadeColour = 0x28282C;
+
 // when clipping starts
 inline constexpr BorderPlan kStartBorder{std::chrono::milliseconds{800}, std::chrono::milliseconds{500}, false};
 
 // when the engine goes away, or the overlay is closed: short, and the other way round
 inline constexpr BorderPlan kExitBorder{std::chrono::milliseconds{250}, std::chrono::milliseconds{0}, true};
+
+// when the recorded display is switched: the border takes this long to glide to the new monitor,
+// stays whole there for the hold, then is erased into the corners over the erase time, as the
+// start animation is
+inline constexpr std::chrono::milliseconds kSlideDuration{500};
+inline constexpr std::chrono::milliseconds kSlideHold{100};
+inline constexpr std::chrono::milliseconds kSlideErase{400};
+
+// how the glide speeds up and slows down: a progress from 0 to 1 in, the way covered from 0 to 1
+// out. smoothstep, slow at both ends; return progress itself for a constant speed
+double slide_easing(double progress);
+
+// ---- end of the tuning block ----
 
 // the four straight pieces of the border. each has a corner it is drawn from: top and right from
 // the top right corner, left and bottom from the bottom left one
@@ -63,6 +86,36 @@ bool plays_exit_on_close(bool animation_on, bool engine_connected);
 
 // the rectangle seen in a mirror standing in the middle of the monitor, left and right swapped
 ScreenRect mirrored_in(const ScreenRect& rect, const ScreenRect& monitor);
+
+// a border that glides from one monitor to another, as it is when the recorded display changes, and
+// is erased there into the corners. it reads no clock: the caller passes the time
+class BorderSlide {
+public:
+    // glides from this moment, also if it was already gliding
+    void start(Clock::time_point now, const ScreenRect& from, const ScreenRect& to);
+
+    // where the whole border is while it glides and stays: speeding up and slowing down, so it
+    // reads as one movement; nothing before start() and once it has stayed at the end for a moment
+    std::optional<ScreenRect> frame(Clock::time_point now) const;
+
+    // what is left of the border on the new monitor while it is erased, as for BorderAnimation;
+    // nothing before that or once it is gone
+    std::optional<Span> erased(Clock::time_point now) const;
+
+    // the monitor it glides to
+    const ScreenRect& destination() const { return to_; }
+
+private:
+    std::optional<Clock::time_point> started_;
+    ScreenRect from_;
+    ScreenRect to_;
+};
+
+// the rectangle that is this far (0 to 1) from one to the other
+ScreenRect blend(const ScreenRect& from, const ScreenRect& to, double progress);
+
+// the four strips of a border of this thickness inside the frame, in the order of Edge
+std::array<ScreenRect, 4> frame_strips(const ScreenRect& frame, int thickness);
 
 // where the lit part of an edge is on a monitor, as a strip of this thickness inside its edge. a
 // part with no length gives a rectangle with no width or no height

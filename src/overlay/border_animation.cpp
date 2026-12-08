@@ -41,6 +41,61 @@ std::optional<Span> BorderAnimation::lit(Clock::time_point now) const
     return Span{covered(now - *started_ - erase_after, plan_.draw), covered(now - *started_, plan_.draw)};
 }
 
+// remembers where it goes and when it set off
+void BorderSlide::start(Clock::time_point now, const ScreenRect& from, const ScreenRect& to)
+{
+    started_ = now;
+    from_ = from;
+    to_ = to;
+}
+
+// moves by the easing, so the glide reads as one movement
+std::optional<ScreenRect> BorderSlide::frame(Clock::time_point now) const
+{
+    if (!started_ || now - *started_ >= kSlideDuration + kSlideHold) {
+        return std::nullopt;
+    }
+    const double t = covered(now - *started_, kSlideDuration);
+    return blend(from_, to_, slide_easing(t));
+}
+
+// smoothstep
+double slide_easing(double progress)
+{
+    return progress * progress * (3 - 2 * progress);
+}
+
+// the erasing starts where the staying ends, from the corners the start animation erases from
+std::optional<Span> BorderSlide::erased(Clock::time_point now) const
+{
+    const auto erase_from = kSlideDuration + kSlideHold;
+    if (!started_ || now - *started_ < erase_from || now - *started_ >= erase_from + kSlideErase) {
+        return std::nullopt;
+    }
+    return Span{covered(now - *started_ - erase_from, kSlideErase), 1};
+}
+
+// each side moves the same fraction of its way
+ScreenRect blend(const ScreenRect& from, const ScreenRect& to, double progress)
+{
+    const auto between = [progress](int a, int b) { return a + static_cast<int>(std::lround((b - a) * progress)); };
+    return {between(from.left, to.left), between(from.top, to.top), between(from.width, to.width),
+            between(from.height, to.height)};
+}
+
+// overlapping at the corners, which doesn't show
+std::array<ScreenRect, 4> frame_strips(const ScreenRect& frame, int thickness)
+{
+    const int right = frame.left + frame.width;
+    const int bottom = frame.top + frame.height;
+    return {{
+        {frame.left, frame.top, frame.width, thickness},
+        {right - thickness, frame.top, thickness, frame.height},
+        {frame.left, frame.top, thickness, frame.height},
+        {frame.left, bottom - thickness, frame.width, thickness},
+    }};
+}
+
 // an engine that has gone has had its exit played already
 bool plays_exit_on_close(bool animation_on, bool engine_connected)
 {

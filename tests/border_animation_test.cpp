@@ -86,3 +86,47 @@ TEST(BorderAnimationTest, PlaysTheExitWhenClosedOnlyWithAnEngineAndTheAnimationO
     EXPECT_FALSE(plays_exit_on_close(false, true));
     EXPECT_FALSE(plays_exit_on_close(true, false));
 }
+
+// guards against: a border that jumps instead of gliding, that never arrives, that just vanishes
+// there, or that stays on the screen
+// expected: it starts on the old monitor, ends whole on the new one, moves smoothly between, stays
+// there for a moment, is erased from the corners of the start animation and is gone after
+// how: look at the frame at the start, the middle and the end, and at the erasing after it
+TEST(BorderAnimationTest, SlidesToTheOtherMonitorThenErasesIntoTheCorners)
+{
+    using sentiment::overlay::BorderSlide;
+    using sentiment::overlay::kSlideDuration;
+    using sentiment::overlay::kSlideErase;
+    using sentiment::overlay::kSlideHold;
+    const ScreenRect from{0, 0, 1920, 1080};
+    const ScreenRect to{1920, 0, 3840, 2160};
+    BorderSlide slide;
+    EXPECT_FALSE(slide.frame(kStart));
+    EXPECT_FALSE(slide.erased(kStart));
+    slide.start(kStart, from, to);
+    EXPECT_EQ(slide.frame(kStart), from);
+    EXPECT_EQ(slide.destination(), to);
+    EXPECT_EQ(*slide.frame(kStart + kSlideDuration / 2), (ScreenRect{960, 0, 2880, 1620}));
+    // slower than constant speed at the start (which would be 192 pixels), but under way
+    const ScreenRect early = *slide.frame(kStart + kSlideDuration / 10);
+    EXPECT_GT(early.left, 0);
+    EXPECT_LT(early.left, 192);
+    EXPECT_EQ(slide.frame(kStart + kSlideDuration), to);
+    EXPECT_EQ(slide.frame(kStart + kSlideDuration + kSlideHold - 1ms), to);
+    EXPECT_FALSE(slide.erased(kStart + kSlideDuration + kSlideHold - 1ms));
+
+    const auto erase_from = kStart + kSlideDuration + kSlideHold;
+    EXPECT_FALSE(slide.frame(erase_from));
+    EXPECT_EQ(slide.erased(erase_from), (Span{0, 1}));
+    EXPECT_EQ(slide.erased(erase_from + kSlideErase / 2), (Span{0.5, 1}));
+    EXPECT_FALSE(slide.erased(erase_from + kSlideErase));
+}
+
+TEST(BorderAnimationTest, MakesTheFourStripsOfAFrame)
+{
+    const auto strips = sentiment::overlay::frame_strips({100, 50, 1000, 600}, 4);
+    EXPECT_EQ(strips[static_cast<std::size_t>(Edge::top)], (ScreenRect{100, 50, 1000, 4}));
+    EXPECT_EQ(strips[static_cast<std::size_t>(Edge::right)], (ScreenRect{1096, 50, 4, 600}));
+    EXPECT_EQ(strips[static_cast<std::size_t>(Edge::left)], (ScreenRect{100, 50, 4, 600}));
+    EXPECT_EQ(strips[static_cast<std::size_t>(Edge::bottom)], (ScreenRect{100, 646, 1000, 4}));
+}

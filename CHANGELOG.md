@@ -5,7 +5,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Added
 - the overlay shows "Saving clip..." as soon as a clip is asked for (`clip.saving` event)
-- an optional start animation: lines drawn around the recorded monitor when clipping starts (tray **Start animation**, or `sentiment-overlay --start-animation border`); off by default; it also plays a short exit animation when Sentiment closes or the engine restarts
+- an optional start animation: lines drawn around the recorded monitor when clipping starts (tray **Start animation**, or `sentiment-overlay --start-animation border`); off by default; it also plays a short exit animation when Sentiment closes or the engine restarts, and the border glides to the new monitor when the recorded display is switched
 - an option to show the overlay in clips, recordings and screenshots, instead of hiding it from them (tray **Show overlay in recordings**, or `sentiment-overlay --capturable`)
 - the desktop audio and microphone devices can be chosen from the tray, or turned off, without stopping anything (`audio.list`, `audio.select`, `audio.changed`, new `engine.status` fields and a `desktop_audio_device_id` setting)
 
