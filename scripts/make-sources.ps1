@@ -8,14 +8,19 @@
 param(
     # the Sentiment tag the package was built from, e.g. v0.3.0
     [Parameter(Mandatory)][string]$Tag,
-    [string]$Output = (Join-Path $PSScriptRoot '..\build\package')
+    # where the zip goes (default: build\package)
+    [string]$Output
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$work = Join-Path $env:TEMP 'sentiment-sources-work'
+if (-not $Output) { $Output = Join-Path $repo 'build\package' }
+# short, because OBS's submodules nest deeply and Windows paths are limited
+$work = Join-Path $env:TEMP 'ss'
 $name = "sentiment-$($Tag.TrimStart('v'))-sources"
 $stage = Join-Path $work $name
+# Windows's own tar; a GNU tar found first (Git for Windows) reads C: as a computer name
+$windowsTar = Join-Path $env:windir 'System32\tar.exe'
 
 # runs a native command and stops the script if it fails
 function Invoke-Checked {
@@ -29,6 +34,7 @@ function Save-Checkout {
     param([string]$Uri, [string]$Ref, [string]$To, [switch]$Submodules)
     New-Item -ItemType Directory -Force $To | Out-Null
     Invoke-Checked git @('init', '-q', $To)
+    Invoke-Checked git @('-C', $To, 'config', 'core.longpaths', 'true')
     # a server that won't give out a commit by its hash is cloned whole instead
     & git -C $To fetch -q --depth 1 $Uri $Ref 2>$null
     if ($LASTEXITCODE -eq 0) {
@@ -37,7 +43,7 @@ function Save-Checkout {
         Invoke-Checked git @('-C', $To, 'fetch', '-q', $Uri)
         Invoke-Checked git @('-C', $To, 'checkout', '-q', $Ref)
     }
-    if ($Submodules) { Invoke-Checked git @('-C', $To, 'submodule', 'update', '-q', '--init', '--recursive', '--depth', '1') }
+    if ($Submodules) { Invoke-Checked git @('-c', 'core.longpaths=true', '-C', $To, 'submodule', 'update', '-q', '--init', '--recursive', '--depth', '1') }
     # the history isn't source, and is large
     Get-ChildItem $To -Recurse -Force -Filter '.git*' | Where-Object { $_.Name -in '.git' } |
         Remove-Item -Recurse -Force
@@ -51,7 +57,7 @@ $sentiment = Join-Path $stage 'sentiment-engine'
 New-Item -ItemType Directory -Force $sentiment | Out-Null
 $tar = Join-Path $work 'sentiment.tar'
 Invoke-Checked git @('-C', $repo, 'archive', '--format=tar', "--output=$tar", $Tag)
-Invoke-Checked tar @('-xf', $tar, '-C', $sentiment)
+Invoke-Checked $windowsTar @('-xf', $tar, '-C', $sentiment)
 
 $listing = New-Object System.Text.StringBuilder
 [void]$listing.AppendLine("Sources of Sentiment $Tag, as the release package was built.")
@@ -61,7 +67,7 @@ $listing = New-Object System.Text.StringBuilder
 
 foreach ($row in Import-Csv (Join-Path $repo 'packaging\sources.csv')) {
     if ($row.name -eq 'Sentiment engine') { continue }
-    $folder = Join-Path $stage (($row.name -replace '[^A-Za-z0-9._-]+', '-').Trim('-'))
+    $folder = Join-Path $stage (($row.name -replace '\(.*\)', '' -replace '[^A-Za-z0-9._-]+', '-').Trim('-'))
     Write-Host "fetching $($row.name) $($row.version)"
     if ($row.ref -and $row.source -like '*.git') {
         Save-Checkout -Uri $row.source -Ref $row.ref -To $folder -Submodules:($row.name -like 'OBS Studio*')
@@ -82,6 +88,6 @@ foreach ($row in Import-Csv (Join-Path $repo 'packaging\sources.csv')) {
 New-Item -ItemType Directory -Force $Output | Out-Null
 $zip = Join-Path (Resolve-Path $Output).Path "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-Invoke-Checked tar @('-a', '-cf', $zip, '-C', $work, $name)
+Invoke-Checked $windowsTar @('-a', '-cf', $zip, '-C', $work, $name)
 Remove-Item -Recurse -Force $work
 '{0}  {1:N0} MB' -f $zip, ((Get-Item $zip).Length / 1MB)
