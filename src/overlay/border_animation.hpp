@@ -20,6 +20,12 @@ struct BorderPlan {
     bool mirrored;
 };
 
+// the rule for every animation here: with animations off they cost nothing. they live in the overlay
+// process, never the engine's, so the engine's capture and encoding can't be slowed by any of them;
+// and the overlay itself makes no window, timer or work for them until one plays. what an animation
+// costs is paid only while it plays, and kept small (few windows, moved and not redrawn, a timer
+// only while playing). a change that breaks this is a bug, whatever it adds
+
 // ---- everything that can be tuned about the border animations is in this block ----
 
 // how the border looks: the white line's width and its dark edge's, in pixels on a 1080p monitor

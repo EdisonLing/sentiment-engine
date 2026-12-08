@@ -25,7 +25,8 @@ struct OverlayOptions {
     bool primary_monitor = true;
     // false draws the indicator only while recording and for notices
     bool show_idle_dot = true;
-    // lines around the screen when clipping starts
+    // lines around the screen when clipping starts, when the engine goes and when the recorded
+    // display changes. off by default, and off means none of that code runs: no windows, no timer
     bool border_animation = false;
     // false keeps everything the overlay draws out of screen captures, clips and recordings
     bool capturable = false;

@@ -20,6 +20,8 @@ off by default. with `--start-animation border` (the launcher's **Start animatio
 
 when the recorded display is switched while it is on, the border of the old monitor glides across to the new one (half a second, slowing at both ends) and stays there for a moment, then is erased into the corners the way the start animation is. an exit animation goes with it: when the engine goes away (a restart, or Exit) and when the launcher closes the overlay, a half-second version plays from the top left and bottom right corners, so the opposite way round. when the engine comes back the start animation follows, after the exit has finished. the overlay is asked to finish by the launcher through a named event (`Sentiment.Overlay.Stop`), so the exit can play; run by hand it still ends with Ctrl+C at once
 
+animations must never cost anything when they are off: the engine is a separate process they can't touch, and the overlay creates no windows or timers for them until one plays. any slowdown is only while one plays, and is kept small; see [performance](development/performance.md#the-start-animation-2026-12-06).
+
 the timings, the line width and colours and the glide's easing are constants in one marked block at the top of `src/overlay/border_animation.hpp`, so changing how an animation looks is a change there, with the timing tests updated to match.
 
 like the indicator it lets clicks through and is left out of captures. it is four thin windows moved for about two seconds (half a second for the exit), and nothing runs between plays. while it plays, a borderless-windowed game on that monitor may be composed by Windows instead of shown directly, as with any window on top

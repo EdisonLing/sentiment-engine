@@ -78,7 +78,8 @@ int main(int argc, char* argv[])
 
         const overlay::GdiplusSession gdiplus;
         overlay::OverlayWindow window{options};
-        // costs nothing until it plays
+        // costs nothing until it plays, and every play is behind options.border_animation: with
+        // animations off nothing of it ever runs
         overlay::BorderWindow border{options.capturable};
         // raised by the launcher to ask it to finish
         const sentiment::platform::NamedEvent stop_asked{sentiment::platform::kOverlayStopEventName};

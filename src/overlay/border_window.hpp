@@ -8,6 +8,10 @@
 
 namespace sentiment::overlay {
 
+// performance rule: nothing here may cost anything while animations are off or between plays: no
+// window, no timer, no work until play() or slide(); and while playing as little as possible. see
+// border_animation.hpp
+//
 // the start animation on the screen: a white line with a dark edge, as four thin windows that are
 // moved and resized, so no screen-sized picture is ever drawn. like the indicator they let input
 // through, never take the focus and are left out of captures (unless capturable). nothing exists until the first
