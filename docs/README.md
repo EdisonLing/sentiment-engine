@@ -14,5 +14,6 @@ how the shipped engine works, in `architecture/`. the [README](../README.md) arc
 ### Developing the engine
 dev-only tooling and process, nothing that ships, in `development/`
 - [development/testing.md](development/testing.md): how the test suite is built and why
+- [development/ci.md](development/ci.md): what GitHub Actions runs on every push
 - [development/packaging.md](development/packaging.md): making the release zip, its licenses and source archive, and the check that guards them
 - [development/performance.md](development/performance.md): what has been measured and tuned, and how to measure again

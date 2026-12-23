@@ -38,7 +38,7 @@ not done yet:
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound
 - [ ] changing settings without restarting; an output size that follows the monitor
-- [ ] benchmarks of capture limits (4K, high frame rates); CI
+- [ ] benchmarks of capture limits (4K, high frame rates)
 - [ ] Linux and macOS
 
 ## Architecture

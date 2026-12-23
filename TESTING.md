@@ -43,6 +43,8 @@ cmake --build --preset analyze -- -k 0
 ```
 `.clang-tidy` lists the checks and why some are off. fix a finding, or, when it is wrong, put `// NOLINTNEXTLINE(<check>): <why>` above the line. the tests aren't analyzed: GoogleTest's macros set the checks off
 
+both run on GitHub for every push ([docs/development/ci.md](docs/development/ci.md))
+
 how the suite is put together and why: [docs/development/testing.md](docs/development/testing.md)
 
 ### Test helpers
@@ -73,4 +75,4 @@ testing pyramid: mostly fast unit tests, fewer integration tests, a handful of e
 | Performance | speed/memory, fails on regressions | SaveClip latency, encode throughput (Google Benchmark) |
 | Fuzz | random/malformed input against parsers | JSON command parser (every message is untrusted) |
 
-alongside: AddressSanitizer, static analysis (clang-tidy, MSVC `/analyze`); planned: CI running everything on every push
+alongside: AddressSanitizer, static analysis (clang-tidy, MSVC `/analyze`), CI running everything but the live tests on every push
