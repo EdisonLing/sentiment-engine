@@ -146,6 +146,34 @@ TEST_F(ObsEngineTest, SavesAClipWithOneEvent)
     EXPECT_TRUE(listener_.save_failures().empty());
 }
 
+// guards against: clips named after the wrong moment's app, or a clip lost because its app couldn't
+// be told
+// expected: each save is named after the app visible when it is asked for, and one whose app can't
+// be found is still saved, with no name
+// how: change what the stand-in sees between saves, then make it throw
+TEST_F(ObsEngineTest, NamesEachClipAfterTheAppVisibleAtTheSave)
+{
+    std::string visible = "Elden Ring";
+    auto factories = make_fake_output_factories(control_);
+    factories.visible_app = [&visible] {
+        if (visible.empty()) {
+            throw std::runtime_error{"no desktop"};
+        }
+        return visible;
+    };
+    ObsEngine engine{std::move(factories)};
+    engine.set_listener(&listener_);
+    engine.arm_buffer();
+    std::size_t saved = 0;
+    for (const std::string app : {"Elden Ring", "Notepad", ""}) {
+        visible = app;
+        engine.save_clip();
+        ++saved;
+        ASSERT_TRUE(wait_for([&] { return listener_.clips().size() == saved; }));
+        EXPECT_EQ(control_->last_app, app);
+    }
+}
+
 // guards against: "saving" shown after the clip it announces (and then forever), or for a save
 // that was refused
 // expected: each accepted save reports clip.saving once, ahead of its saved or failed event

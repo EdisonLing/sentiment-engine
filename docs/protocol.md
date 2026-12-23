@@ -144,6 +144,8 @@ stops the replay buffer, ending with `buffer.stopped`
 ### `buffer.save`
 saves the buffered footage as a clip, sending `clip.saving` and ending with `clip.saved` or `clip.save_failed`
 
+the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
+
 - params: none
 - result: `null`
 - errors: `10001`, `11002`, `11004`
@@ -224,7 +226,7 @@ a clip save was accepted, from `buffer.save` or the engine's own hotkey; `clip.s
 ### `clip.saved`
 a clip from `buffer.save` was written
 
-- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
+- params: `{"path": "C:\\Videos\\Elden-Ring__2026-12-23__14-05-09.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
 
 ### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists

@@ -4,7 +4,7 @@ libobs-based capture/encode engine for Sentiment (IPC control plane)
 sentiment-engine is a headless clipping and recording engine, in the spirit of ShadowPlay or ReLive: it keeps the last moments of your screen in memory and saves them when you press a hotkey. it has no window of its own; apps control it over a local websocket. it is written in C++20 on libobs, the core of OBS Studio, and runs on Windows
 
 ## Features
-- replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default)
+- replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default), named after the game or app
 - normal recordings, alongside the buffer, from one capture and one encode
 - one monitor with desktop audio and microphone (devices chosen from the tray), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
@@ -35,7 +35,7 @@ not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
 - [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
-- [ ] listing clips and clip details for apps, clip naming, save sound
+- [ ] listing clips and clip details for apps, save sound
 - [ ] changing settings without restarting; an output size that follows the monitor
 - [ ] benchmarks of capture limits (4K, high frame rates); CI
 - [ ] Linux and macOS
@@ -80,7 +80,7 @@ stops and clip saves are async (they finish in a listener event, as libobs finis
 Implements facade/primitives from EIL (leaving room for different paths). The first implementation is `obs::ObsEngine` on libobs (capture sources, shared encoders with hardware-to-software fallback, replay buffer and recording outputs), described in [the libobs engine](docs/architecture/obs-engine.md). Other recording engines can plug in behind the same interface.
 
 #### Media / Output Component
-Where clips land on disk and what is reported about them: today the path and length in `clip.saved`, and a notice in the overlay. naming, more metadata and a save sound are planned
+Where clips land on disk and what is reported about them: today clips named after the app being recorded, the path and length in `clip.saved`, and a notice in the overlay. more metadata and a save sound are planned
 
 ---
 

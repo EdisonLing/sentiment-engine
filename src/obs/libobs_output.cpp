@@ -8,6 +8,7 @@
 #include "obs/libobs_replay_output.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
+#include "platform/visible_app.hpp"
 
 #include <obs.h>
 
@@ -202,6 +203,7 @@ OutputFactories make_libobs_output_factories(const ObsContext& context, const Li
     OutputFactories factories;
     factories.monitors = std::make_shared<LibobsMonitorCapture>(pipeline);
     factories.audio = std::make_shared<LibobsAudioCapture>(pipeline);
+    factories.visible_app = [pipeline] { return platform::visible_app_name(pipeline->sources.monitor()); };
     if (!pipeline->sources.has_video() && settings.capture.black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }

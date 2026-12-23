@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 
 namespace sentiment::test {
 
@@ -54,8 +55,9 @@ struct FakeReplayControl : FakeOutputControl {
     // how many saves were asked for
     std::atomic<int> saves = 0;
 
-    // the events of the newest output
+    // the app the last save was named after, and the events of the newest output
     std::mutex mutex;
+    std::string last_app;
     std::optional<sentiment::obs::ReplayOutputEvents> events;
 
     // reports a stop of the newest output

@@ -109,9 +109,16 @@ void ObsEngine::disarm_buffer()
     }
 }
 
-// accepts the save only while the buffer is active, and only one at a time
+// accepts the save only while the buffer is active, and only one at a time. the app is asked for
+// first, as the engine's lock isn't held around calls outside it; a clip is never lost over its name
 void ObsEngine::save_clip()
 {
+    std::string app;
+    try {
+        app = factories_.visible_app ? factories_.visible_app() : std::string{};
+    } catch (const std::exception&) {
+        // saved as a clip of no app
+    }
     std::lock_guard lock{mutex_};
     if (buffer_.lifecycle.state() != core::OutputState::active) {
         throw EngineError{EngineErrc::not_armed, "the replay buffer isn't armed"};
@@ -122,7 +129,7 @@ void ObsEngine::save_clip()
     save_timer_ = events_.post_after(settings_.save_timeout, [this] { on_save_timeout(); });
     // posted before the output is asked, so it runs ahead of whatever the save ends with
     events_.post([this] { notify([](core::EngineListener& listener) { listener.on_clip_save_started(); }); });
-    buffer_.output->save();
+    buffer_.output->save(app);
 }
 
 // the file is named after the time, in the recordings folder, before the output starts

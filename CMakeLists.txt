@@ -110,6 +110,7 @@ add_library(sentiment-platform STATIC
     src/platform/process_windows.cpp
     src/platform/program_log.cpp
     src/platform/secure_random_windows.cpp
+    src/platform/visible_app_windows.cpp
 )
 
 target_include_directories(sentiment-platform PUBLIC src)
@@ -118,7 +119,7 @@ target_compile_features(sentiment-platform PUBLIC cxx_std_20)
 
 target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt ole32 shell32 user32)
+target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt dwmapi ole32 shell32 user32 version)
 
 add_library(sentiment-app STATIC
     src/app/console_listener.cpp
@@ -237,6 +238,7 @@ add_library(sentiment-obs STATIC
     src/obs/audio_choice.cpp
     src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp
+    src/obs/clip_name.cpp
     src/obs/clip_save_lifecycle.cpp
     src/obs/encoder_choice.cpp
     src/obs/monitor_choice.cpp
