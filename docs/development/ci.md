@@ -16,6 +16,9 @@ tests labeled `live` need a GPU, a display and capture devices, which the runner
 
 a newer push to the same branch cancels the run of the older one
 
+## a version tag
+`.github/workflows/release.yml` runs the jobs above for a tag like `v1.2.3`, makes the sources zip and puts all three zips on a draft release. see [packaging.md](packaging.md#to-release). only the job that makes the draft may write to the repository, and it runs no code from it
+
 ## what a runner needs
 `.github/actions/setup-build` prepares each job: the environment of x64 Native Tools Command Prompt for VS, libobs, and vcpkg's packages
 - libobs takes 30 to 60 minutes to build, so its install folder is cached. the cache's key is the content of `scripts/build-libobs.ps1`: a new OBS release, or any other change to that script, builds it again. GitHub drops a cache nobody used for 7 days, and then the next run builds it again too

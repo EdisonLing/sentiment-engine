@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# a version tag (v1.2.3) makes the three release zips and puts them on a draft release, which only
+# the repository's owner sees until they publish it. see docs/development/packaging.md
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  # a tag that doesn't match the version in the code would name the zips wrongly
+  version:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: scripts\check-version.ps1 -Tag $env:GITHUB_REF_NAME
+
+  # the tests and checks of every push, and the program and symbols zips
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  sources:
+    needs: version
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-sources.ps1 -Tag $env:GITHUB_REF_NAME
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sources
+          path: build/package/*.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  # the only job that can write to the repository; it runs none of the code above
+  draft:
+    needs: [checks, sources]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Three zips, no more and no less
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          ls -l zips
+          test "$(ls zips | wc -l)" -eq 3
+          test -f "zips/sentiment-$version-windows-x64.zip"
+          test -f "zips/sentiment-$version-windows-x64-symbols.zip"
+          test -f "zips/sentiment-$version-sources.zip"
+      - name: Draft release
+        run: |
+          gh release create "$GITHUB_REF_NAME" zips/*.zip --draft --verify-tag \
+            --title "Sentiment ${GITHUB_REF_NAME#v}" \
+            --notes "What changed: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md"
