@@ -102,7 +102,7 @@ private:
 
 // starts the engine and the overlay from its own folder, keeps them running and shows the tray
 // icon until Exit. "--quit" closes the running launcher
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)
 {
     if (launcher::is_quit_request(::GetCommandLineW())) {
         return launcher::quit_running_launcher(kWindowName) ? 0 : 1;

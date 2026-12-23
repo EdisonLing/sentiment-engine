@@ -433,7 +433,7 @@ void ObsEngine::finish_file_later(const std::filesystem::path& file,
                                   std::function<FinishedFile(const std::filesystem::path&)> work,
                                   std::function<void(const FinishedFile&)> done)
 {
-    finisher_.submit([this, file, work = std::move(work), done = std::move(done)] {
+    finisher_.submit([this, file, work = std::move(work), done = std::move(done)]() mutable {
         FinishedFile finished{file, std::chrono::milliseconds{0}};
         try {
             finished = work(file);

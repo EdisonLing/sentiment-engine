@@ -87,8 +87,12 @@ HICON make_icon(IconColour colour)
         info.hbmMask = mask;
         icon = ::CreateIconIndirect(&info);
     }
-    ::DeleteObject(color);
-    ::DeleteObject(mask);
+    if (color != nullptr) {
+        ::DeleteObject(color);
+    }
+    if (mask != nullptr) {
+        ::DeleteObject(mask);
+    }
     return icon;
 }
 

@@ -75,6 +75,7 @@ void Session::on_read_handshake(beast::error_code ec)
         return;
     }
 
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): set before the read that ends here
     const HandshakeRequest request = parser_->release();
     const HandshakeVerdict verdict = check_handshake(request, token_);
     if (verdict != HandshakeVerdict::accepted) {

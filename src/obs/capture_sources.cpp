@@ -127,6 +127,7 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
 {
     const std::vector<MonitorEntry> monitors = monitor_entries();
     std::vector<std::string> ids;
+    ids.reserve(monitors.size());
     for (const MonitorEntry& entry : monitors) {
         ids.push_back(entry.id);
     }
