@@ -7,6 +7,9 @@
 #include <boost/json.hpp>
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,13 +27,23 @@ using sentiment::core::OutputState;
 // translator over a fake engine, whose shutdown requests are counted instead of acted on
 class TranslatorTest : public ::testing::Test {
 protected:
-    // handles message and returns its reply, or nullopt if none was sent while handling it; the
-    // translator's commands all answer at once
+    // hands message to the translator and returns where its reply will be
+    std::future<std::string> send(std::string_view message) const
+    {
+        const auto reply = std::make_shared<std::promise<std::string>>();
+        translator_.handle(message, [reply](std::string sent) { reply->set_value(std::move(sent)); });
+        return reply->get_future();
+    }
+
+    // handles message and returns its reply, or nullopt if none comes: starts answer from the
+    // translator's own thread
     std::optional<std::string> reply_to(std::string_view message) const
     {
-        std::optional<std::string> reply;
-        translator_.handle(message, [&reply](std::string sent) { reply = std::move(sent); });
-        return reply;
+        std::future<std::string> reply = send(message);
+        if (reply.wait_for(std::chrono::seconds{5}) != std::future_status::ready) {
+            return std::nullopt;
+        }
+        return reply.get();
     }
 
     // sends the command with no params and returns the parsed reply
@@ -93,6 +106,34 @@ TEST_F(TranslatorTest, EachCommandMakesItsEngineCall)
         const json::value reply = this->call(method);
         EXPECT_TRUE(reply.at("result").is_null()) << method;
         EXPECT_EQ(engine_.calls, std::vector<std::string>{call}) << method;
+    }
+}
+
+// guards against: a start holding up everyone else's commands while the encoders start
+// expected: while an output is starting, handle() returns, a status request is answered, and the
+// start's own reply comes once it is done
+// how: hold the fake engine inside each start, ask for the status, then let the start finish
+TEST_F(TranslatorTest, AnswersOtherCommandsWhileAnOutputIsStarting)
+{
+    for (const char* method : {"recording.start", "buffer.arm"}) {
+        std::promise<void> entered;
+        std::promise<void> finish;
+        engine_.during_call = [&entered, done = finish.get_future().share()] {
+            entered.set_value();
+            // bounded, so a start that runs on this thread fails the test instead of hanging it
+            done.wait_for(std::chrono::seconds{2});
+        };
+        std::future<std::string> started =
+            send(R"({"jsonrpc": "2.0", "id": 7, "method": ")" + std::string{method} + R"("})");
+        ASSERT_EQ(entered.get_future().wait_for(std::chrono::seconds{5}), std::future_status::ready) << method;
+
+        EXPECT_TRUE(call("engine.status").as_object().contains("result")) << method;
+        EXPECT_EQ(started.wait_for(std::chrono::seconds{0}), std::future_status::timeout) << method;
+
+        finish.set_value();
+        ASSERT_EQ(started.wait_for(std::chrono::seconds{5}), std::future_status::ready) << method;
+        EXPECT_TRUE(json::parse(started.get()).as_object().contains("result")) << method;
+        engine_.during_call = nullptr;
     }
 }
 

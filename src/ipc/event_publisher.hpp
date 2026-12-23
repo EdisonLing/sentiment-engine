@@ -5,7 +5,9 @@
 #include "core/engine_listener.hpp"
 
 #include <functional>
+#include <mutex>
 #include <string>
+#include <vector>
 
 namespace sentiment::ipc {
 
@@ -16,6 +18,14 @@ public:
     // send gets one complete notification per event, from the engine's threads, so it must be
     // thread-safe, return quickly and not throw
     explicit EventPublisher(std::function<void(std::string)> send);
+
+    // for a command that starts an output and replies from another thread than the one events come
+    // from: until release(), the next buffer.armed or recording.started and every event behind it
+    // wait, so what the start causes never overtakes its reply. events before it still go out
+    void hold_from_start();
+
+    // the reply was handed over: sends the events that waited, in order
+    void release();
 
     // buffer.armed
     void on_buffer_armed() override;
@@ -45,7 +55,16 @@ public:
     void on_recording_stopped(const core::RecordingInfo& recording, core::StopReason reason) override;
 
 private:
+    // sends the notification, or keeps it while events are held; starts_output marks the two
+    // events that a hold begins at
+    void publish(std::string message, bool starts_output = false);
+
     std::function<void(std::string)> send_;
+    // held while sending too, so released and new events keep their order
+    std::mutex mutex_;
+    bool hold_from_start_ = false;
+    bool holding_ = false;
+    std::vector<std::string> held_;
 };
 
 } // namespace sentiment::ipc

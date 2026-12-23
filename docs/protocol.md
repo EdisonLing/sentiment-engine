@@ -44,6 +44,7 @@ handshake must arrive within 30 s and be under 8 KiB
 - replies can arrive in a different order than their requests (a slow command answers after a quick one sent later); match them by `id`
 - a request without `id` is a notification: it runs but never gets a reply, not even an error
 - `params` is optional, and an object or array when present
+- starting an output (`buffer.arm`, `recording.start`) can take a moment, and other commands are answered meanwhile, also ones sent later on the same connection: match replies by `id`, and wait for a start's reply before sending a command that depends on it. starts run one at a time, in the order they arrive
 - batch requests (arrays) are not supported and get an invalid request error
 - methods are named `area.action` (`engine.ping`), events `area.past_tense` (`clip.saved`)
 

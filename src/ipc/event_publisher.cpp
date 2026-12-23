@@ -16,60 +16,91 @@ EventPublisher::EventPublisher(std::function<void(std::string)> send)
 {
 }
 
+// nothing waits yet: only a start event begins the hold
+void EventPublisher::hold_from_start()
+{
+    const std::lock_guard lock{mutex_};
+    hold_from_start_ = true;
+}
+
+// events reported meanwhile wait for the lock, so they go out behind these
+void EventPublisher::release()
+{
+    const std::lock_guard lock{mutex_};
+    hold_from_start_ = false;
+    holding_ = false;
+    for (std::string& message : held_) {
+        send_(std::move(message));
+    }
+    held_.clear();
+}
+
+// sent with the lock held, which send_ allows by returning quickly
+void EventPublisher::publish(std::string message, bool starts_output)
+{
+    const std::lock_guard lock{mutex_};
+    holding_ = holding_ || (hold_from_start_ && starts_output);
+    if (holding_) {
+        held_.push_back(std::move(message));
+    } else {
+        send_(std::move(message));
+    }
+}
+
 // the event has no params
 void EventPublisher::on_buffer_armed()
 {
-    send_(notification("buffer.armed", {}));
+    publish(notification("buffer.armed", {}), true);
 }
 
 // the file being written
 void EventPublisher::on_recording_started(const core::RecordingInfo& recording)
 {
-    send_(notification("recording.started", {{"path", path_text(recording.path)}}));
+    publish(notification("recording.started", {{"path", path_text(recording.path)}}), true);
 }
 
 // the id of the monitor now captured
 void EventPublisher::on_monitor_changed(const std::string& id)
 {
-    send_(notification("monitor.changed", {{"id", id}}));
+    publish(notification("monitor.changed", {{"id", id}}));
 }
 
 // the kind by name and the id now captured
 void EventPublisher::on_audio_device_changed(core::AudioKind kind, const std::string& id)
 {
-    send_(notification("audio.changed", {{"kind", audio_kind_name(kind)}, {"id", id}}));
+    publish(notification("audio.changed", {{"kind", audio_kind_name(kind)}, {"id", id}}));
 }
 
 // the event has no params
 void EventPublisher::on_clip_save_started()
 {
-    send_(notification("clip.saving", {}));
+    publish(notification("clip.saving", {}));
 }
 
 // the length goes out in milliseconds
 void EventPublisher::on_clip_saved(const core::ClipInfo& clip)
 {
-    send_(notification("clip.saved", {{"path", path_text(clip.path)}, {"duration_ms", clip.duration.count()}}));
+    publish(notification("clip.saved", {{"path", path_text(clip.path)}, {"duration_ms", clip.duration.count()}}));
 }
 
 // the reason goes out by name
 void EventPublisher::on_clip_save_failed(core::SaveFailure failure)
 {
-    send_(notification("clip.save_failed", {{"reason", save_failure_name(failure)}}));
+    publish(notification("clip.save_failed", {{"reason", save_failure_name(failure)}}));
 }
 
 // the reason goes out by name
 void EventPublisher::on_buffer_stopped(core::StopReason reason)
 {
-    send_(notification("buffer.stopped", {{"reason", stop_reason_name(reason)}}));
+    publish(notification("buffer.stopped", {{"reason", stop_reason_name(reason)}}));
 }
 
 // the file, its length in milliseconds and the reason by name
 void EventPublisher::on_recording_stopped(const core::RecordingInfo& recording, core::StopReason reason)
 {
-    send_(notification("recording.stopped", {{"path", path_text(recording.path)},
-                                             {"duration_ms", recording.duration.count()},
-                                             {"reason", stop_reason_name(reason)}}));
+    publish(notification("recording.stopped", {{"path", path_text(recording.path)},
+                                               {"duration_ms", recording.duration.count()},
+                                               {"reason", stop_reason_name(reason)}}));
 }
 
 } // namespace sentiment::ipc

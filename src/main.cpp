@@ -169,13 +169,20 @@ int main()
             };
         signals.async_wait(on_signal);
 
+        // sends each engine event to every client. the translator uses it to send the reply to a
+        // start ahead of the start's events
+        sentiment::ipc::EventPublisher publisher{[&listener](std::string message) {
+            listener->broadcast(std::move(message));
+        }};
+
         // a monitor chosen while running is also the one captured next time
         sentiment::ipc::Translator translator{engine, shut_down, [&config_path](const std::string& id) {
                                                   sentiment::config::save_monitor_id(config_path, id);
                                               },
                                               [&config_path](sentiment::core::AudioKind kind, const std::string& id) {
                                                   sentiment::config::save_audio_device_id(config_path, kind, id);
-                                              }};
+                                              },
+                                              &publisher};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 
         listener = std::make_shared<sentiment::ipc::Listener>(
@@ -186,9 +193,6 @@ int main()
         listener->run();
 
         // the console and every client get each engine event
-        sentiment::ipc::EventPublisher publisher{[&listener](std::string message) {
-            listener->broadcast(std::move(message));
-        }};
         sentiment::core::EventFanOut events{{&console, &publisher}};
         // taken back before events and publisher go, also when something below throws
         const sentiment::core::ScopedListener events_scope{engine, events, &console};

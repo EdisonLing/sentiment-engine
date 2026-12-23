@@ -1,6 +1,11 @@
 # Changelog
 what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
 
+## Unreleased
+
+### Changed
+- arming the buffer and starting a recording no longer hold up other clients' commands. a client that sends more commands before a start's reply may get their replies first ([protocol](docs/protocol.md#messages))
+
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1
 

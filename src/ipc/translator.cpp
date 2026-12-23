@@ -77,11 +77,13 @@ core::AudioKind audio_kind_param(const boost::json::value& params)
 // registers every engine command with the dispatcher
 Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown,
                        std::function<void(const std::string&)> remember_monitor,
-                       std::function<void(core::AudioKind, const std::string&)> remember_audio)
+                       std::function<void(core::AudioKind, const std::string&)> remember_audio,
+                       EventPublisher* events)
     : engine_{engine}
     , request_shutdown_{std::move(request_shutdown)}
     , remember_monitor_{std::move(remember_monitor)}
     , remember_audio_{std::move(remember_audio)}
+    , events_{events}
 {
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
@@ -104,7 +106,7 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("audio.select", [this](const boost::json::value& params) {
         return handle_audio_select(params);
     });
-    dispatcher_.add("buffer.arm", [this](const boost::json::value& params) {
+    add_start("buffer.arm", [this](const boost::json::value& params) {
         return handle_buffer_arm(params);
     });
     dispatcher_.add("buffer.disarm", [this](const boost::json::value& params) {
@@ -113,12 +115,54 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("buffer.save", [this](const boost::json::value& params) {
         return handle_buffer_save(params);
     });
-    dispatcher_.add("recording.start", [this](const boost::json::value& params) {
+    add_start("recording.start", [this](const boost::json::value& params) {
         return handle_recording_start(params);
     });
     dispatcher_.add("recording.stop", [this](const boost::json::value& params) {
         return handle_recording_stop(params);
     });
+    // started once everything it uses exists
+    thread_ = std::jthread{[this](std::stop_token stop) { run(stop); }};
+}
+
+// the params are copied, as the message is gone by the time the command runs
+void Translator::add_start(std::string method, CommandHandler handler)
+{
+    dispatcher_.add_async(std::move(method), [this, handler = std::move(handler)](const boost::json::value& params,
+                                                                                  Responder responder) {
+        run_later([this, handler, params, responder] {
+            if (events_ != nullptr) {
+                events_->hold_from_start();
+            }
+            responder.answer([&] { return handler(params); });
+            if (events_ != nullptr) {
+                events_->release();
+            }
+        });
+    });
+}
+
+// hands the work to the thread
+void Translator::run_later(std::function<void()> work)
+{
+    {
+        const std::lock_guard lock{mutex_};
+        queue_.push_back(std::move(work));
+    }
+    wake_.notify_all();
+}
+
+// the lock is not held while work runs. queued work is dropped on stop: its clients are gone
+void Translator::run(std::stop_token stop)
+{
+    std::unique_lock lock{mutex_};
+    while (wake_.wait(lock, stop, [this] { return !queue_.empty(); }) && !stop.stop_requested()) {
+        const std::function<void()> work = std::move(queue_.front());
+        queue_.pop_front();
+        lock.unlock();
+        work();
+        lock.lock();
+    }
 }
 
 // the dispatcher handles parsing, validation and errors
