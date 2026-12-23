@@ -4,6 +4,7 @@
 
 #include <boost/json.hpp>
 
+#include <format>
 #include <utility>
 
 namespace sentiment::ipc {
@@ -67,6 +68,12 @@ std::string_view output_state_name(core::OutputState state)
 std::string_view audio_kind_name(core::AudioKind kind)
 {
     return kind == core::AudioKind::desktop ? "desktop" : "microphone";
+}
+
+// whole seconds, so no fraction is printed
+std::string time_text(std::chrono::system_clock::time_point time)
+{
+    return std::format("{:%Y-%m-%dT%H:%M:%SZ}", std::chrono::floor<std::chrono::seconds>(time));
 }
 
 // a request without an id, which JSON-RPC defines as a notification

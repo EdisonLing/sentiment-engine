@@ -3,6 +3,9 @@ what changed for users and client authors in each version. versions are `major.m
 
 ## Unreleased
 
+### Added
+- `clip.list`, which lists the clips in the clip folder with their path, length and date (`sentiment-ctl clips`)
+
 ### Changed
 - clips are named after the game or app being recorded and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4` (`Desktop__...` when there is none), instead of only the time. recordings keep their names
 - arming the buffer and starting a recording no longer hold up other clients' commands. a client that sends more commands before a start's reply may get their replies first ([protocol](docs/protocol.md#messages))

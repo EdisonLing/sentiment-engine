@@ -238,6 +238,7 @@ add_library(sentiment-obs STATIC
     src/obs/audio_choice.cpp
     src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp
+    src/obs/clip_folder.cpp
     src/obs/clip_name.cpp
     src/obs/clip_save_lifecycle.cpp
     src/obs/encoder_choice.cpp

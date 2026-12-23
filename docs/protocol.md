@@ -32,7 +32,7 @@ websocket handshake to `ws://127.0.0.1:<port>/` with the header `Authorization: 
 handshake must arrive within 30 s and be under 8 KiB
 
 ### Messages
-[JSON-RPC 2.0](https://www.jsonrpc.org/specification) over websocket text frames, one message per frame, at most 64 KiB. binary frames close the connection (code 1003)
+[JSON-RPC 2.0](https://www.jsonrpc.org/specification) over websocket text frames, one message per frame. a client's message is at most 64 KiB; a reply can be larger (`clip.list`). binary frames close the connection (code 1003)
 
 ```json
 → {"jsonrpc": "2.0", "id": 1, "method": "engine.ping"}
@@ -149,6 +149,15 @@ the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-
 - params: none
 - result: `null`
 - errors: `10001`, `11002`, `11004`
+
+### `clip.list`
+the clips in the clip folder, newest first. it lists the `.mp4` and `.m4a` files that are there now, whoever put them there, but not those in subfolders or recordings
+
+- params: optional `{"limit": 100, "offset": 0}`: how many clips to return (1 to 500, 100 if left out) after leaving out the first `offset`
+- result: `{"clips": [{"path": "C:\\Videos\\Elden-Ring__2026-12-23__14-05-09.mp4", "duration_ms": 30000, "date": "2026-12-23T22:05:09Z"}], "total": 42}`. `duration_ms` is read from the file (0 if it can't be read, as while the clip is still being saved). `date` is when the file was last written, in UTC. `total` counts every clip in the folder, for asking for the next page; a clip saved between two pages moves the rest down by one
+- errors: `-32602` for a number out of range
+
+it reads files, so like a start it can take a moment while other commands are answered; it waits for a start that is running
 
 ### `recording.start`
 starts a recording. the reply comes once the encoders have started, which can take a moment

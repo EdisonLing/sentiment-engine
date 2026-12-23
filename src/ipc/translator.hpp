@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -43,8 +44,12 @@ inline constexpr int kMonitorNotSwitchable = 13002;
 inline constexpr int kUnknownAudioDevice = 14001;
 inline constexpr int kAudioNotSwitchable = 14002;
 
+// how many clips clip.list returns when it isn't told, and at most
+inline constexpr std::int64_t kDefaultClipLimit = 100;
+inline constexpr std::int64_t kMaxClipLimit = 500;
+
 // turns client messages into engine calls and replies. commands that can take long (starting an
-// output) run one at a time on a thread of its own and reply when they are done, so handle()
+// output, listing clips) run one at a time on a thread of its own and reply when they are done, so handle()
 // always returns quickly and other commands are answered meanwhile
 class Translator {
 public:
@@ -119,6 +124,9 @@ private:
 
     // buffer.save
     boost::json::value handle_buffer_save(const boost::json::value& params);
+
+    // clip.list: the clips in the clip folder, a page at a time
+    boost::json::value handle_clip_list(const boost::json::value& params);
 
     // recording.start
     boost::json::value handle_recording_start(const boost::json::value& params);

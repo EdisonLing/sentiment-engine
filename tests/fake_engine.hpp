@@ -23,6 +23,16 @@ public:
     void save_clip() override { act("save_clip"); }
     void stop_recording() override { act("stop_recording"); }
 
+    // notes what was asked for and returns the page below, or throws
+    core::ClipPage clips(std::size_t limit, std::size_t offset) const override
+    {
+        asked_clips = {limit, offset};
+        if (failure) {
+            throw *failure;
+        }
+        return clip_page;
+    }
+
     // returns the path below, or throws
     core::RecordingInfo start_recording() override
     {
@@ -69,6 +79,8 @@ public:
     core::EngineStatus engine_status;
     std::vector<core::Monitor> monitor_list;
     std::string selected_monitor;
+    core::ClipPage clip_page;
+    mutable std::pair<std::size_t, std::size_t> asked_clips;
     std::vector<core::AudioDevice> audio_list;
     std::optional<std::pair<core::AudioKind, std::string>> selected_audio;
     // a clip save in progress, for tests that end it while another thread asks for the status

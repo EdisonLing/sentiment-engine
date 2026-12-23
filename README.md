@@ -35,7 +35,7 @@ not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
 - [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
-- [ ] listing clips and clip details for apps, save sound
+- [ ] save sound
 - [ ] changing settings without restarting; an output size that follows the monitor
 - [ ] benchmarks of capture limits (4K, high frame rates); CI
 - [ ] Linux and macOS
@@ -74,7 +74,7 @@ user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configura
 #### Engine Interface Layer
 `core::Engine` in `src/core/`: the abstract facade the socket and hotkeys call, headers only, no libobs types. primitives: arm/disarm buffer, save clip, start/stop recording, status; events go to an `EngineListener`
 
-stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. listing clips and applying settings are planned
+stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. listing clips reads the clip folder each time. applying settings is planned
 
 #### Engine Abstraction Layer
 Implements facade/primitives from EIL (leaving room for different paths). The first implementation is `obs::ObsEngine` on libobs (capture sources, shared encoders with hardware-to-software fallback, replay buffer and recording outputs), described in [the libobs engine](docs/architecture/obs-engine.md). Other recording engines can plug in behind the same interface.

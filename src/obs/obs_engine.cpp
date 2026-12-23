@@ -2,6 +2,7 @@
 
 #include "obs/obs_engine.hpp"
 
+#include "obs/clip_folder.hpp"
 #include "obs/mp4_duration.hpp"
 #include "obs/recording_path.hpp"
 #include "obs/stop_reason.hpp"
@@ -130,6 +131,12 @@ void ObsEngine::save_clip()
     // posted before the output is asked, so it runs ahead of whatever the save ends with
     events_.post([this] { notify([](core::EngineListener& listener) { listener.on_clip_save_started(); }); });
     buffer_.output->save(app);
+}
+
+// needs no lock: the settings never change
+core::ClipPage ObsEngine::clips(std::size_t limit, std::size_t offset) const
+{
+    return settings_.clip_directory.empty() ? core::ClipPage{} : list_clips(settings_.clip_directory, limit, offset);
 }
 
 // the file is named after the time, in the recordings folder, before the output starts

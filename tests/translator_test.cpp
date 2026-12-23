@@ -215,6 +215,33 @@ TEST_F(TranslatorTest, AnswersOtherCommandsWhileAnOutputIsStarting)
     }
 }
 
+// guards against: a page of clips that an app can't use: a date it can't read, a path in another
+// encoding, or a limit that is ignored
+// expected: each clip's path, length and UTC date with the total; limit and offset reach the
+// engine, 100 and 0 when left out, and values out of range are refused
+// how: list a known clip, then ask with several params
+TEST_F(TranslatorTest, ListsClipsWithTheirPathLengthAndDate)
+{
+    using namespace std::chrono;
+    const auto saved_at = sys_days{2026y / December / 23} + 22h + 7min + 5s + 900ms;
+    engine_.clip_page = {{{u8"C:\\Clips\\Pok\u00e9mon__2026-12-23__23-07-05.mp4", 30000ms, saved_at}}, 7};
+    EXPECT_EQ(call("clip.list").at("result"),
+              json::parse("{\"clips\": [{\"path\": \"C:\\\\Clips\\\\Pok\xC3\xA9mon__2026-12-23__23-07-05.mp4\", "
+                          "\"duration_ms\": 30000, \"date\": \"2026-12-23T22:07:05Z\"}], \"total\": 7}"));
+    EXPECT_EQ(engine_.asked_clips, (std::pair<std::size_t, std::size_t>{100, 0}));
+
+    const auto list = [this](const std::string& params) {
+        const auto reply = reply_to(R"({"jsonrpc": "2.0", "id": 1, "method": "clip.list", "params": )" + params + "}");
+        return json::parse(reply.value_or("{}"));
+    };
+    EXPECT_TRUE(list(R"({"limit": 500, "offset": 20})").as_object().contains("result"));
+    EXPECT_EQ(engine_.asked_clips, (std::pair<std::size_t, std::size_t>{500, 20}));
+    for (const char* params : {R"({"limit": 0})", R"({"limit": 501})", R"({"offset": -1})", R"({"limit": "5"})",
+                               R"({"limit": 1.5})", "[5]"}) {
+        EXPECT_EQ(list(params).at("error").at("code"), sentiment::ipc::kInvalidParams) << params;
+    }
+}
+
 TEST_F(TranslatorTest, RecordingStartRepliesWithTheFile)
 {
     engine_.recording_path = u8"C:\\Videos\\r\u00e9cord.mp4";

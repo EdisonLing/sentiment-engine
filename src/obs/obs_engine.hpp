@@ -33,6 +33,8 @@ struct ObsEngineSettings {
     std::chrono::milliseconds destroy_timeout{10000};
     // where recordings are written; recording can't start while it is empty
     std::filesystem::path recordings_directory;
+    // where the replay output writes clips, for listing them; none are listed while it is empty
+    std::filesystem::path clip_directory;
 };
 
 // the engine interface on libobs: the rules for the replay buffer, clip saves and recordings (see
@@ -56,6 +58,9 @@ public:
 
     // asks the replay output to save a clip; it ends with on_clip_saved or on_clip_save_failed
     void save_clip() override;
+
+    // what is in the clip folder now, whoever put it there
+    core::ClipPage clips(std::size_t limit, std::size_t offset) const override;
 
     // starts the recording output on a new file and waits for a stop in progress first
     core::RecordingInfo start_recording() override;

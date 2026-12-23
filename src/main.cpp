@@ -123,6 +123,7 @@ int main()
         sentiment::app::ConsoleEngineListener console{std::cout};
         sentiment::obs::ObsEngineSettings engine_settings;
         engine_settings.recordings_directory = config.recordings_directory;
+        engine_settings.clip_directory = config.libobs.clip_directory;
         sentiment::obs::ObsEngine engine{sentiment::obs::make_libobs_output_factories(obs_context, config.libobs),
                                          engine_settings};
         engine.set_listener(&console);

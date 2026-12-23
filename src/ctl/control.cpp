@@ -47,6 +47,7 @@ constexpr EngineCall kEngineCalls[] = {
     {"arm", "buffer.arm", "start the replay buffer"},
     {"disarm", "buffer.disarm", "stop the replay buffer"},
     {"save", "buffer.save", "save the buffered footage as a clip (the file arrives as an event)"},
+    {"clips", "clip.list", "list the newest clips with their length and date"},
     {"start-recording", "recording.start", "start a recording and show its file"},
     {"stop-recording", "recording.stop", "stop the recording"},
 };

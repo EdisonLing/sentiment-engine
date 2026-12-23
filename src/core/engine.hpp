@@ -6,6 +6,7 @@
 #include "core/engine_listener.hpp"
 #include "core/engine_types.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,10 @@ public:
     // on_clip_save_failed. never blocks, so hotkeys stay instant. throws not_armed, or
     // save_in_progress while an earlier save hasn't finished
     virtual void save_clip() = 0;
+
+    // the clips in the clip folder, newest first: at most limit after leaving out the first offset.
+    // reads files, so it can take a moment; throws std::exception if the folder can't be read
+    virtual ClipPage clips(std::size_t limit, std::size_t offset) const = 0;
 
     // starts a recording and returns its file path; may block while encoders start. waits for a
     // stop in progress first. throws already_recording, or start_failed with the backend's reason

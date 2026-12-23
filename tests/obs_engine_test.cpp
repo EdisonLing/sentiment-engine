@@ -146,6 +146,20 @@ TEST_F(ObsEngineTest, SavesAClipWithOneEvent)
     EXPECT_TRUE(listener_.save_failures().empty());
 }
 
+TEST_F(ObsEngineTest, ListsTheClipsOfItsFolder)
+{
+    EXPECT_EQ(engine_->clips(10, 0).total, 0u);
+
+    ObsEngineSettings settings;
+    settings.clip_directory = directory_.path();
+    const ObsEngine engine{make_fake_output_factories(control_), settings};
+    sentiment::test::write_test_mp4(directory_.path() / "clip.mp4", 1000, 7000);
+    const auto page = engine.clips(10, 0);
+    ASSERT_EQ(page.clips.size(), 1u);
+    EXPECT_EQ(page.clips[0].path, directory_.path() / "clip.mp4");
+    EXPECT_EQ(page.total, 1u);
+}
+
 // guards against: clips named after the wrong moment's app, or a clip lost because its app couldn't
 // be told
 // expected: each save is named after the app visible when it is asked for, and one whose app can't

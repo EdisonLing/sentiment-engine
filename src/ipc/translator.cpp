@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <exception>
+#include <limits>
 #include <utility>
 
 namespace sentiment::ipc {
@@ -60,6 +61,25 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
         }
         throw CommandError{code, error.what()};
     }
+}
+
+// a whole number of the params, between min and max; fallback if it is left out
+std::int64_t number_param(const boost::json::value& params, std::string_view name, std::int64_t fallback,
+                          std::int64_t min, std::int64_t max)
+{
+    if (params.is_null()) {
+        return fallback;
+    }
+    const boost::json::object* fields = params.if_object();
+    const boost::json::value* number = fields != nullptr ? fields->if_contains(name) : nullptr;
+    if (fields != nullptr && number == nullptr) {
+        return fallback;
+    }
+    if (number == nullptr || !number->is_int64() || number->get_int64() < min || number->get_int64() > max) {
+        throw CommandError{kInvalidParams, "\"" + std::string{name} + "\" must be a whole number from " +
+                                               std::to_string(min) + " to " + std::to_string(max)};
+    }
+    return number->get_int64();
 }
 
 // the "kind" of the params, which both audio commands need
@@ -118,6 +138,12 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     });
     dispatcher_.add("buffer.save", [this](const boost::json::value& params) {
         return handle_buffer_save(params);
+    });
+    // reads files, so it keeps nobody waiting either
+    dispatcher_.add_async("clip.list", [this](const boost::json::value& params, Responder responder) {
+        run_later([this, params, responder](std::stop_token) {
+            responder.answer([&] { return handle_clip_list(params); });
+        });
     });
     add_start("recording.start", [this](const boost::json::value& params) {
         return handle_recording_start(params);
@@ -358,6 +384,21 @@ boost::json::value Translator::handle_buffer_save(const boost::json::value& /*pa
         engine_.save_clip();
         return boost::json::value{nullptr};
     });
+}
+
+// each clip with what an app shows about it
+boost::json::value Translator::handle_clip_list(const boost::json::value& params)
+{
+    const std::int64_t limit = number_param(params, "limit", kDefaultClipLimit, 1, kMaxClipLimit);
+    const std::int64_t offset = number_param(params, "offset", 0, 0, std::numeric_limits<std::int32_t>::max());
+    const core::ClipPage page = engine_.clips(static_cast<std::size_t>(limit), static_cast<std::size_t>(offset));
+    boost::json::array clips;
+    for (const core::SavedClip& clip : page.clips) {
+        clips.push_back({{"path", path_text(clip.path)},
+                         {"duration_ms", clip.duration.count()},
+                         {"date", time_text(clip.saved_at)}});
+    }
+    return {{"clips", std::move(clips)}, {"total", page.total}};
 }
 
 // the reply names the file being written

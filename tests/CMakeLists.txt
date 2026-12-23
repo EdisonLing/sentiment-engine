@@ -188,6 +188,7 @@ sentiment_add_layer_tests(config
 sentiment_add_layer_tests(obs
     SOURCES
         audio_choice_test.cpp
+        clip_folder_test.cpp
         clip_name_test.cpp
         clip_save_lifecycle_test.cpp
         encoder_choice_test.cpp
