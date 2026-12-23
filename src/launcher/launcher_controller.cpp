@@ -2,6 +2,8 @@
 
 #include "launcher/launcher_controller.hpp"
 
+#include "launcher/launcher_settings.hpp"
+
 #include <exception>
 #include <filesystem>
 #include <utility>
@@ -190,20 +192,47 @@ MenuItem LauncherController::animation_menu(const std::function<Clock::time_poin
                     {{L"Off", choose(false), !on}, {L"Border lines", choose(true), on}}};
 }
 
+// a choice that can't be saved still holds for this run, so the overlay restarts either way
+std::function<void()> LauncherController::overlay_choice(const std::function<Clock::time_point()>& now,
+                                                         std::function<void()> save)
+{
+    return [this, now, save = std::move(save)] {
+        try {
+            save();
+        } catch (const std::exception& error) {
+            report_(std::string{"can't save the overlay setting: "} + error.what());
+        }
+        restart_overlay(now());
+    };
+}
+
+// the names are what the setting holds, the labels only for the menu
+MenuItem LauncherController::corner_menu(const std::function<Clock::time_point()>& now)
+{
+    const std::string chosen = actions_.overlay_corner();
+    MenuItem menu{L"Overlay corner"};
+    for (const OverlayCorner& corner : kOverlayCorners) {
+        menu.children.push_back({corner.label,
+                                 overlay_choice(now, [this, name = corner.name] { actions_.set_overlay_corner(name); }),
+                                 corner.name == chosen});
+    }
+    return menu;
+}
+
+// ticked means quiet
+MenuItem LauncherController::quiet_item(const std::function<Clock::time_point()>& now)
+{
+    const bool on = actions_.overlay_quiet();
+    return MenuItem{L"Show dot only while recording",
+                    overlay_choice(now, [this, on] { actions_.set_overlay_quiet(!on); }), on};
+}
+
 // the overlay is restarted to take the choice
 MenuItem LauncherController::recordings_item(const std::function<Clock::time_point()>& now)
 {
     const bool on = actions_.overlay_in_recordings();
     return MenuItem{L"Show overlay in recordings",
-                    [this, now, on] {
-                        try {
-                            actions_.set_overlay_in_recordings(!on);
-                        } catch (const std::exception& error) {
-                            report_(std::string{"can't save the overlay setting: "} + error.what());
-                        }
-                        restart_overlay(now());
-                    },
-                    on};
+                    overlay_choice(now, [this, on] { actions_.set_overlay_in_recordings(!on); }), on};
 }
 
 // built each time the menu opens, so the login mark is current
@@ -216,6 +245,8 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
         {L"Start recording", command("recording.start")},
         {L"Stop recording", command("recording.stop")},
         {},
+        corner_menu(now),
+        quiet_item(now),
         animation_menu(now),
         recordings_item(now),
         {L"Open settings file", actions_.open_settings},

@@ -10,7 +10,7 @@ build\rundir\Debug\bin\64bit\sentiment-overlay.exe [--corner top-left|top-right|
 - "Saving clip..." beside the dot while a clip is being written
 - a short notice beside the dot when a clip is saved (with its length), a recording is saved, or something fails (the buffer or a recording stopping by itself, a clip that couldn't be written). failures stay longer
 
-`--quiet` draws the dot only while recording (notices still show). it sits on the monitor being recorded and moves when that changes (the primary one while the engine hasn't said, or if the recorded one is unplugged). `--monitor` keeps it on one monitor instead, counted from 0 in Windows's list
+`--quiet` (the launcher's **Show dot only while recording**) draws the dot only while recording (notices still show). `--corner` (the launcher's **Overlay corner**) picks where it sits, top left by default. it sits on the monitor being recorded and moves when that changes (the primary one while the engine hasn't said, or if the recorded one is unplugged). `--monitor` keeps it on one monitor instead, counted from 0 in Windows's list
 
 ## in clips and recordings
 the overlay is kept out of everything that captures the screen, so it never appears in your clips. with `--capturable` (the launcher's **Show overlay in recordings**) it is left in: the dot, the notices and the animations then show in clips, recordings and screenshots, and also in screen sharing, since Windows can't make it visible to Sentiment alone. it is also how to check the overlay's look with a screenshot

@@ -6,9 +6,12 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <string>
+#include <vector>
 
 using sentiment::launcher::LauncherSettings;
 using sentiment::launcher::load_launcher_settings;
+using sentiment::launcher::overlay_arguments;
 using sentiment::launcher::save_launcher_settings;
 
 TEST(LauncherSettingsTest, KeepsWhatWasSaved)
@@ -21,6 +24,8 @@ TEST(LauncherSettingsTest, KeepsWhatWasSaved)
     save_launcher_settings(file, {.overlay_in_recordings = true});
     EXPECT_FALSE(load_launcher_settings(file).border_animation);
     EXPECT_TRUE(load_launcher_settings(file).overlay_in_recordings);
+    save_launcher_settings(file, {.overlay_corner = "bottom-right", .overlay_quiet = true});
+    EXPECT_EQ(load_launcher_settings(file), (LauncherSettings{.overlay_corner = "bottom-right", .overlay_quiet = true}));
     save_launcher_settings(file, {});
     EXPECT_EQ(load_launcher_settings(file), LauncherSettings{});
 }
@@ -32,8 +37,24 @@ TEST(LauncherSettingsTest, ReadsAFileItCantUseAsTheDefaults)
 {
     const sentiment::test::TempDirectory directory;
     const auto file = directory.path() / "launcher.json";
-    for (const char* text : {"", "not json", "[1]", R"({"start_animation": 3})", R"({"start_animation": "x"})", R"({"overlay_in_recordings": "yes"})"}) {
+    for (const char* text : {"", "not json", "[1]", R"({"start_animation": 3})", R"({"start_animation": "x"})", R"({"overlay_in_recordings": "yes"})",
+                             R"({"overlay_corner": "middle"})", R"({"overlay_corner": 1})", R"({"overlay_quiet": "yes"})"}) {
         std::ofstream{file, std::ios::binary} << text;
         EXPECT_EQ(load_launcher_settings(file), LauncherSettings{}) << text;
     }
+}
+
+// guards against: a choice that is saved but never reaches the overlay, or an argument it refuses,
+// which would keep it from starting
+// expected: the overlay's documented options, with only the corner while everything is at its default
+// how: compare the arguments for the defaults and for everything changed
+TEST(LauncherSettingsTest, GivesTheOverlayEverySetting)
+{
+    EXPECT_EQ(overlay_arguments({}), (std::vector<std::wstring>{L"--corner", L"top-left"}));
+    EXPECT_EQ(overlay_arguments({.border_animation = true,
+                                 .overlay_in_recordings = true,
+                                 .overlay_corner = "bottom-left",
+                                 .overlay_quiet = true}),
+              (std::vector<std::wstring>{L"--corner", L"bottom-left", L"--quiet", L"--start-animation", L"border",
+                                         L"--capturable"}));
 }

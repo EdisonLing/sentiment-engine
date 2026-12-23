@@ -9,7 +9,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - one monitor with desktop audio and microphone (devices chosen from the tray), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
-- [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, runs the engine and overlay, restarts them and starts them at login
+- [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, sets the overlay's corner and when its dot shows, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
 - settings in one [JSON file](docs/configuration.md), and log files
 
@@ -32,7 +32,7 @@ the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves
 the current version is 0.3.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
 
 not done yet:
-- [ ] launcher: open the clips folder, settings for the overlay
+- [ ] launcher: open the clips folder
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
 - [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
