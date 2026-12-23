@@ -144,6 +144,23 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             overlay_program.set_arguments(launcher::overlay_arguments(own));
         };
         apply_settings();
+        // other programs may change the settings in the file while we run
+        std::filesystem::file_time_type settings_seen{};
+        const auto refresh_settings = [&] {
+            const bool changed = launcher::refresh_launcher_settings(settings_file, own, settings_seen);
+            if (changed) {
+                apply_settings();
+            }
+            return changed;
+        };
+        // makes one choice from the menu and saves it, keeping what another program saved before it
+        const auto change_settings = [&](const auto& change) {
+            refresh_settings();
+            // applied first, so it holds for this run even if it can't be saved
+            change(own);
+            apply_settings();
+            launcher::save_launcher_settings(settings_file, own);
+        };
 
         launcher::CommandSender commands{discovery, report};
         platform::LoginItem login{kLoginItemName};
@@ -190,33 +207,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                  },
              .border_animation = [&own] { return own.border_animation; },
              .set_border_animation =
-                 [&](bool on) {
-                     // applied first, so it holds for this run even if it can't be saved
-                     own.border_animation = on;
-                     apply_settings();
-                     launcher::save_launcher_settings(settings_file, own);
-                 },
+                 [&](bool on) { change_settings([on](auto& settings) { settings.border_animation = on; }); },
              .overlay_in_recordings = [&own] { return own.overlay_in_recordings; },
              .set_overlay_in_recordings =
-                 [&](bool on) {
-                     own.overlay_in_recordings = on;
-                     apply_settings();
-                     launcher::save_launcher_settings(settings_file, own);
-                 },
+                 [&](bool on) { change_settings([on](auto& settings) { settings.overlay_in_recordings = on; }); },
              .overlay_corner = [&own] { return own.overlay_corner; },
              .set_overlay_corner =
                  [&](const std::string& name) {
-                     own.overlay_corner = name;
-                     apply_settings();
-                     launcher::save_launcher_settings(settings_file, own);
+                     change_settings([&name](auto& settings) { settings.overlay_corner = name; });
                  },
              .overlay_quiet = [&own] { return own.overlay_quiet; },
              .set_overlay_quiet =
-                 [&](bool on) {
-                     own.overlay_quiet = on;
-                     apply_settings();
-                     launcher::save_launcher_settings(settings_file, own);
-                 }},
+                 [&](bool on) { change_settings([on](auto& settings) { settings.overlay_quiet = on; }); },
+             .refresh_overlay_settings = refresh_settings},
             report};
 
         // keeps the icon and menu current; declared after what it writes to, so it stops first

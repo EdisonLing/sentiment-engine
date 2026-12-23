@@ -43,6 +43,13 @@ struct LauncherSettings {
 // that doesn't start over a decoration would be worse. never throws for the file's content
 LauncherSettings load_launcher_settings(const std::filesystem::path& file);
 
+// takes over the settings in the file if it was written since seen, as other programs may change it
+// while the launcher runs; true if that changed any. a file that is missing or can't be used changes
+// nothing and is tried again on the next call. seen is the time of the last file read, kept by the
+// caller between calls and starting at its default
+bool refresh_launcher_settings(const std::filesystem::path& file, LauncherSettings& settings,
+                               std::filesystem::file_time_type& seen);
+
 // writes them, creating the folder. throws a std::exception if it can't
 void save_launcher_settings(const std::filesystem::path& file, const LauncherSettings& settings);
 

@@ -14,6 +14,7 @@ using sentiment::launcher::LauncherSettings;
 using sentiment::launcher::load_clip_directory;
 using sentiment::launcher::load_launcher_settings;
 using sentiment::launcher::overlay_arguments;
+using sentiment::launcher::refresh_launcher_settings;
 using sentiment::launcher::save_launcher_settings;
 
 TEST(LauncherSettingsTest, KeepsWhatWasSaved)
@@ -44,6 +45,56 @@ TEST(LauncherSettingsTest, ReadsAFileItCantUseAsTheDefaults)
         std::ofstream{file, std::ios::binary} << text;
         EXPECT_EQ(load_launcher_settings(file), LauncherSettings{}) << text;
     }
+}
+
+// guards against: another program's change waiting for the next start or being undone by the next tray
+// choice, and the launcher's own saves restarting the overlay
+// expected: a file with other settings is taken over once; one with the same settings, or an
+// unchanged one, reports nothing
+// how: save as another program would, refresh twice, then save a choice of our own on top and refresh
+TEST(LauncherSettingsTest, TakesOverWhatAnotherProgramSaved)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto file = directory.path() / "launcher.json";
+    LauncherSettings own{.border_animation = true};
+    std::filesystem::file_time_type seen{};
+    EXPECT_FALSE(refresh_launcher_settings(file, own, seen));
+    EXPECT_TRUE(own.border_animation);
+
+    save_launcher_settings(file, {.border_animation = true, .overlay_corner = "top-right"});
+    EXPECT_TRUE(refresh_launcher_settings(file, own, seen));
+    EXPECT_EQ(own, (LauncherSettings{.border_animation = true, .overlay_corner = "top-right"}));
+    EXPECT_FALSE(refresh_launcher_settings(file, own, seen));
+
+    own.overlay_quiet = true;
+    // not saved yet, so the unchanged file must not take the choice back
+    EXPECT_FALSE(refresh_launcher_settings(file, own, seen));
+    EXPECT_TRUE(own.overlay_quiet);
+    save_launcher_settings(file, own);
+    EXPECT_FALSE(refresh_launcher_settings(file, own, seen));
+    EXPECT_EQ(load_launcher_settings(file), own);
+    EXPECT_EQ(own.overlay_corner, "top-right");
+}
+
+// guards against: a file caught half written or damaged by hand resetting a running overlay, or
+// never being looked at again
+// expected: nothing changes until the file can be used, which then counts even at the same time
+// how: refresh from a broken file, then repair it and put its old time back
+TEST(LauncherSettingsTest, KeepsTheSettingsWhileTheFileCantBeUsed)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto file = directory.path() / "launcher.json";
+    LauncherSettings own{.overlay_corner = "bottom-left"};
+    std::filesystem::file_time_type seen{};
+    std::ofstream{file, std::ios::binary} << "{ not json";
+    const auto broken = std::filesystem::last_write_time(file);
+    EXPECT_FALSE(refresh_launcher_settings(file, own, seen));
+    EXPECT_EQ(own.overlay_corner, "bottom-left");
+
+    std::ofstream{file, std::ios::binary} << R"({"overlay_corner": "top-right"})";
+    std::filesystem::last_write_time(file, broken);
+    EXPECT_TRUE(refresh_launcher_settings(file, own, seen));
+    EXPECT_EQ(own.overlay_corner, "top-right");
 }
 
 // guards against: opening another folder than the one the engine saves to

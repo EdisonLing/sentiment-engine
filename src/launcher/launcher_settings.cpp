@@ -8,37 +8,72 @@
 
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace json = boost::json;
 
 namespace sentiment::launcher {
 
-// anything unexpected reads as the default
-LauncherSettings load_launcher_settings(const std::filesystem::path& file)
+namespace {
+
+// the settings in the file, with the default for each one that is missing or unexpected; nullopt if
+// the file is missing or isn't a json object
+std::optional<LauncherSettings> read_settings(const std::filesystem::path& file)
 {
     LauncherSettings settings;
     std::ifstream input{file, std::ios::binary};
     const std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
     boost::system::error_code error;
     const json::value value = json::parse(text, error);
-    if (!error && value.is_object()) {
-        const json::value* animation = value.as_object().if_contains("start_animation");
-        settings.border_animation =
-            animation != nullptr && animation->is_string() && animation->get_string() == "border";
-        const json::value* recordings = value.as_object().if_contains("overlay_in_recordings");
-        settings.overlay_in_recordings = recordings != nullptr && recordings->is_bool() && recordings->get_bool();
-        const json::value* corner = value.as_object().if_contains("overlay_corner");
-        for (const OverlayCorner& known : kOverlayCorners) {
-            if (corner != nullptr && corner->is_string() && corner->get_string() == known.name) {
-                settings.overlay_corner = known.name;
-            }
-        }
-        const json::value* quiet = value.as_object().if_contains("overlay_quiet");
-        settings.overlay_quiet = quiet != nullptr && quiet->is_bool() && quiet->get_bool();
+    if (error || !value.is_object()) {
+        return std::nullopt;
     }
+    const json::value* animation = value.as_object().if_contains("start_animation");
+    settings.border_animation = animation != nullptr && animation->is_string() && animation->get_string() == "border";
+    const json::value* recordings = value.as_object().if_contains("overlay_in_recordings");
+    settings.overlay_in_recordings = recordings != nullptr && recordings->is_bool() && recordings->get_bool();
+    const json::value* corner = value.as_object().if_contains("overlay_corner");
+    for (const OverlayCorner& known : kOverlayCorners) {
+        if (corner != nullptr && corner->is_string() && corner->get_string() == known.name) {
+            settings.overlay_corner = known.name;
+        }
+    }
+    const json::value* quiet = value.as_object().if_contains("overlay_quiet");
+    settings.overlay_quiet = quiet != nullptr && quiet->is_bool() && quiet->get_bool();
     return settings;
+}
+
+} // namespace
+
+// anything unexpected reads as the default
+LauncherSettings load_launcher_settings(const std::filesystem::path& file)
+{
+    return read_settings(file).value_or(LauncherSettings{});
+}
+
+// the time is looked at before the content, so a file swapped in between is read again next time.
+// an unchanged file isn't opened: that could get in the way of the program replacing it
+bool refresh_launcher_settings(const std::filesystem::path& file, LauncherSettings& settings,
+                               std::filesystem::file_time_type& seen)
+{
+    std::error_code error;
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
+    if (error || written == seen) {
+        return false;
+    }
+    const std::optional<LauncherSettings> latest = read_settings(file);
+    if (!latest) {
+        return false;
+    }
+    seen = written;
+    if (*latest == settings) {
+        return false;
+    }
+    settings = *latest;
+    return true;
 }
 
 // swapped in whole, so a reader never sees half a file

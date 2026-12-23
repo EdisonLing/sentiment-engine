@@ -56,6 +56,9 @@ struct LauncherActions {
     std::function<bool()> overlay_quiet;
     // like set_border_animation
     std::function<void(bool on)> set_overlay_quiet;
+    // takes over overlay settings another program saved and gives them to the next overlay start;
+    // true if any changed. called on every update
+    std::function<bool()> refresh_overlay_settings;
 };
 
 // what the launcher does, without its window: supervises the engine and the overlay, builds the
@@ -71,7 +74,8 @@ public:
     // starts both programs
     void start(Clock::time_point now);
 
-    // supervises both and finishes a restart; call often
+    // supervises both, finishes a restart and restarts the overlay for settings another program
+    // changed; call often
     void update(Clock::time_point now);
 
     // stops both; they are not started again

@@ -89,6 +89,7 @@ protected:
     bool in_recordings_ = false;
     std::string corner_ = "top-left";
     bool quiet_ = false;
+    bool settings_changed_ = false;
     bool refuse_corner_ = false;
     bool refuse_clips_ = false;
     std::vector<sentiment::platform::AudioDeviceInfo> speakers_;
@@ -138,7 +139,8 @@ protected:
                  }
              },
          .overlay_quiet = [this] { return quiet_; },
-         .set_overlay_quiet = [this](bool on) { quiet_ = on; }},
+         .set_overlay_quiet = [this](bool on) { quiet_ = on; },
+         .refresh_overlay_settings = [this] { return std::exchange(settings_changed_, false); }},
         [this](const std::string& message) { reports_.push_back(message); }};
 };
 
@@ -454,4 +456,32 @@ TEST_F(LauncherControllerTest, TogglesTheQuietOverlayAndRestartsIt)
 
     line(L"Show dot only while recording").chosen();
     EXPECT_FALSE(quiet_);
+}
+
+// guards against: a change saved by another program not reaching the overlay, or the overlay restarting when
+// nothing changed or while quitting
+// expected: one restart per change, and none after Exit
+// how: report a change between updates and let the old overlay exit, then again after Exit
+TEST_F(LauncherControllerTest, RestartsTheOverlayWhenAnotherProgramChangesItsSettings)
+{
+    controller_.start(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.stop_requests, 0);
+
+    settings_changed_ = true;
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.stop_requests, 1);
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
+    EXPECT_EQ(overlay_.stop_requests, 1);
+    EXPECT_EQ(engine_.starts, 1);
+
+    line(L"Exit").chosen();
+    settings_changed_ = true;
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
 }

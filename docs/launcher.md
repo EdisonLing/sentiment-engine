@@ -23,6 +23,8 @@ pausing stops the replay buffer, which discards what it holds, so nothing from b
 
 **Overlay corner** is where on the recorded monitor the overlay sits (top left unless you change it), and **Show dot only while recording** hides its dot the rest of the time; notices still show ([what the overlay shows](overlay.md#what-it-shows)). both are saved with the start animation in the file named below, and the overlay restarts to apply them
 
+other programs may change that file while the launcher runs: the launcher notices, restarts the overlay with the new settings, and keeps them when you next choose something in the menu. replace the file in one step (write another and rename it) and leave the other keys as they are. a file that can't be read as json is ignored until it can
+
 **Start animation** is **Off** or **Border lines** ([what it looks like](overlay.md#start-animation)). the choice is saved in `%LOCALAPPDATA%\Sentiment\launcher-config.json` (`launcher-config-dev.json` for dev builds), and the overlay restarts to apply it, which also plays it once. with it on, Exit and Restart engine play a short exit animation first
 
 **Show overlay in recordings** is ticked when the overlay is left in clips, recordings and screenshots ([why you might](overlay.md#in-clips-and-recordings)). it is off by default and saved with the start animation in the same file, and the overlay restarts to apply it

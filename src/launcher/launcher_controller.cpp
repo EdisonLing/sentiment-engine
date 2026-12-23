@@ -65,6 +65,9 @@ void LauncherController::update(Clock::time_point now)
 {
     engine_.update(now);
     overlay_.update(now);
+    if (actions_.refresh_overlay_settings()) {
+        restart_overlay(now);
+    }
     if (restarting_engine_ && !quitting_ && engine_.state() == ProgramState::stopped) {
         restarting_engine_ = false;
         engine_.start(now);
