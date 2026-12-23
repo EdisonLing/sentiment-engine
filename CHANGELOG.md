@@ -6,6 +6,7 @@ what changed for users and client authors in each version. versions are `major.m
 ### Added
 - a `separate_audio_tracks` setting; set it to `false` for one track with desktop audio and microphone mixed
 - optional noise reduction for the microphone (`microphone_noise_reduction`), off by default
+- an optional sound when a clip is saved (`save_sound`: `chime`, `pop`, `bell` or `shutter`), off by default. it is kept out of clips; while it is on, the default desktop audio records every output device, not only the default one
 
 ### Changed
 - clips and recordings have desktop audio and microphone as two audio tracks, so each can be turned up, down or off afterwards. many players and sites play only the first track, desktop audio

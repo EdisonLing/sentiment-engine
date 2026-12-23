@@ -8,6 +8,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - normal recordings, alongside the buffer, from one capture and one encode
 - one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed, with optional noise reduction), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
+- an optional sound when a clip is saved, which stays out of the clips (`save_sound`)
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
 - [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
@@ -36,7 +37,7 @@ not done yet:
 - [ ] later: per-app audio
 - [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
-- [ ] listing clips and clip details for apps, clip naming, save sound
+- [ ] listing clips and clip details for apps, clip naming
 - [ ] changing settings without restarting; an output size that follows the monitor
 - [ ] benchmarks of capture limits (4K, high frame rates); CI
 - [ ] Linux and macOS
@@ -81,7 +82,7 @@ stops and clip saves are async (they finish in a listener event, as libobs finis
 Implements facade/primitives from EIL (leaving room for different paths). The first implementation is `obs::ObsEngine` on libobs (capture sources, shared encoders with hardware-to-software fallback, replay buffer and recording outputs), described in [the libobs engine](docs/architecture/obs-engine.md). Other recording engines can plug in behind the same interface.
 
 #### Media / Output Component
-Where clips land on disk and what is reported about them: today the path and length in `clip.saved`, and a notice in the overlay. naming, more metadata and a save sound are planned
+Where clips land on disk and what is reported about them: today the path and length in `clip.saved`, a notice in the overlay and an optional sound. naming and more metadata are planned
 
 ---
 

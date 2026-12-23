@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "app/clip_sound_listener.hpp"
 #include "app/console_listener.hpp"
 #include "config/engine_config.hpp"
 #include "core/engine_error.hpp"
 #include "core/event_fan_out.hpp"
+#include "core/save_sound.hpp"
 #include "core/scoped_listener.hpp"
 #include "ipc/discovery.hpp"
 #include "ipc/event_publisher.hpp"
@@ -11,6 +13,7 @@
 #include "ipc/translator.hpp"
 #include "ipc/wire_format.hpp"
 #include "obs/capture_sources.hpp"
+#include "obs/desktop_sound_source.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/monitor_choice.hpp"
 #include "obs/obs_context.hpp"
@@ -22,6 +25,7 @@
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
 #include "platform/secure_random.hpp"
+#include "platform/sound_player.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -83,8 +87,17 @@ int main()
         std::cout << "sentiment-engine " << SENTIMENT_VERSION << "\n"
                   << "config: " << sentiment::ipc::path_text(config_path) << "\n"
                   << "log: " << sentiment::ipc::path_text(log->path()) << std::endl;
-        const sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
+        sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
             config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
+
+        // the sound is only played if it can be kept out of the clips
+        if (config.save_sound != sentiment::core::SaveSound::off) {
+            config.libobs.capture.exclude_own_sound = sentiment::obs::desktop_sound_source_available();
+            if (!config.libobs.capture.exclude_own_sound) {
+                std::cerr << "no save sound: this Windows can't keep it out of the clips" << std::endl;
+                config.save_sound = sentiment::core::SaveSound::off;
+            }
+        }
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
@@ -185,11 +198,22 @@ int main()
             });
         listener->run();
 
-        // the console and every client get each engine event
+        std::optional<sentiment::platform::SoundPlayer> save_sound;
+        std::optional<sentiment::app::ClipSoundListener> clip_sound;
+        if (config.save_sound != sentiment::core::SaveSound::off) {
+            save_sound.emplace(sentiment::app::make_save_sound(config.save_sound));
+            clip_sound.emplace(engine, [&save_sound] { save_sound->play(); });
+        }
+
+        // the console, every client and the save sound get each engine event
         sentiment::ipc::EventPublisher publisher{[&listener](std::string message) {
             listener->broadcast(std::move(message));
         }};
-        sentiment::core::EventFanOut events{{&console, &publisher}};
+        std::vector<sentiment::core::EngineListener*> listeners{&console, &publisher};
+        if (clip_sound) {
+            listeners.push_back(&*clip_sound);
+        }
+        sentiment::core::EventFanOut events{std::move(listeners)};
         // taken back before events and publisher go, also when something below throws
         const sentiment::core::ScopedListener events_scope{engine, events, &console};
 

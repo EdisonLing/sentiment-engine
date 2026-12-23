@@ -31,6 +31,7 @@ constexpr const char* kKeys[] = {
     "audio_bitrate_kbps",   "separate_audio_tracks", "output_width",         "output_height",         "fps",
     "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "microphone_noise_reduction", "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
+    "save_sound",
 };
 
 // the longest replay buffer: it is held in memory, and a clip can't be longer than it
@@ -156,6 +157,9 @@ std::vector<obs::EncoderVendor> read_vendors(const char* key, const json::value&
 // the names of the vendors, in the order of the enum
 constexpr const char* kVendorNames[] = {"nvidia", "amd", "intel"};
 
+// the names of the save sounds, in the order of the enum
+constexpr const char* kSaveSoundNames[] = {"off", "chime", "pop", "bell", "shutter"};
+
 // the json for the config, every key in order
 json::object config_to_json(const EngineConfig& config)
 {
@@ -184,6 +188,7 @@ json::object config_to_json(const EngineConfig& config)
     object["disabled_encoder_vendors"] = std::move(vendors);
     object["auto_arm"] = config.auto_arm;
     object["save_clip_hotkey"] = config.save_clip_hotkey;
+    object["save_sound"] = kSaveSoundNames[static_cast<std::size_t>(config.save_sound)];
     return object;
 }
 
@@ -319,6 +324,9 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             } catch (const std::invalid_argument& problem) {
                 fail("save_clip_hotkey", problem.what());
             }
+        } else if (name == "save_sound") {
+            config.save_sound = static_cast<core::SaveSound>(
+                read_choice("save_sound", value, {"off", "chime", "pop", "bell", "shutter"}));
         } else {
             std::string known;
             for (const char* candidate : kKeys) {

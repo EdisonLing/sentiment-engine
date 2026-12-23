@@ -13,6 +13,8 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -67,6 +69,7 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
     EXPECT_TRUE(config.auto_arm);
     EXPECT_EQ(config.save_clip_hotkey, "ctrl+alt+f10");
+    EXPECT_EQ(config.save_sound, sentiment::core::SaveSound::off);
 }
 
 TEST(EngineConfigTest, ReadsEveryKey)
@@ -90,7 +93,8 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "black_video_files": "extract_audio",
         "disabled_encoder_vendors": ["nvidia", "intel"],
         "auto_arm": false,
-        "save_clip_hotkey": "ctrl+shift+f9"
+        "save_clip_hotkey": "ctrl+shift+f9",
+        "save_sound": "chime"
     })",
                                              defaults());
 
@@ -113,6 +117,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.encoder.disabled_vendors, (std::vector{EncoderVendor::nvidia, EncoderVendor::intel}));
     EXPECT_FALSE(config.auto_arm);
     EXPECT_EQ(config.save_clip_hotkey, "ctrl+shift+f9");
+    EXPECT_EQ(config.save_sound, sentiment::core::SaveSound::chime);
 }
 
 TEST(EngineConfigTest, KeysLeftOutKeepTheDefaults)
@@ -149,12 +154,32 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.capture.black_video_files = BlackVideoFiles::extract_audio;
     config.auto_arm = false;
     config.save_clip_hotkey = "alt+f1";
+    config.save_sound = sentiment::core::SaveSound::shutter;
 
     const std::string text = config_to_text(config);
     EXPECT_EQ(config_to_text(parse_config(text, defaults())), text);
     EXPECT_EQ(parse_config(text, defaults()).libobs.clip_directory, config.libobs.clip_directory);
     EXPECT_EQ(parse_config(text, defaults()).libobs.encoder.disabled_vendors, config.libobs.encoder.disabled_vendors);
     EXPECT_EQ(config_to_text(parse_config(config_to_text(defaults()), defaults())), config_to_text(defaults()));
+}
+
+// guards against: a sound played or saved under another one's name, as the names are matched to the
+// enum by their order
+// expected: every name reads as its own sound and is written back as the same name
+// how: read each name and look for it in the text written from it
+TEST(EngineConfigTest, EverySaveSoundHasItsOwnName)
+{
+    using sentiment::core::SaveSound;
+    const std::vector<std::pair<std::string, SaveSound>> sounds{{"off", SaveSound::off},
+                                                                {"chime", SaveSound::chime},
+                                                                {"pop", SaveSound::pop},
+                                                                {"bell", SaveSound::bell},
+                                                                {"shutter", SaveSound::shutter}};
+    for (const auto& [name, sound] : sounds) {
+        const EngineConfig config = parse_config(R"({"save_sound": ")" + name + R"("})", defaults());
+        EXPECT_EQ(config.save_sound, sound) << name;
+        EXPECT_NE(config_to_text(config).find('"' + name + '"'), std::string::npos) << name;
+    }
 }
 
 TEST(EngineConfigTest, ListsAVendorOnceHoweverOftenItIsNamed)
@@ -210,6 +235,7 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"disabled_encoder_vendors": ["apple"]})", "disabled_encoder_vendors"},
         {R"({"auto_arm": "yes"})", "auto_arm"},
         {R"({"separate_audio_tracks": 2})", "separate_audio_tracks"},
+        {R"({"save_sound": "loud"})", "save_sound"},
         {R"({"microphone_noise_reduction": 1})", "microphone_noise_reduction"},
         {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
         {R"({"save_clip_hotkey": 7})", "save_clip_hotkey"},

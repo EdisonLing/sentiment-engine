@@ -22,6 +22,7 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `desktop_audio_device_id` | `"default"` | the speakers or headphones whose sound is recorded, by their WASAPI device id, `"default"` for the default ones, `""` for no desktop audio |
 | `microphone_device_id` | `"default"` | the microphone's WASAPI device id, `"default"` for the default one, `""` for no microphone |
 | `microphone_noise_reduction` | `false` | `true` takes steady noise, such as a fan or hiss, out of the microphone before it is recorded (with RNNoise). the original sound isn't kept. it costs about 3% of one CPU core ([measured](development/performance.md#microphone-noise-reduction-2026-12-23)) |
+| `save_sound` | `"off"` | the sound played when a clip is saved: `"chime"`, `"pop"`, `"bell"`, `"shutter"`, or `"off"` ([more](#save-sound)) |
 | `missing_video` | `"fail"` | what to do when the monitor can't be captured: `"fail"` refuses to start, `"black_video"` records black frames with the audio |
 | `black_video_files` | `"keep"` | with black video: `"keep"` leaves the MP4 as it is, `"extract_audio"` replaces each clip and recording with an `.m4a` of its audio |
 | `disabled_encoder_vendors` | `[]` | hardware encoders never to use, from `"nvidia"`, `"amd"`, `"intel"`, for a PC where one keeps failing. software encoding is the fallback and can't be turned off |
@@ -29,6 +30,13 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `save_clip_hotkey` | `"ctrl+alt+f10"` | the key combination that saves a clip, from anywhere. one or more of `ctrl`, `alt`, `shift`, `win` plus one key (a letter, a digit, `f1` to `f24`, or `space`, `enter`, `tab`, `escape`, `insert`, `delete`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `printscreen`), joined by `+`. a modifier is required. if another program already uses the combination the engine says so at startup and keeps running without the hotkey |
 
 `<Videos>` is the user's videos folder.
+
+### Save sound
+the sound plays on Windows's default output device once the clip is written, and is kept out of clips and recordings:
+- with `desktop_audio_device_id` on `"default"`, the engine records everything the PC plays except its own sound. this takes in **every output device**, not only the default one, so sound sent to a second device is in the clip too. with `save_sound` off, only the default device is recorded
+- with a device chosen by its id, only that device is recorded, and the sound isn't played while that device is also Windows's default, as it would be in the next clip
+- it needs Windows 10 version 2004 or later. on an older one the engine says so at startup and plays no sound
+- a microphone can still pick the sound up from speakers
 
 ### Logs
 the engine, overlay and launcher copy what they print to `%LOCALAPPDATA%\Sentiment\logs`, one file per run (`engine-<date>-<time>-<pid>.log`, likewise `overlay-` and `launcher-`, with `-dev` after the name for dev builds); the newest 10 of each are kept. they hold file paths from your PC, so look through one before sharing it

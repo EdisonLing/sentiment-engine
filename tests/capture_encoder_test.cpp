@@ -3,9 +3,12 @@
 #include "log_capture.hpp"
 #include "obs/audio_mixes.hpp"
 #include "obs/capture_sources.hpp"
+#include "obs/desktop_sound_source.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/obs_context.hpp"
 #include "platform/monitors.hpp"
+#include "platform/sound_player.hpp"
+#include "test_tone.hpp"
 
 #include <gtest/gtest.h>
 #include <obs.h>
@@ -13,10 +16,13 @@
 
 #include <windows.h>
 
+#include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+using namespace std::chrono_literals;
 using sentiment::obs::CaptureSettings;
 using sentiment::obs::CaptureSources;
 using sentiment::obs::EncoderSet;
@@ -65,6 +71,32 @@ std::vector<std::string> filters_of_channel(std::uint32_t channel)
     }
     obs_source_release(source);
     return ids;
+}
+
+// how loud the test tone is in what the source on the channel captures while this process plays it
+double tone_captured_on_channel(std::uint32_t channel)
+{
+    struct Captured {
+        std::mutex mutex;
+        std::vector<float> samples;
+    } captured;
+    const auto collect = [](void* data, obs_source_t*, const audio_data* audio, bool) {
+        auto& into = *static_cast<Captured*>(data);
+        const auto* samples = reinterpret_cast<const float*>(audio->data[0]);
+        const std::lock_guard lock{into.mutex};
+        into.samples.insert(into.samples.end(), samples, samples + audio->frames);
+    };
+    obs_source_t* source = obs_get_output_source(channel);
+    // a capture takes a moment to open
+    Sleep(500);
+    sentiment::platform::SoundPlayer player{sentiment::test::make_test_tone(1500ms)};
+    player.play();
+    Sleep(400);
+    obs_source_add_audio_capture_callback(source, collect, &captured);
+    Sleep(800);
+    obs_source_remove_audio_capture_callback(source, collect, &captured);
+    obs_source_release(source);
+    return sentiment::test::test_tone_level(captured.samples);
 }
 
 // the scene item on the video channel that holds the monitor, or nullptr; the caller releases
@@ -206,6 +238,57 @@ TEST(CaptureSourcesTest, LeavesTheMicrophoneAsItIsByDefault)
     EXPECT_TRUE(filters_of_channel(2).empty());
 }
 
+// guards against: the save sound ending up in the next clip
+// expected: a tone this process plays is not in the desktop audio with exclude_own_sound, also after
+// the device was changed and set back, and is there without it (or the test proves nothing)
+// how: play a tone far too quiet and high to be heard, and measure it in what libobs captures.
+// skipped where the tone isn't captured either way, as on a PC without an output device
+TEST(CaptureSourcesTest, LeavesOutTheSoundOfTheEngineItself)
+{
+    using sentiment::core::AudioKind;
+    if (!sentiment::obs::desktop_sound_source_available()) {
+        GTEST_SKIP() << "this Windows can't leave a program's sound out";
+    }
+    const ObsContext context{VideoSettings{}};
+    {
+        const CaptureSources sources{context, CaptureSettings{}};
+        if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+            GTEST_SKIP() << "the tone can't be captured on this machine";
+        }
+    }
+    CaptureSettings settings;
+    settings.exclude_own_sound = true;
+    CaptureSources sources{context, settings};
+    EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
+    sources.select_audio_device(AudioKind::desktop, "");
+    sources.select_audio_device(AudioKind::desktop, "default");
+    EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
+}
+
+// guards against: a chosen device being ignored because the capture of all devices stays in place
+// expected: the default uses the source that leaves the engine out, a chosen device libobs's own,
+// and back
+// how: read the type of the source on the channel after each choice
+TEST(CaptureSourcesTest, CapturesAChosenDeviceItselfWhileLeavingItsOwnSoundOut)
+{
+    using sentiment::core::AudioKind;
+    const auto type_on_channel = [] {
+        obs_source_t* source = obs_get_output_source(1);
+        const std::string id = source != nullptr ? obs_source_get_id(source) : "";
+        obs_source_release(source);
+        return id;
+    };
+    const ObsContext context{VideoSettings{}};
+    CaptureSettings settings;
+    settings.exclude_own_sound = true;
+    CaptureSources sources{context, settings};
+    EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
+    sources.select_audio_device(AudioKind::desktop, "a device");
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    sources.select_audio_device(AudioKind::desktop, "default");
+    EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
+}
+
 // guards against: an engine that starts without a screen to capture and later hands the user
 // clips with nothing in them. failing at startup is the default, so it can't happen unasked
 // expected: a missing monitor throws, naming the monitor, and leaves nothing on the channels
@@ -254,6 +337,7 @@ TEST(CaptureSourcesTest, LeavesNothingBehind)
         { const CaptureSources with_monitor{context, CaptureSettings{}}; }
         CaptureSettings settings;
         settings.microphone_noise_reduction = true;
+        settings.exclude_own_sound = true;
         settings.monitor_index = kMissingMonitor;
         settings.missing_video = MissingVideo::black_video;
         const CaptureSources black{context, settings};
