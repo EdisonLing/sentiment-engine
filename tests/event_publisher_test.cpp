@@ -56,6 +56,19 @@ TEST_F(EventPublisherTest, AHoldKeepsTheStartEventAndWhatFollowsUntilReleased)
     EXPECT_EQ(messages_.size(), 4u);
 }
 
+TEST_F(EventPublisherTest, AClipOutcomeIsPendingUntilItWasSent)
+{
+    EXPECT_FALSE(publisher_.clip_outcome_pending());
+    publisher_.on_clip_save_started();
+    EXPECT_TRUE(publisher_.clip_outcome_pending());
+    publisher_.on_clip_saved({"C:\\Videos\\clip.mp4", 30000ms});
+    EXPECT_FALSE(publisher_.clip_outcome_pending());
+
+    publisher_.on_clip_save_started();
+    publisher_.on_clip_save_failed(SaveFailure::write_failed);
+    EXPECT_FALSE(publisher_.clip_outcome_pending());
+}
+
 // guards against: an event reaching clients under another name, or with params that differ from
 // docs/protocol.md, which every client is written against
 // expected: each event is a notification (no id) with exactly the documented method and params

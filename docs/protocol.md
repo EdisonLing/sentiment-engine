@@ -61,7 +61,7 @@ handshake must arrive within 30 s and be under 8 KiB
 
 | Code | Meaning |
 |---|---|
-| `10001` | busy: the engine is doing work it won't drop (e.g. recording) |
+| `10001` | busy: a recording is running, which `engine.shutdown` won't cut off, or the engine is already shutting down and starts nothing new |
 
 ### Versioning
 `protocol` in the discovery file changes whenever a change would break existing clients (a command removed or renamed, a param or result changed incompatibly). adding commands, events, optional params or result fields doesn't change it
@@ -83,9 +83,13 @@ health check; answers without touching capture
 ### `engine.shutdown`
 stops the engine gracefully: the reply is sent first, then every client is closed with code 1001 (going away), the discovery file is removed and the process exits. clients that don't answer the close within 5 s are dropped
 
+a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save` and `recording.start` are refused with `10001`
+
+while a recording is starting or running the engine refuses. a client that wants it gone sends `recording.stop` and asks again after `recording.stopped`. asking again sooner is accepted too: the engine closes the file before it exits, but the client is gone before `recording.stopped`
+
 - params: none
 - result: `null`
-- errors: `10001` busy, the engine refused because it is doing work it won't drop. not returned yet, but clients must handle it
+- errors: `10001`
 
 ### `engine.status`
 what the engine is doing right now
@@ -128,7 +132,7 @@ starts the replay buffer. the reply comes once the encoders have started, which 
 
 - params: none
 - result: `null`
-- errors: `11001`, `11003`
+- errors: `10001`, `11001`, `11003`
 
 ### `buffer.disarm`
 stops the replay buffer, ending with `buffer.stopped`
@@ -142,14 +146,14 @@ saves the buffered footage as a clip, sending `clip.saving` and ending with `cli
 
 - params: none
 - result: `null`
-- errors: `11002`, `11004`
+- errors: `10001`, `11002`, `11004`
 
 ### `recording.start`
 starts a recording. the reply comes once the encoders have started, which can take a moment
 
 - params: none
 - result: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
-- errors: `12001`, `12003`
+- errors: `10001`, `12001`, `12003`
 
 ### `recording.stop`
 stops the recording, ending with `recording.stopped` once the file is closed
@@ -231,6 +235,3 @@ a clip from `buffer.save` couldn't be written; no file exists
 a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing
 
 - params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`. `path` is the file `recording.start` returned, except that it ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`), and that file replaces the MP4
-
-## Planned
-`engine.shutdown` will return `10001` busy while recording, and will wait for a clip save in progress before exiting. a client that wants the engine gone then sends `recording.stop` and asks again after `recording.stopped` (`sentiment-launcher` already does)

@@ -197,6 +197,18 @@ TEST_F(ControlWithServerTest, ShowsWhyTheEngineRefusedACommand)
     EXPECT_NE(err_.str().find("11002"), std::string::npos) << err_.str();
 }
 
+// guards against: stop cutting a recording off, or claiming that it stopped an engine that refused
+// expected: the refusal is shown, with what to do about it, and the exit code is 1
+// how: ask to stop while the fake engine is recording
+TEST_F(ControlWithServerTest, StopSaysWhyARecordingEngineRefuses)
+{
+    write_discovery(listener_->port(), std::string{sentiment::test::kTestToken}, ::GetCurrentProcessId());
+    engine_.engine_status.recording = sentiment::core::OutputState::active;
+    EXPECT_EQ(run("stop"), 1);
+    EXPECT_NE(err_.str().find("a recording is running; stop it first"), std::string::npos) << err_.str();
+    EXPECT_NE(err_.str().find("10001"), std::string::npos) << err_.str();
+}
+
 TEST_F(ControlTest, EngineCommandsFailWhenNotRunning)
 {
     for (const char* command : {"status", "arm", "save", "start-recording"}) {

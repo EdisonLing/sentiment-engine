@@ -25,6 +25,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/signal_set.hpp>
 
 #include <chrono>
@@ -175,8 +176,10 @@ int main()
             listener->broadcast(std::move(message));
         }};
 
-        // a monitor chosen while running is also the one captured next time
-        sentiment::ipc::Translator translator{engine, shut_down, [&config_path](const std::string& id) {
+        // the shutdown is posted, since the translator asks from its own thread. a monitor chosen
+        // while running is also the one captured next time
+        sentiment::ipc::Translator translator{engine, [&ioc, &shut_down] { net::post(ioc, shut_down); },
+                                              [&config_path](const std::string& id) {
                                                   sentiment::config::save_monitor_id(config_path, id);
                                               },
                                               [&config_path](sentiment::core::AudioKind kind, const std::string& id) {

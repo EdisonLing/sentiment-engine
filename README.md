@@ -35,7 +35,6 @@ not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
 - [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
-- [ ] `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound
 - [ ] changing settings without restarting; an output size that follows the monitor
 - [ ] benchmarks of capture limits (4K, high frame rates); CI

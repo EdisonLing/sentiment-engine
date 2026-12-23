@@ -5,6 +5,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Changed
 - arming the buffer and starting a recording no longer hold up other clients' commands. a client that sends more commands before a start's reply may get their replies first ([protocol](docs/protocol.md#messages))
+- `engine.shutdown` (and `sentiment-ctl stop`) is refused with `10001` while a recording is starting or running, and waits for a clip being saved, whose event still reaches the clients
 
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1

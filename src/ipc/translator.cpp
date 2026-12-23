@@ -6,12 +6,16 @@
 
 #include <boost/json.hpp>
 
+#include <chrono>
 #include <exception>
 #include <utility>
 
 namespace sentiment::ipc {
 
 namespace {
+
+// how often a shutdown looks whether the clip it waits for is done
+constexpr std::chrono::milliseconds kClipCheckDelay{20};
 
 // runs an engine call and turns its refusal into the command error with the code that fits it;
 // start_failed has a different code for the buffer and the recording, so the caller names it
@@ -88,8 +92,8 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
     });
-    dispatcher_.add("engine.shutdown", [this](const boost::json::value& params) {
-        return handle_shutdown(params);
+    dispatcher_.add_async("engine.shutdown", [this](const boost::json::value&, Responder responder) {
+        handle_shutdown(responder);
     });
     dispatcher_.add("engine.status", [this](const boost::json::value& params) {
         return handle_status(params);
@@ -117,7 +121,7 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     });
     add_start("recording.start", [this](const boost::json::value& params) {
         return handle_recording_start(params);
-    });
+    }, &recordings_starting_);
     dispatcher_.add("recording.stop", [this](const boost::json::value& params) {
         return handle_recording_stop(params);
     });
@@ -126,15 +130,28 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
 }
 
 // the params are copied, as the message is gone by the time the command runs
-void Translator::add_start(std::string method, CommandHandler handler)
+void Translator::add_start(std::string method, CommandHandler handler, std::atomic<int>* starting)
 {
-    dispatcher_.add_async(std::move(method), [this, handler = std::move(handler)](const boost::json::value& params,
-                                                                                  Responder responder) {
-        run_later([this, handler, params, responder] {
+    dispatcher_.add_async(std::move(method), [this, handler = std::move(handler),
+                                              starting](const boost::json::value& params, Responder responder) {
+        refuse_while_shutting_down();
+        if (starting != nullptr) {
+            ++*starting;
+        }
+        run_later([this, handler, params, responder, starting](std::stop_token) {
             if (events_ != nullptr) {
                 events_->hold_from_start();
             }
-            responder.answer([&] { return handler(params); });
+            responder.answer([&] {
+                // counted until the call is over, also when it throws, and before the reply: a
+                // client may ask for a shutdown as soon as it reads that the start failed
+                const std::shared_ptr<void> counted{nullptr, [starting](void*) {
+                                                        if (starting != nullptr) {
+                                                            --*starting;
+                                                        }
+                                                    }};
+                return handler(params);
+            });
             if (events_ != nullptr) {
                 events_->release();
             }
@@ -143,7 +160,7 @@ void Translator::add_start(std::string method, CommandHandler handler)
 }
 
 // hands the work to the thread
-void Translator::run_later(std::function<void()> work)
+void Translator::run_later(std::function<void(std::stop_token)> work)
 {
     {
         const std::lock_guard lock{mutex_};
@@ -157,10 +174,10 @@ void Translator::run(std::stop_token stop)
 {
     std::unique_lock lock{mutex_};
     while (wake_.wait(lock, stop, [this] { return !queue_.empty(); }) && !stop.stop_requested()) {
-        const std::function<void()> work = std::move(queue_.front());
+        const std::function<void(std::stop_token)> work = std::move(queue_.front());
         queue_.pop_front();
         lock.unlock();
-        work();
+        work(stop);
         lock.lock();
     }
 }
@@ -177,11 +194,47 @@ boost::json::value Translator::handle_ping(const boost::json::value& /*params*/)
     return "pong";
 }
 
-// the shutdown only starts here; the reply is queued before any client is closed, so it arrives
-boost::json::value Translator::handle_shutdown(const boost::json::value& /*params*/)
+// replied to before the wait is queued, so the reply is sent before any client is closed. a
+// recording that is stopping is no reason to refuse: the engine closes its file before it exits
+void Translator::handle_shutdown(const Responder& responder)
 {
-    request_shutdown_();
-    return nullptr;
+    // asked in this order: a start leaves the count only once the status shows the recording
+    if (recordings_starting_ > 0 || engine_.status().recording == core::OutputState::active) {
+        throw CommandError{kEngineBusy, "a recording is running; stop it first"};
+    }
+    const bool first = !shutting_down_.exchange(true);
+    responder.result(nullptr);
+    if (first) {
+        run_later([this](std::stop_token stop) {
+            if (wait_for_clip(stop)) {
+                request_shutdown_();
+            }
+        });
+    }
+}
+
+// the engine ends every save within its save timeout, so this ends too. asked in this order: the
+// status shows a save until the event that announces it was handled
+bool Translator::wait_for_clip(std::stop_token stop) const
+{
+    std::mutex mutex;
+    std::condition_variable_any never;
+    std::unique_lock lock{mutex};
+    while (engine_.status().saving_clip || (events_ != nullptr && events_->clip_outcome_pending())) {
+        never.wait_for(lock, stop, kClipCheckDelay, [] { return false; });
+        if (stop.stop_requested()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// the same code as a refused shutdown: in both the engine is busy with something it won't drop
+void Translator::refuse_while_shutting_down() const
+{
+    if (shutting_down_) {
+        throw CommandError{kEngineBusy, "the engine is shutting down"};
+    }
 }
 
 // the engine's snapshot with each state by name
@@ -300,6 +353,7 @@ boost::json::value Translator::handle_buffer_disarm(const boost::json::value& /*
 // the outcome arrives later as clip.saved or clip.save_failed
 boost::json::value Translator::handle_buffer_save(const boost::json::value& /*params*/)
 {
+    refuse_while_shutting_down();
     return run_engine_call(kBufferStartFailed, [this] {
         engine_.save_clip();
         return boost::json::value{nullptr};

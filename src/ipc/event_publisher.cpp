@@ -47,6 +47,20 @@ void EventPublisher::publish(std::string message, bool starts_output)
     }
 }
 
+// one save runs at a time, so a flag is enough
+bool EventPublisher::clip_outcome_pending() const
+{
+    const std::lock_guard lock{mutex_};
+    return clip_outcome_pending_;
+}
+
+// under the lock, as another thread asks
+void EventPublisher::set_clip_outcome_pending(bool pending)
+{
+    const std::lock_guard lock{mutex_};
+    clip_outcome_pending_ = pending;
+}
+
 // the event has no params
 void EventPublisher::on_buffer_armed()
 {
@@ -74,6 +88,7 @@ void EventPublisher::on_audio_device_changed(core::AudioKind kind, const std::st
 // the event has no params
 void EventPublisher::on_clip_save_started()
 {
+    set_clip_outcome_pending(true);
     publish(notification("clip.saving", {}));
 }
 
@@ -81,12 +96,14 @@ void EventPublisher::on_clip_save_started()
 void EventPublisher::on_clip_saved(const core::ClipInfo& clip)
 {
     publish(notification("clip.saved", {{"path", path_text(clip.path)}, {"duration_ms", clip.duration.count()}}));
+    set_clip_outcome_pending(false);
 }
 
 // the reason goes out by name
 void EventPublisher::on_clip_save_failed(core::SaveFailure failure)
 {
     publish(notification("clip.save_failed", {{"reason", save_failure_name(failure)}}));
+    set_clip_outcome_pending(false);
 }
 
 // the reason goes out by name

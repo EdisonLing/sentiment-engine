@@ -133,6 +133,34 @@ TEST_F(IpcIntegrationTest, ShutdownRepliesBeforeClosing)
     EXPECT_EQ(client.stream().reason().code, boost::beast::websocket::close_code::going_away);
 }
 
+// guards against: a client that asks for a shutdown while a clip is being saved never hearing
+// where the clip went
+// expected: the reply, then clip.saved, and only then the close
+// how: announce a save, ask for the shutdown, let the save end in the status before its event (as
+// the engine does while it reads the clip's length), and read everything that comes
+TEST_F(IpcIntegrationTest, ShutdownWaitsForTheClipAndItsEvent)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send(kPingRequest);
+    client.read();
+
+    engine_.saving_clip = true;
+    engine_.listener->on_clip_save_started();
+    EXPECT_EQ(json::parse(client.read()).at("method"), "clip.saving");
+    client.send(R"({"jsonrpc": "2.0", "id": 9, "method": "engine.shutdown"})");
+    EXPECT_EQ(json::parse(client.read()).at("id"), 9);
+    engine_.saving_clip = false;
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    engine_.listener->on_clip_saved({"C:\\Videos\\clip.mp4", std::chrono::milliseconds{1500}});
+
+    EXPECT_EQ(json::parse(client.read()).at("method"), "clip.saved");
+    boost::beast::error_code ec;
+    boost::beast::flat_buffer buffer;
+    client.stream().read(buffer, ec);
+    EXPECT_EQ(ec, boost::beast::websocket::error::closed);
+}
+
 // guards against: an engine event never reaching a connected client, or reaching only the client
 // that asked
 // expected: every connected client reads the notification

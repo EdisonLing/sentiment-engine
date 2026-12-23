@@ -7,12 +7,14 @@
 #include <boost/json.hpp>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -54,7 +56,16 @@ protected:
         return reply ? json::parse(*reply) : json::value{};
     }
 
-    int shutdown_requests_ = 0;
+    // whether the shutdown was requested, waiting for the translator's thread if it wasn't yet
+    bool shutdown_requested() const
+    {
+        for (int i = 0; i < 500 && shutdown_requests_ == 0; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        return shutdown_requests_ > 0;
+    }
+
+    std::atomic<int> shutdown_requests_ = 0;
     sentiment::test::FakeEngine engine_;
     const sentiment::ipc::Translator translator_{engine_, [this] { ++shutdown_requests_; }};
 };
@@ -77,14 +88,81 @@ TEST_F(TranslatorTest, RejectsUnknownMethod)
 }
 
 // guards against: shutdown being acknowledged without actually starting
-// expected: engine.shutdown replies with a null result and requests the shutdown exactly once
-// how: send the command and count calls to the injected shutdown callback
+// expected: engine.shutdown replies with a null result and requests the shutdown exactly once,
+// however often it is sent
+// how: send the command twice and count calls to the injected shutdown callback; a start refused
+// afterwards has been through the translator's queue checks, so nothing more is on its way
 TEST_F(TranslatorTest, ShutdownRepliesAndRequestsShutdown)
 {
     const auto reply = reply_to(R"({"jsonrpc": "2.0", "id": 1, "method": "engine.shutdown"})");
     ASSERT_TRUE(reply);
     EXPECT_EQ(json::parse(*reply), json::parse(R"({"jsonrpc": "2.0", "id": 1, "result": null})"));
+    EXPECT_TRUE(shutdown_requested());
+    EXPECT_TRUE(call("engine.shutdown").at("result").is_null());
+    std::this_thread::sleep_for(std::chrono::milliseconds{50});
     EXPECT_EQ(shutdown_requests_, 1);
+}
+
+// guards against: a recording cut off by a client that wants the engine gone, also in the moment
+// between the start being accepted and the engine's status showing it
+// expected: engine.shutdown is refused with 10001 while a recording runs or starts, and accepted
+// once it is stopping (the engine closes the file before it exits) or its start has failed
+// how: ask in each state; the starting one by holding the fake engine inside the start
+TEST_F(TranslatorTest, RefusesToShutDownWhileRecording)
+{
+    engine_.engine_status.recording = OutputState::active;
+    EXPECT_EQ(call("engine.shutdown").at("error").at("code"), sentiment::ipc::kEngineBusy);
+    engine_.engine_status.recording = OutputState::stopped;
+
+    std::promise<void> entered;
+    std::promise<void> finish;
+    engine_.during_call = [&entered, done = finish.get_future().share()] {
+        entered.set_value();
+        done.wait_for(std::chrono::seconds{5});
+    };
+    engine_.failure = EngineError{EngineErrc::start_failed, "no encoder"};
+    std::future<std::string> started = send(R"({"jsonrpc": "2.0", "id": 7, "method": "recording.start"})");
+    ASSERT_EQ(entered.get_future().wait_for(std::chrono::seconds{5}), std::future_status::ready);
+    EXPECT_EQ(call("engine.shutdown").at("error").at("code"), sentiment::ipc::kEngineBusy);
+    finish.set_value();
+    ASSERT_EQ(started.wait_for(std::chrono::seconds{5}), std::future_status::ready);
+    EXPECT_EQ(shutdown_requests_, 0);
+
+    engine_.engine_status.recording = OutputState::stopping;
+    EXPECT_TRUE(call("engine.shutdown").as_object().contains("result"));
+    EXPECT_TRUE(shutdown_requested());
+}
+
+// guards against: an engine that exits, or closes its clients, while a clip is being written
+// expected: the shutdown is accepted at once but requested only after the save has ended, and
+// nothing new starts meanwhile
+// how: ask while the fake engine is saving, look that nothing was requested, then end the save
+TEST_F(TranslatorTest, ShutsDownOnlyOnceTheClipBeingSavedIsDone)
+{
+    engine_.saving_clip = true;
+    EXPECT_TRUE(call("engine.shutdown").at("result").is_null());
+    for (const char* method : {"buffer.save", "buffer.arm", "recording.start"}) {
+        EXPECT_EQ(call(method).at("error").at("code"), sentiment::ipc::kEngineBusy) << method;
+    }
+    EXPECT_TRUE(engine_.calls.empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    EXPECT_EQ(shutdown_requests_, 0);
+
+    engine_.saving_clip = false;
+    EXPECT_TRUE(shutdown_requested());
+}
+
+// guards against: a translator that can't be destroyed because a save never ends
+TEST(TranslatorShutdownTest, StopsWaitingForAClipWhenDestroyed)
+{
+    sentiment::test::FakeEngine engine;
+    engine.saving_clip = true;
+    std::atomic<int> requests = 0;
+    {
+        const sentiment::ipc::Translator translator{engine, [&requests] { ++requests; }};
+        translator.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "engine.shutdown"})", [](std::string) {});
+    }
+    EXPECT_EQ(requests, 0);
 }
 
 // guards against: a command reaching the wrong engine call, or answering before the call ran

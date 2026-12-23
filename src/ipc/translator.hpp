@@ -8,6 +8,7 @@
 
 #include <boost/json/value.hpp>
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -26,8 +27,7 @@ inline constexpr int kProtocolVersion = 1;
 // engine error codes start at 10000 (clear of JSON-RPC, HTTP and websocket close codes), one
 // block of 1000 per method area; engine.* uses 10000-10999. see docs/protocol.md
 
-// engine is doing work it won't drop (e.g. recording); reserved in the protocol now so clients
-// handle it before any command returns it
+// engine is doing work it won't drop (a recording), or is shutting down and starts nothing new
 inline constexpr int kEngineBusy = 10001;
 
 // engine failures that clients see as errors, one code per cause (docs/protocol.md)
@@ -49,7 +49,8 @@ inline constexpr int kAudioNotSwitchable = 14002;
 class Translator {
 public:
     // registers every engine command with the dispatcher; the engine must outlive the translator.
-    // request_shutdown starts a graceful engine shutdown and must return without waiting for it.
+    // request_shutdown starts a graceful engine shutdown and must return without waiting for it; it
+    // is called once, from the translator's thread, when no clip is being saved any more.
     // remember_monitor keeps a chosen monitor for the next start and throws if it can't; may be
     // left empty, which keeps nothing; remember_audio does the same for a chosen audio device.
     // events, if given, is where the engine's events go out: the reply to a command that starts an
@@ -72,11 +73,11 @@ public:
 
 private:
     // registers a command that starts an output: it runs on the thread, and its reply goes out
-    // ahead of the events it causes
-    void add_start(std::string method, CommandHandler handler);
+    // ahead of the events it causes. starting, if given, counts the calls accepted and not done
+    void add_start(std::string method, CommandHandler handler, std::atomic<int>* starting = nullptr);
 
-    // queues work for the thread
-    void run_later(std::function<void()> work);
+    // queues work for the thread; its stop token says when to give up
+    void run_later(std::function<void(std::stop_token)> work);
 
     // the thread's loop: runs queued work in order until asked to stop
     void run(std::stop_token stop);
@@ -84,8 +85,16 @@ private:
     // engine.ping: health check, answers without touching the engine
     boost::json::value handle_ping(const boost::json::value& params);
 
-    // engine.shutdown: starts a graceful shutdown; the reply goes out before clients are closed
-    boost::json::value handle_shutdown(const boost::json::value& params);
+    // engine.shutdown: refused while recording; otherwise replies, then shuts down once a clip
+    // being saved is finished
+    void handle_shutdown(const Responder& responder);
+
+    // waits until no clip is being saved and its outcome was sent to the clients; false if stop
+    // was requested first
+    bool wait_for_clip(std::stop_token stop) const;
+
+    // throws the busy error once a shutdown was accepted: nothing new may start then
+    void refuse_while_shutting_down() const;
 
     // engine.status: what the buffer and the recording are doing
     boost::json::value handle_status(const boost::json::value& params);
@@ -124,9 +133,14 @@ private:
     EventPublisher* events_;
     JsonRpcDispatcher dispatcher_;
 
+    // a recording that was asked for and isn't in the engine's status yet
+    std::atomic<int> recordings_starting_ = 0;
+    // a shutdown was accepted
+    std::atomic<bool> shutting_down_ = false;
+
     std::mutex mutex_;
     std::condition_variable_any wake_;
-    std::deque<std::function<void()>> queue_;
+    std::deque<std::function<void(std::stop_token)>> queue_;
     // last member: it uses the others, so it starts last and is stopped and joined first
     std::jthread thread_;
 };

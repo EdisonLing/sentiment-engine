@@ -31,8 +31,9 @@ namespace {
 // how long to wait on each step of talking to the engine
 constexpr std::chrono::seconds kTimeout{5};
 
-// how long to wait for the engine to exit; longer than its 5 s grace period for closing clients
-constexpr std::chrono::seconds kExitTimeout{10};
+// how long to wait for the engine to exit; longer than it takes to finish a clip (up to 10 s), close
+// its clients (up to 5 s) and stop its outputs (up to 10 s)
+constexpr std::chrono::seconds kExitTimeout{30};
 
 // a command that is one engine call whose result is printed
 struct EngineCall {

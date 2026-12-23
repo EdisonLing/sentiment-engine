@@ -27,6 +27,9 @@ public:
     // the reply was handed over: sends the events that waited, in order
     void release();
 
+    // whether a save was announced (clip.saving) and how it ended hasn't gone out yet
+    bool clip_outcome_pending() const;
+
     // buffer.armed
     void on_buffer_armed() override;
 
@@ -55,13 +58,17 @@ public:
     void on_recording_stopped(const core::RecordingInfo& recording, core::StopReason reason) override;
 
 private:
+    // notes whether a save's outcome is still to come
+    void set_clip_outcome_pending(bool pending);
+
     // sends the notification, or keeps it while events are held; starts_output marks the two
     // events that a hold begins at
     void publish(std::string message, bool starts_output = false);
 
     std::function<void(std::string)> send_;
     // held while sending too, so released and new events keep their order
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
+    bool clip_outcome_pending_ = false;
     bool hold_from_start_ = false;
     bool holding_ = false;
     std::vector<std::string> held_;
