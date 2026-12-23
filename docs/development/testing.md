@@ -72,11 +72,12 @@ critical tests carry a `guards against / expected / how` comment, so a reader kn
 checked by hand when the code they cover changes:
 - Ctrl+C handling (signals can't be sent from the test runner): one Ctrl+C shuts down and removes the discovery file; a second one during shutdown exits at once
 - a full engine process stopped by `sentiment-ctl stop`, then relinked
+- a dev engine started while another runs: the old one exits with code 0 and the new one takes over; while the old one records, the new one exits with code 3 and the recording goes on
 - a client that isn't built on Beast (PowerShell `ClientWebSocket`), to catch interop issues like stray headers
 
 ## Checking the release package
 `scripts\make-package.ps1` ends with `scripts\check-package.ps1` on the unpacked zip ([what it guards](packaging.md#what-the-check-guards)). it is not part of `ctest`, since it needs a Release build and the zip
 
 ## Checking the programs together
-`scripts\check-launcher.ps1` runs the built launcher, engine and overlay as a user would: it checks the exit code for broken settings (setting your settings file aside for a moment), starts them, checks that second copies of the three programs are refused without making a log, saves a clip, records, kills the engine and then the launcher, quits, and checks each result. it is not part of `ctest`, since it needs an unlocked desktop, takes over the dev engine and captures the screen (it deletes the files it makes). run it before a release. with `-PressKeys` it also presses your clip hotkey (read from the settings file) and checks that a clip is saved, which covers the path from the keyboard to the engine; the keys reach the focused window too, and it needs a desktop that accepts input
+`scripts\check-launcher.ps1` runs the built launcher, engine and overlay as a user would: it checks the exit code for broken settings (setting your settings file aside for a moment), starts them, checks that second copies of the programs are refused without making a log (not the engine in a Debug build, where a second one takes over), saves a clip, records, kills the engine and then the launcher, quits, and checks each result. it is not part of `ctest`, since it needs an unlocked desktop, takes over the dev engine and captures the screen (it deletes the files it makes). run it before a release. with `-PressKeys` it also presses your clip hotkey (read from the settings file) and checks that a clip is saved, which covers the path from the keyboard to the engine; the keys reach the focused window too, and it needs a desktop that accepts input
 

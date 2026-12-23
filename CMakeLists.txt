@@ -267,7 +267,7 @@ add_executable(sentiment-engine
     src/sentiment-engine.manifest
 )
 
-target_link_libraries(sentiment-engine PRIVATE sentiment-app sentiment-config sentiment-ipc sentiment-obs sentiment-platform)
+target_link_libraries(sentiment-engine PRIVATE sentiment-app sentiment-config sentiment-control sentiment-ipc sentiment-obs sentiment-platform)
 
 # libobs finds its data and plugins relative to the executable, so the engine runs from the libobs
 # runtime folder: build/rundir/<config>/bin/64bit/sentiment-engine.exe

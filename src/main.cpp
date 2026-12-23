@@ -5,6 +5,7 @@
 #include "core/engine_error.hpp"
 #include "core/event_fan_out.hpp"
 #include "core/scoped_listener.hpp"
+#include "ctl/control.hpp"
 #include "ipc/discovery.hpp"
 #include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
@@ -62,7 +63,7 @@ constexpr std::chrono::seconds kShutdownGrace{5};
 
 } // namespace
 
-// takes the single-instance lock, reads the config, starts libobs and the engine (arming the replay
+// takes the single-instance lock (a dev build first stops a dev engine that holds it), reads the config, starts libobs and the engine (arming the replay
 // buffer if the config says so), starts the IPC server on a free port, publishes how to reach it,
 // and runs the event loop until a shutdown finishes
 int main()
@@ -71,8 +72,21 @@ int main()
     std::optional<sentiment::platform::ProgramLog> log;
     try {
         // declared first so it's released last, after the discovery file is removed
-        const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
-        if (!lock.acquired()) {
+        std::optional<sentiment::platform::InstanceLock> lock{std::in_place, std::string{kInstanceLockName}};
+#ifdef SENTIMENT_DEV_BUILD
+        // a new development build takes the place of the one that is running, as a developer who
+        // starts it wants. stopped the way a client would, so it finishes a clip first and refuses
+        // while it records, and this one then gives up
+        if (!lock->acquired()) {
+            std::cout << "a development engine is already running; asking it to stop" << std::endl;
+            if (sentiment::ctl::run_command("stop", sentiment::ipc::default_discovery_path(), std::cout,
+                                            std::cerr) == 0) {
+                lock.reset();
+                lock.emplace(std::string{kInstanceLockName});
+            }
+        }
+#endif
+        if (!lock->acquired()) {
             std::cerr << "sentiment-engine is already running\n";
             return sentiment::platform::kAlreadyRunningExitCode;
         }
