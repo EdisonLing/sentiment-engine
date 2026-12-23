@@ -90,6 +90,7 @@ protected:
     std::string corner_ = "top-left";
     bool quiet_ = false;
     bool refuse_corner_ = false;
+    bool refuse_clips_ = false;
     std::vector<sentiment::platform::AudioDeviceInfo> speakers_;
     std::vector<sentiment::platform::AudioDeviceInfo> microphones_;
     LauncherController controller_{
@@ -99,6 +100,13 @@ protected:
         {.command = [this](const std::string& method) { done_.push_back(method); },
          .open_settings = [this] { done_.push_back("settings"); },
          .open_logs = [this] { done_.push_back("logs"); },
+         .open_clips =
+             [this] {
+                 if (refuse_clips_) {
+                     throw std::runtime_error{"no such drive"};
+                 }
+                 done_.push_back("clips");
+             },
          .starts_at_login = [this] { return at_login_; },
          .set_start_at_login =
              [this](bool on) {
@@ -142,10 +150,20 @@ protected:
 TEST_F(LauncherControllerTest, EachMenuLineDoesWhatItSays)
 {
     for (const wchar_t* label :
-         {L"Save clip", L"Start recording", L"Stop recording", L"Open settings file", L"Open logs folder"}) {
+         {L"Save clip", L"Start recording", L"Stop recording", L"Open clips folder", L"Open settings file",
+          L"Open logs folder"}) {
         line(label).chosen();
     }
-    EXPECT_EQ(done_, (std::vector<std::string>{"buffer.save", "recording.start", "recording.stop", "settings", "logs"}));
+    EXPECT_EQ(done_, (std::vector<std::string>{"buffer.save", "recording.start", "recording.stop", "clips", "settings",
+                                               "logs"}));
+}
+
+TEST_F(LauncherControllerTest, SaysWhyTheClipsFolderCantBeOpened)
+{
+    refuse_clips_ = true;
+    EXPECT_NO_THROW(line(L"Open clips folder").chosen());
+    ASSERT_EQ(reports_.size(), 1u);
+    EXPECT_NE(reports_[0].find("no such drive"), std::string::npos);
 }
 
 TEST_F(LauncherControllerTest, TogglesStartAtLoginAndShowsItsState)

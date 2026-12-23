@@ -156,6 +156,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
              .open_settings =
                  [] { open_in_windows(platform::local_app_data_dir() / "Sentiment" / kConfigFileName); },
              .open_logs = [] { open_in_windows(platform::default_log_directory()); },
+             .open_clips =
+                 [] {
+                     // read each time, so an edited file counts at once
+                     const std::filesystem::path clips = launcher::load_clip_directory(
+                         platform::local_app_data_dir() / "Sentiment" / kConfigFileName, platform::videos_dir());
+                     // the engine only creates it with the first clip
+                     std::filesystem::create_directories(clips);
+                     open_in_windows(clips);
+                 },
              .starts_at_login = [&] { return login.starts(executable); },
              .set_start_at_login =
                  [&](bool on) {

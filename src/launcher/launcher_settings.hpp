@@ -46,6 +46,12 @@ LauncherSettings load_launcher_settings(const std::filesystem::path& file);
 // writes them, creating the folder. throws a std::exception if it can't
 void save_launcher_settings(const std::filesystem::path& file, const LauncherSettings& settings);
 
+// the folder the engine saves clips in: the one its settings file (engine_config) names, or the
+// engine's default under the user's videos folder if there is no file or it names none. throws
+// std::runtime_error for a file the engine wouldn't take the folder from
+std::filesystem::path load_clip_directory(const std::filesystem::path& engine_config,
+                                          const std::filesystem::path& videos_directory);
+
 // the command line that gives the overlay these settings
 std::vector<std::wstring> overlay_arguments(const LauncherSettings& settings);
 

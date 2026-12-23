@@ -60,6 +60,41 @@ void save_launcher_settings(const std::filesystem::path& file, const LauncherSet
     platform::replace_file(temporary, file);
 }
 
+// read here because the launcher may not use the engine's config code, which brings libobs with it.
+// the default matches config::default_config
+std::filesystem::path load_clip_directory(const std::filesystem::path& engine_config,
+                                          const std::filesystem::path& videos_directory)
+{
+    const std::filesystem::path standard = videos_directory / "Sentiment" / "Clips";
+    // the engine writes the file on its first start
+    if (!std::filesystem::exists(engine_config)) {
+        return standard;
+    }
+    std::ifstream input{engine_config, std::ios::binary};
+    if (!input) {
+        throw std::runtime_error{"can't read the settings file"};
+    }
+    const std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+    boost::system::error_code error;
+    const json::value value = json::parse(text, error);
+    if (error || !value.is_object()) {
+        throw std::runtime_error{"the settings file is not valid json"};
+    }
+    const json::value* directory = value.as_object().if_contains("clip_directory");
+    if (directory == nullptr) {
+        return standard;
+    }
+    std::filesystem::path path;
+    if (directory->is_string()) {
+        const json::string& name = directory->get_string();
+        path = std::u8string{reinterpret_cast<const char8_t*>(name.data()), name.size()};
+    }
+    if (!path.is_absolute()) {
+        throw std::runtime_error{"\"clip_directory\" in the settings file must be an absolute path"};
+    }
+    return path;
+}
+
 // the corner is always named, so the menu's mark holds whatever the overlay's own default is
 std::vector<std::wstring> overlay_arguments(const LauncherSettings& settings)
 {

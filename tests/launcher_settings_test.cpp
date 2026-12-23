@@ -6,10 +6,12 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 using sentiment::launcher::LauncherSettings;
+using sentiment::launcher::load_clip_directory;
 using sentiment::launcher::load_launcher_settings;
 using sentiment::launcher::overlay_arguments;
 using sentiment::launcher::save_launcher_settings;
@@ -41,6 +43,36 @@ TEST(LauncherSettingsTest, ReadsAFileItCantUseAsTheDefaults)
                              R"({"overlay_corner": "middle"})", R"({"overlay_corner": 1})", R"({"overlay_quiet": "yes"})"}) {
         std::ofstream{file, std::ios::binary} << text;
         EXPECT_EQ(load_launcher_settings(file), LauncherSettings{}) << text;
+    }
+}
+
+// guards against: opening another folder than the one the engine saves to
+// expected: the folder in the engine's settings file, letters outside ASCII included; the engine's
+// default when there is no file or no such key
+// how: read a missing file, one without the key and one that names a folder
+TEST(LauncherSettingsTest, FindsTheFolderTheEngineSavesClipsIn)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto file = directory.path() / "engine.json";
+    const std::filesystem::path videos{L"C:\\Videos"};
+    EXPECT_EQ(load_clip_directory(file, videos), videos / "Sentiment" / "Clips");
+    std::ofstream{file, std::ios::binary} << R"({"fps": 60})";
+    EXPECT_EQ(load_clip_directory(file, videos), videos / "Sentiment" / "Clips");
+    std::ofstream{file, std::ios::binary} << "{\"clip_directory\": \"D:\\\\Cl\xC3\xADps\"}";
+    EXPECT_EQ(load_clip_directory(file, videos), std::filesystem::path{L"D:\\Cl\u00EDps"});
+}
+
+// guards against: a settings file with a mistake in it quietly opening the default folder
+// expected: an error, for everything the engine would refuse too
+// how: write text that isn't json, json of the wrong shape and folders that aren't absolute
+TEST(LauncherSettingsTest, RefusesAClipFolderTheEngineWouldRefuse)
+{
+    const sentiment::test::TempDirectory directory;
+    const auto file = directory.path() / "engine.json";
+    for (const char* text : {"", "not json", "[1]", R"({"clip_directory": 3})", R"({"clip_directory": ""})",
+                             R"({"clip_directory": "Clips"})"}) {
+        std::ofstream{file, std::ios::binary} << text;
+        EXPECT_THROW(load_clip_directory(file, L"C:\\Videos"), std::runtime_error) << text;
     }
 }
 

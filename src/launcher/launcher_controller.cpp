@@ -249,6 +249,14 @@ std::vector<MenuItem> LauncherController::menu(const std::function<Clock::time_p
         quiet_item(now),
         animation_menu(now),
         recordings_item(now),
+        {L"Open clips folder",
+         [this] {
+             try {
+                 actions_.open_clips();
+             } catch (const std::exception& error) {
+                 report_(std::string{"can't open the clips folder: "} + error.what());
+             }
+         }},
         {L"Open settings file", actions_.open_settings},
         {L"Open logs folder", actions_.open_logs},
         // the engine reads its settings only when it starts

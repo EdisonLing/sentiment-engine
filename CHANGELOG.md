@@ -5,6 +5,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Added
 - the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it
+- **Open clips folder** in the tray menu
 
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1

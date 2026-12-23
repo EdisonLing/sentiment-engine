@@ -28,6 +28,8 @@ struct LauncherActions {
     std::function<void(const std::string& method)> command;
     std::function<void()> open_settings;
     std::function<void()> open_logs;
+    // opens the folder clips are saved in; may throw
+    std::function<void()> open_clips;
     std::function<bool()> starts_at_login;
     std::function<void(bool on)> set_start_at_login;
     // the monitors on the desktop
