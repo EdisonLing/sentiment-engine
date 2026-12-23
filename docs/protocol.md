@@ -144,7 +144,7 @@ stops the replay buffer, ending with `buffer.stopped`
 ### `buffer.save`
 saves the buffered footage as a clip, sending `clip.saving` and ending with `clip.saved` or `clip.save_failed`
 
-the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
+the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none or the PC is locked. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
 
 - params: none
 - result: `null`

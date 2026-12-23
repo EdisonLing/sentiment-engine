@@ -38,6 +38,21 @@ TEST(VisibleAppTest, NamesAProgramByItsDescriptionOrElseItsFile)
     EXPECT_EQ(program_display_name(L"C:\\nowhere\\Some Game.exe"), "Some Game");
 }
 
+// guards against: clips called "LockApp.exe", as some programs give their file name as description
+// expected: the name without the extension
+// how: ask for Windows's lock screen, which does that; skipped where it isn't installed
+TEST(VisibleAppTest, DropsTheExtensionFromADescriptionThatIsTheFileName)
+{
+    wchar_t folder[MAX_PATH];
+    ASSERT_NE(::GetWindowsDirectoryW(folder, MAX_PATH), 0u);
+    const std::filesystem::path program =
+        std::filesystem::path{folder} / L"SystemApps" / L"Microsoft.LockApp_cw5n1h2txyewy" / L"LockApp.exe";
+    if (!std::filesystem::exists(program)) {
+        GTEST_SKIP() << "no lock screen program here";
+    }
+    EXPECT_EQ(program_display_name(program), "LockApp");
+}
+
 // guards against: a save delayed by looking for the app, since the look happens on the way to it
 // expected: every monitor, and an id that isn't there, get an answer in well under a frame of a
 // person noticing. which app it is depends on the desktop, so it is only checked not to be ours

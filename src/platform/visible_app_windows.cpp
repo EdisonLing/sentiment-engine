@@ -130,6 +130,12 @@ bool is_sentiment(const std::filesystem::path& program)
     return name.find(L"sentiment") != std::wstring::npos;
 }
 
+// what Windows shows over everything while the PC is locked
+bool is_lock_screen(const std::filesystem::path& program)
+{
+    return is_named(program, L"LockApp.exe") || is_named(program, L"LogonUI.exe");
+}
+
 // a search through the windows, from the top one down
 struct Search {
     // nullptr when any monitor counts
@@ -137,7 +143,7 @@ struct Search {
     std::filesystem::path found;
 };
 
-// ends the search at the first window of an app on the monitor
+// ends the search at the first window of an app on the monitor, or at the lock screen
 BOOL CALLBACK look_at(HWND window, LPARAM data)
 {
     auto& search = *reinterpret_cast<Search*>(data);
@@ -150,6 +156,10 @@ BOOL CALLBACK look_at(HWND window, LPARAM data)
     std::filesystem::path program = shown_program(window);
     if (program.empty() || is_sentiment(program)) {
         return TRUE;
+    }
+    // it hides every app, so the search ends there with none
+    if (is_lock_screen(program)) {
+        return FALSE;
     }
     search.found = std::move(program);
     return FALSE;
@@ -184,7 +194,9 @@ std::string program_display_name(const std::filesystem::path& program)
     if (size != 0 && ::GetFileVersionInfoW(program.c_str(), 0, size, resource.data())) {
         for (const wchar_t* name : {L"FileDescription", L"ProductName"}) {
             if (const std::wstring text = version_text(resource, name); !text.empty()) {
-                return narrow(text);
+                // some programs only repeat their file name there
+                const std::filesystem::path file{text};
+                return narrow(is_named(program, text.c_str()) ? file.stem().wstring() : text);
             }
         }
     }
