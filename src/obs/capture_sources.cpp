@@ -3,6 +3,7 @@
 #include "obs/capture_sources.hpp"
 
 #include "obs/audio_choice.hpp"
+#include "obs/audio_mixes.hpp"
 #include "obs/monitor_choice.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
@@ -211,6 +212,8 @@ void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
     } else {
         state.source = create_source(desktop ? "wasapi_output_capture" : "wasapi_input_capture",
                                      desktop ? "sentiment desktop audio" : "sentiment microphone", "device_id", id);
+        obs_source_set_audio_mixers(state.source.get(),
+                                    1u << kCombinedMix | 1u << (desktop ? kDesktopAudioMix : kMicrophoneMix));
         obs_set_output_source(channel, state.source.get());
     }
     state.device_id = id;

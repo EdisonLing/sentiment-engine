@@ -6,7 +6,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 ## Features
 - replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default)
 - normal recordings, alongside the buffer, from one capture and one encode
-- one monitor with desktop audio and microphone (devices chosen from the tray), scaled to the output size and frame rate you choose
+- one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
 - [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, runs the engine and overlay, restarts them and starts them at login
@@ -33,7 +33,7 @@ the current version is 0.3.0: clipping and recording work, run from the tray. th
 
 not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
-- [ ] later: separate audio tracks, per-app audio, microphone cleanup
+- [ ] later: per-app audio, microphone cleanup
 - [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound

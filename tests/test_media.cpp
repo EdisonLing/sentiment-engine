@@ -42,7 +42,7 @@ struct OutputFree {
 };
 
 // adds a stereo AAC-LC track at 48 kHz, which needs its two-byte AudioSpecificConfig
-void add_audio_track(AVFormatContext* output)
+void add_audio_track(AVFormatContext* output, const std::string& title)
 {
     AVStream* stream = avformat_new_stream(output, nullptr);
     AVCodecParameters* parameters = stream->codecpar;
@@ -56,6 +56,7 @@ void add_audio_track(AVFormatContext* output)
     parameters->extradata[1] = 0x90;
     parameters->extradata_size = 2;
     stream->time_base = AVRational{1, 48000};
+    av_dict_set(&stream->metadata, "title", title.c_str(), 0);
 }
 
 // adds an MPEG-4 video track, small and at 25 frames per second
@@ -95,6 +96,12 @@ std::string test_audio_payload(int track, int index)
     return "audio-" + std::to_string(track) + "-" + std::to_string(index) + std::string(index % 7, '.');
 }
 
+// unique per track
+std::string test_audio_title(int track)
+{
+    return "track " + std::to_string(track);
+}
+
 // video and audio packets are interleaved, one of each per step
 void write_test_media(const std::filesystem::path& path, const TestMedia& media)
 {
@@ -110,7 +117,7 @@ void write_test_media(const std::filesystem::path& path, const TestMedia& media)
     }
     const int first_audio = static_cast<int>(output->nb_streams);
     for (int track = 0; track < media.audio_tracks; ++track) {
-        add_audio_track(output.get());
+        add_audio_track(output.get(), test_audio_title(track));
     }
 
     check(avio_open(&output->pb, name.c_str(), AVIO_FLAG_WRITE), "can't open the file");
@@ -142,20 +149,25 @@ MediaContents read_media_contents(const std::filesystem::path& path)
 
     MediaContents contents;
     contents.tracks = static_cast<int>(input->nb_streams);
-    int first_audio = -1;
+    // which of the audio tracks each stream is, or -1
+    std::vector<int> track_of(input->nb_streams, -1);
     for (unsigned i = 0; i < input->nb_streams; ++i) {
         if (input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
-            ++contents.audio_tracks;
-            if (first_audio < 0) {
-                first_audio = static_cast<int>(i);
+            // where FFmpeg finds the title of an MP4's track, and of an M4A's
+            const AVDictionary* tags = input->streams[i]->metadata;
+            const AVDictionaryEntry* title = av_dict_get(tags, "name", nullptr, 0);
+            if (title == nullptr) {
+                title = av_dict_get(tags, "handler_name", nullptr, 0);
             }
+            track_of[i] = static_cast<int>(contents.audio.size());
+            contents.audio.push_back({title != nullptr ? title->value : "", {}});
         }
     }
     AVPacket* packet = av_packet_alloc();
     while (av_read_frame(input.get(), packet) >= 0) {
-        if (packet->stream_index == first_audio) {
-            contents.first_audio_packets.emplace_back(reinterpret_cast<const char*>(packet->data),
-                                                      static_cast<std::size_t>(packet->size));
+        if (const int track = track_of.at(packet->stream_index); track >= 0) {
+            contents.audio[track].packets.emplace_back(reinterpret_cast<const char*>(packet->data),
+                                                       static_cast<std::size_t>(packet->size));
         }
         av_packet_unref(packet);
     }

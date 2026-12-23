@@ -19,6 +19,7 @@ using sentiment::obs::extract_audio;
 using sentiment::obs::replace_media_with_audio;
 using sentiment::test::read_media_contents;
 using sentiment::test::test_audio_payload;
+using sentiment::test::test_audio_title;
 using sentiment::test::TempDirectory;
 using sentiment::test::TestMedia;
 using sentiment::test::write_file;
@@ -53,31 +54,38 @@ TEST(AudioExtractorTest, CopiesTheAudioPacketsExactlyAndNothingElse)
 
     const auto extracted = read_media_contents(audio);
     EXPECT_EQ(extracted.tracks, 1);
-    EXPECT_EQ(extracted.audio_tracks, 1);
-    ASSERT_EQ(extracted.first_audio_packets.size(), 50u);
+    ASSERT_EQ(extracted.audio.size(), 1u);
+    ASSERT_EQ(extracted.audio[0].packets.size(), 50u);
     for (int i = 0; i < 50; ++i) {
-        EXPECT_EQ(extracted.first_audio_packets[i], test_audio_payload(0, i)) << "packet " << i;
+        EXPECT_EQ(extracted.audio[0].packets[i], test_audio_payload(0, i)) << "packet " << i;
     }
     EXPECT_EQ(read_media_contents(media).tracks, 2);
     EXPECT_FALSE(anything_left_of(audio.parent_path() / "clip.m4a.part"));
 }
 
-// guards against: picking the wrong track, so a recording with a microphone and a desktop track
-// loses the track the user expects
-// expected: the first audio track is the one extracted
-// how: an MP4 with two audio tracks, packets recognizable per track
-TEST(AudioExtractorTest, TakesTheFirstAudioTrack)
+// guards against: a clip with desktop audio and microphone tracks losing one of them when its black
+// video is dropped, or the tracks swapping places or names
+// expected: both tracks are in the M4A, in the same order, with their titles and every packet
+// how: an MP4 with video and two audio tracks, packets and titles recognizable per track
+TEST(AudioExtractorTest, KeepsEveryAudioTrackInOrder)
 {
     TempDirectory directory;
     const auto media = directory.path() / "two.mp4";
     const auto audio = directory.path() / "two.m4a";
-    write_test_media(media, TestMedia{false, 2, 10});
+    write_test_media(media, TestMedia{true, 2, 10});
 
     extract_audio(media, audio);
 
     const auto extracted = read_media_contents(audio);
-    ASSERT_EQ(extracted.first_audio_packets.size(), 10u);
-    EXPECT_EQ(extracted.first_audio_packets[3], test_audio_payload(0, 3));
+    EXPECT_EQ(extracted.tracks, 2);
+    ASSERT_EQ(extracted.audio.size(), 2u);
+    for (int track = 0; track < 2; ++track) {
+        EXPECT_EQ(extracted.audio[track].title, test_audio_title(track));
+        ASSERT_EQ(extracted.audio[track].packets.size(), 10u);
+        for (int i = 0; i < 10; ++i) {
+            EXPECT_EQ(extracted.audio[track].packets[i], test_audio_payload(track, i)) << track << ", packet " << i;
+        }
+    }
 }
 
 // guards against: a failed extraction leaving a file that looks like a result, or one that hides
@@ -125,7 +133,7 @@ TEST(AudioExtractorTest, ReplacesAnOldFileAtTheAudioPath)
 
     extract_audio(media, audio);
 
-    EXPECT_EQ(read_media_contents(audio).first_audio_packets.size(), 5u);
+    EXPECT_EQ(read_media_contents(audio).audio.at(0).packets.size(), 5u);
 }
 
 // guards against: deleting footage when the audio couldn't be taken out of it, or leaving the
@@ -140,7 +148,7 @@ TEST(AudioExtractorTest, ReplacesTheMediaOnlyWhenTheAudioWasExtracted)
     write_test_media(with_audio, TestMedia{});
     EXPECT_EQ(replace_media_with_audio(with_audio), directory.path() / "a.m4a");
     EXPECT_FALSE(std::filesystem::exists(with_audio));
-    EXPECT_EQ(read_media_contents(directory.path() / "a.m4a").first_audio_packets.size(), 50u);
+    EXPECT_EQ(read_media_contents(directory.path() / "a.m4a").audio.at(0).packets.size(), 50u);
 
     const auto silent = directory.path() / "b.mp4";
     write_test_media(silent, TestMedia{true, 0, 10});

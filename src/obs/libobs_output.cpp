@@ -12,6 +12,7 @@
 #include <obs.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 
@@ -160,7 +161,10 @@ std::optional<std::string> LibobsOutputHandle::start()
 {
     const std::lock_guard lock{pipeline_->encoder_mutex};
     obs_output_set_video_encoder(output_, pipeline_->encoders.video());
-    obs_output_set_audio_encoder(output_, pipeline_->encoders.audio(), 0);
+    std::size_t track = 0;
+    for (obs_encoder_t* encoder : pipeline_->encoders.audio()) {
+        obs_output_set_audio_encoder(output_, encoder, track++);
+    }
     if (obs_output_start(output_)) {
         return std::nullopt;
     }

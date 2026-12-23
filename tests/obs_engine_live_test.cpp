@@ -479,6 +479,56 @@ TEST(ObsEngineLiveTest, RecordsWhileTheReplayBufferIsArmed)
     EXPECT_EQ(listener.recordings()[0].second, StopReason::requested);
 }
 
+// guards against: a clip or a recording with only the first audio track, or tracks an editor can't
+// tell apart. the two are written by different muxers
+// expected: both files have a desktop audio and a microphone track, in that order, with sound data
+// in each, and with separate tracks off both have one
+// how: record and save a clip with a real engine and read the files back. what is heard on which
+// track is up to the mixes (CaptureSourcesTest.KeepsDesktopAudioAndMicrophoneInMixesOfTheirOwn)
+void expect_audio_tracks(bool separate, const std::vector<std::string>& titles)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path() / "clips";
+    settings.encoder.separate_audio_tracks = separate;
+    ObsEngineSettings engine_settings;
+    engine_settings.recordings_directory = folder.path() / "recordings";
+    const ObsContext context{VideoSettings{}};
+    RecordingListener listener;
+    {
+        ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+        engine.set_listener(&listener);
+        engine.arm_buffer();
+        engine.start_recording();
+        std::this_thread::sleep_for(3s);
+        engine.save_clip();
+        ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+        engine.stop_recording();
+        ASSERT_TRUE(wait_for([&] { return !listener.recordings().empty(); }));
+    }
+    ASSERT_EQ(listener.clips().size(), 1u);
+    ASSERT_EQ(listener.recordings().size(), 1u);
+    for (const auto& file : {listener.clips()[0].path, listener.recordings()[0].first.path}) {
+        const auto contents = sentiment::test::read_media_contents(file);
+        std::vector<std::string> found;
+        for (const auto& track : contents.audio) {
+            found.push_back(track.title);
+            EXPECT_GT(track.packets.size(), 50u) << file.string() << ": " << track.title;
+        }
+        EXPECT_EQ(found, titles) << file.string();
+    }
+}
+
+TEST(ObsEngineLiveTest, WritesDesktopAudioAndMicrophoneAsSeparateTracks)
+{
+    expect_audio_tracks(true, {"Desktop audio", "Microphone"});
+}
+
+TEST(ObsEngineLiveTest, WritesOneMixedTrackWhenAskedTo)
+{
+    expect_audio_tracks(false, {"Audio"});
+}
+
 // guards against: a recording outliving the engine, leaking past libobs's shutdown, or never being
 // reported when the engine is destroyed while recording
 // expected: destroying a recording engine reports one stop, and leaves no "were remaining" line and

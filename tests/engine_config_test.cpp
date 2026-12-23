@@ -62,6 +62,7 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.video.width, 1920u);
     EXPECT_EQ(config.video.height, 1080u);
     EXPECT_EQ(config.video.fps, 60u);
+    EXPECT_TRUE(config.libobs.encoder.separate_audio_tracks);
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
     EXPECT_TRUE(config.auto_arm);
     EXPECT_EQ(config.save_clip_hotkey, "ctrl+alt+f10");
@@ -75,6 +76,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "buffer_length_seconds": 45,
         "video_bitrate_kbps": 12000,
         "audio_bitrate_kbps": 192,
+        "separate_audio_tracks": false,
         "output_width": 3840,
         "output_height": 2160,
         "fps": 120,
@@ -95,6 +97,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.buffer_length, 45s);
     EXPECT_EQ(config.libobs.encoder.video_bitrate_kbps, 12000u);
     EXPECT_EQ(config.libobs.encoder.audio_bitrate_kbps, 192u);
+    EXPECT_FALSE(config.libobs.encoder.separate_audio_tracks);
     EXPECT_EQ(config.video.width, 3840u);
     EXPECT_EQ(config.video.height, 2160u);
     EXPECT_EQ(config.video.fps, 120u);
@@ -132,6 +135,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.buffer_length = 90s;
     config.libobs.encoder.video_bitrate_kbps = 5000;
     config.libobs.encoder.audio_bitrate_kbps = 96;
+    config.libobs.encoder.separate_audio_tracks = false;
     config.video = {2560, 1440, 144};
     config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
     config.libobs.capture.monitor_index = 1;
@@ -201,6 +205,7 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"disabled_encoder_vendors": "nvidia"})", "disabled_encoder_vendors"},
         {R"({"disabled_encoder_vendors": ["apple"]})", "disabled_encoder_vendors"},
         {R"({"auto_arm": "yes"})", "auto_arm"},
+        {R"({"separate_audio_tracks": 2})", "separate_audio_tracks"},
         {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
         {R"({"save_clip_hotkey": 7})", "save_clip_hotkey"},
         {R"({"save_clip_hotkey": "f10"})", "save_clip_hotkey"},

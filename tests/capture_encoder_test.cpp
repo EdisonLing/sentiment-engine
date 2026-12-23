@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "log_capture.hpp"
+#include "obs/audio_mixes.hpp"
 #include "obs/capture_sources.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/obs_context.hpp"
@@ -38,6 +39,15 @@ bool channel_has_source(std::uint32_t channel)
     const bool present = source != nullptr;
     obs_source_release(source);
     return present;
+}
+
+// the libobs mixes the source on the channel feeds, one bit each; 0 without a source
+std::uint32_t mixes_of_channel(std::uint32_t channel)
+{
+    obs_source_t* source = obs_get_output_source(channel);
+    const std::uint32_t mixes = source != nullptr ? obs_source_get_audio_mixers(source) : 0;
+    obs_source_release(source);
+    return mixes;
 }
 
 // the scene item on the video channel that holds the monitor, or nullptr; the caller releases
@@ -126,6 +136,29 @@ TEST(CaptureSourcesTest, LeavesOutTheMicrophoneWhenNoDeviceIsGiven)
     EXPECT_FALSE(channel_has_source(2));
 }
 
+// guards against: the microphone heard on the desktop audio track or the other way round, so turning
+// one down in an editor doesn't, also after a device was turned off and on again, which creates its
+// source anew
+// expected: each source feeds the combined mix and its own, never the other's
+// how: read the mixes from libobs, at the start and after switching each device off and on
+TEST(CaptureSourcesTest, KeepsDesktopAudioAndMicrophoneInMixesOfTheirOwn)
+{
+    using namespace sentiment::obs;
+    using sentiment::core::AudioKind;
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    const auto expect_own_mixes = [] {
+        EXPECT_EQ(mixes_of_channel(1), 1u << kCombinedMix | 1u << kDesktopAudioMix);
+        EXPECT_EQ(mixes_of_channel(2), 1u << kCombinedMix | 1u << kMicrophoneMix);
+    };
+    expect_own_mixes();
+    for (const AudioKind kind : {AudioKind::desktop, AudioKind::microphone}) {
+        sources.select_audio_device(kind, "");
+        sources.select_audio_device(kind, "default");
+    }
+    expect_own_mixes();
+}
+
 // guards against: an engine that starts without a screen to capture and later hands the user
 // clips with nothing in them. failing at startup is the default, so it can't happen unasked
 // expected: a missing monitor throws, naming the monitor, and leaves nothing on the channels
@@ -201,17 +234,31 @@ TEST(CaptureSourcesTest, LeavesNoCaptureLibraryLoaded)
     EXPECT_EQ(GetModuleHandleA("libobs-winrt.dll"), nullptr);
 }
 
-TEST(EncoderSetTest, CreatesAnH264VideoEncoderAndAnAudioEncoder)
+TEST(EncoderSetTest, CreatesAnH264VideoEncoderAndAnEncoderForEachAudioTrack)
 {
     const ObsContext context{VideoSettings{}};
     const EncoderSet encoders{context};
     EXPECT_NE(encoders.video(), nullptr);
-    EXPECT_NE(encoders.audio(), nullptr);
+    ASSERT_EQ(encoders.audio().size(), 2u);
+    EXPECT_EQ(obs_encoder_get_mixer_index(encoders.audio()[0]), sentiment::obs::kDesktopAudioMix);
+    EXPECT_EQ(obs_encoder_get_mixer_index(encoders.audio()[1]), sentiment::obs::kMicrophoneMix);
     const std::string id{encoders.video_encoder_id()};
     EXPECT_TRUE(id == "obs_nvenc_h264_tex" || id == "h264_texture_amf" || id == "obs_qsv11_v2" || id == "obs_x264")
         << id;
     EXPECT_STREQ(obs_encoder_get_codec(encoders.video()), "h264");
-    EXPECT_STREQ(obs_encoder_get_codec(encoders.audio()), "aac");
+    for (obs_encoder_t* encoder : encoders.audio()) {
+        EXPECT_STREQ(obs_encoder_get_codec(encoder), "aac");
+    }
+}
+
+TEST(EncoderSetTest, EncodesOneMixOfBothWhenTracksAreNotSeparate)
+{
+    const ObsContext context{VideoSettings{}};
+    EncoderSettings settings;
+    settings.separate_audio_tracks = false;
+    const EncoderSet encoders{context, settings};
+    ASSERT_EQ(encoders.audio().size(), 1u);
+    EXPECT_EQ(obs_encoder_get_mixer_index(encoders.audio()[0]), sentiment::obs::kCombinedMix);
 }
 
 // guards against: a start failure with a hardware encoder (no free encoder session, say) having

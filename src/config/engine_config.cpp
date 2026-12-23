@@ -28,7 +28,7 @@ namespace {
 // the keys of the file, in the order they are written
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
-    "audio_bitrate_kbps",   "output_width",         "output_height",         "fps",
+    "audio_bitrate_kbps",   "separate_audio_tracks", "output_width",         "output_height",         "fps",
     "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
 };
@@ -169,6 +169,7 @@ json::object config_to_json(const EngineConfig& config)
     object["buffer_length_seconds"] = config.libobs.buffer_length.count();
     object["video_bitrate_kbps"] = config.libobs.encoder.video_bitrate_kbps;
     object["audio_bitrate_kbps"] = config.libobs.encoder.audio_bitrate_kbps;
+    object["separate_audio_tracks"] = config.libobs.encoder.separate_audio_tracks;
     object["output_width"] = config.video.width;
     object["output_height"] = config.video.height;
     object["fps"] = config.video.fps;
@@ -281,6 +282,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
         } else if (name == "audio_bitrate_kbps") {
             config.libobs.encoder.audio_bitrate_kbps =
                 static_cast<std::uint32_t>(read_number("audio_bitrate_kbps", value, 1, kMaxBitrateKbps));
+        } else if (name == "separate_audio_tracks") {
+            config.libobs.encoder.separate_audio_tracks = read_bool("separate_audio_tracks", value);
         } else if (name == "output_width") {
             config.video.width = static_cast<std::uint32_t>(read_even("output_width", value, kMaxOutputWidth));
         } else if (name == "output_height") {

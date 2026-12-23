@@ -1,6 +1,14 @@
 # Changelog
 what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
 
+## Unreleased
+
+### Added
+- a `separate_audio_tracks` setting; set it to `false` for one track with desktop audio and microphone mixed
+
+### Changed
+- clips and recordings have desktop audio and microphone as two audio tracks, so each can be turned up, down or off afterwards. many players and sites play only the first track, desktop audio
+
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1
 

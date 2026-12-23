@@ -15,7 +15,8 @@ the engine reads one json file when it starts, so a change takes effect the next
 | `output_height` | `1080` | height of the recorded picture, even, 128 to 2304 |
 | `fps` | `60` | frames per second, 1 to 240. a monitor never delivers more frames than its refresh rate |
 | `video_bitrate_kbps` | `8000` | video bitrate. 8000 suits 1080p; for 4K around 25000 to 40000 looks good |
-| `audio_bitrate_kbps` | `160` | audio bitrate |
+| `audio_bitrate_kbps` | `160` | audio bitrate, of each track |
+| `separate_audio_tracks` | `true` | `true` records desktop audio and microphone as two tracks (in that order, named `Desktop audio` and `Microphone`), so an editor can change each one. many players and sites play only the first track, so a clip shared as it is may be heard without the microphone. `false` records one track with both mixed |
 | `monitor_index` | `0` | which monitor to capture, counted from 0 in libobs's list; only used while `monitor_id` is empty |
 | `monitor_id` | `""` | the monitor to capture by its Windows device path, which stays the same when others are plugged in or out. the engine writes it when a monitor is chosen. if that monitor isn't there when the engine starts, the primary one is captured instead, the launcher says so, and the setting is kept, so the next start finds the monitor again |
 | `desktop_audio_device_id` | `"default"` | the speakers or headphones whose sound is recorded, by their WASAPI device id, `"default"` for the default ones, `""` for no desktop audio |
