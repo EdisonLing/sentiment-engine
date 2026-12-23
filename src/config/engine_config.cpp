@@ -29,7 +29,7 @@ namespace {
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
     "audio_bitrate_kbps",   "separate_audio_tracks", "output_width",         "output_height",         "fps",
-    "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "missing_video",
+    "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "microphone_noise_reduction", "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
 };
 
@@ -177,6 +177,7 @@ json::object config_to_json(const EngineConfig& config)
     object["monitor_id"] = config.libobs.capture.monitor_id;
     object["desktop_audio_device_id"] = config.libobs.capture.desktop_audio_device_id;
     object["microphone_device_id"] = config.libobs.capture.microphone_device_id;
+    object["microphone_noise_reduction"] = config.libobs.capture.microphone_noise_reduction;
     object["missing_video"] = config.libobs.capture.missing_video == obs::MissingVideo::fail ? "fail" : "black_video";
     object["black_video_files"] =
         config.libobs.capture.black_video_files == obs::BlackVideoFiles::keep ? "keep" : "extract_audio";
@@ -299,6 +300,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             config.libobs.capture.desktop_audio_device_id = read_string("desktop_audio_device_id", value);
         } else if (name == "microphone_device_id") {
             config.libobs.capture.microphone_device_id = read_string("microphone_device_id", value);
+        } else if (name == "microphone_noise_reduction") {
+            config.libobs.capture.microphone_noise_reduction = read_bool("microphone_noise_reduction", value);
         } else if (name == "missing_video") {
             config.libobs.capture.missing_video =
                 static_cast<obs::MissingVideo>(read_choice("missing_video", value, {"fail", "black_video"}));

@@ -125,6 +125,7 @@ void SourceRelease::operator()(obs_source* source) const noexcept
 
 // a failure throws before anything is on a channel, so the members release what exists
 CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSettings& settings)
+    : microphone_noise_reduction_{settings.microphone_noise_reduction}
 {
     const std::vector<MonitorEntry> monitors = monitor_entries();
     std::vector<std::string> ids;
@@ -195,6 +196,23 @@ const CaptureSources::Audio& CaptureSources::audio(core::AudioKind kind) const
     return kind == core::AudioKind::desktop ? desktop_audio_ : microphone_;
 }
 
+// RNNoise is the method libobs offers that is trained on voices
+SourcePtr CaptureSources::create_audio_source(core::AudioKind kind, const std::string& id) const
+{
+    const bool desktop = kind == core::AudioKind::desktop;
+    SourcePtr source = create_source(desktop ? "wasapi_output_capture" : "wasapi_input_capture",
+                                     desktop ? "sentiment desktop audio" : "sentiment microphone", "device_id", id);
+    obs_source_set_audio_mixers(source.get(),
+                                1u << kCombinedMix | 1u << (desktop ? kDesktopAudioMix : kMicrophoneMix));
+    if (!desktop && microphone_noise_reduction_) {
+        // the source keeps its own reference to the filter
+        const SourcePtr filter =
+            create_source("noise_suppress_filter_v2", "sentiment noise reduction", "method", "rnnoise");
+        obs_source_filter_add(source.get(), filter.get());
+    }
+    return source;
+}
+
 // libobs applies a new device to a live source, as when OBS's own setting is changed
 void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
 {
@@ -210,10 +228,7 @@ void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
         obs_source_update(state.source.get(), data);
         obs_data_release(data);
     } else {
-        state.source = create_source(desktop ? "wasapi_output_capture" : "wasapi_input_capture",
-                                     desktop ? "sentiment desktop audio" : "sentiment microphone", "device_id", id);
-        obs_source_set_audio_mixers(state.source.get(),
-                                    1u << kCombinedMix | 1u << (desktop ? kDesktopAudioMix : kMicrophoneMix));
+        state.source = create_audio_source(kind, id);
         obs_set_output_source(channel, state.source.get());
     }
     state.device_id = id;

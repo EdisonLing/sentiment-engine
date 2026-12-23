@@ -45,6 +45,7 @@ constexpr RequiredType kRequiredTypes[] = {
     {"monitor_capture", "source"},
     {"wasapi_output_capture", "source"},
     {"wasapi_input_capture", "source"},
+    {"noise_suppress_filter_v2", "filter"},
 };
 
 // collects the ids a libobs enum function lists
@@ -64,10 +65,14 @@ std::vector<std::string> missing_types()
     const auto outputs = list_types(obs_enum_output_types);
     const auto encoders = list_types(obs_enum_encoder_types);
     const auto sources = list_types(obs_enum_input_types);
+    const auto filters = list_types(obs_enum_filter_types);
 
     std::vector<std::string> missing;
     for (const RequiredType& type : kRequiredTypes) {
-        const auto& known = type.kind == "output" ? outputs : type.kind == "encoder" ? encoders : sources;
+        const auto& known = type.kind == "output"    ? outputs
+                            : type.kind == "encoder" ? encoders
+                            : type.kind == "filter"  ? filters
+                                                     : sources;
         if (!known.contains(type.id)) {
             missing.push_back(std::string{type.id} + " (" + std::string{type.kind} + ")");
         }

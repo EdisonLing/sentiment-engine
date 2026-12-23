@@ -63,6 +63,7 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.video.height, 1080u);
     EXPECT_EQ(config.video.fps, 60u);
     EXPECT_TRUE(config.libobs.encoder.separate_audio_tracks);
+    EXPECT_FALSE(config.libobs.capture.microphone_noise_reduction);
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
     EXPECT_TRUE(config.auto_arm);
     EXPECT_EQ(config.save_clip_hotkey, "ctrl+alt+f10");
@@ -84,6 +85,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "monitor_id": "\\\\?\\DISPLAY#ABC",
         "desktop_audio_device_id": "speakers",
         "microphone_device_id": "abc",
+        "microphone_noise_reduction": true,
         "missing_video": "black_video",
         "black_video_files": "extract_audio",
         "disabled_encoder_vendors": ["nvidia", "intel"],
@@ -105,6 +107,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.capture.monitor_id, R"(\\?\DISPLAY#ABC)");
     EXPECT_EQ(config.libobs.capture.desktop_audio_device_id, "speakers");
     EXPECT_EQ(config.libobs.capture.microphone_device_id, "abc");
+    EXPECT_TRUE(config.libobs.capture.microphone_noise_reduction);
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::black_video);
     EXPECT_EQ(config.libobs.capture.black_video_files, BlackVideoFiles::extract_audio);
     EXPECT_EQ(config.libobs.encoder.disabled_vendors, (std::vector{EncoderVendor::nvidia, EncoderVendor::intel}));
@@ -141,6 +144,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.capture.monitor_index = 1;
     config.libobs.capture.monitor_id = R"(\\?\DISPLAY#XYZ)";
     config.libobs.capture.microphone_device_id = "";
+    config.libobs.capture.microphone_noise_reduction = true;
     config.libobs.capture.missing_video = MissingVideo::black_video;
     config.libobs.capture.black_video_files = BlackVideoFiles::extract_audio;
     config.auto_arm = false;
@@ -206,6 +210,7 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"disabled_encoder_vendors": ["apple"]})", "disabled_encoder_vendors"},
         {R"({"auto_arm": "yes"})", "auto_arm"},
         {R"({"separate_audio_tracks": 2})", "separate_audio_tracks"},
+        {R"({"microphone_noise_reduction": 1})", "microphone_noise_reduction"},
         {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
         {R"({"save_clip_hotkey": 7})", "save_clip_hotkey"},
         {R"({"save_clip_hotkey": "f10"})", "save_clip_hotkey"},

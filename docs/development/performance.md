@@ -43,6 +43,16 @@ the first version moved and repainted all four windows on every frame (about 66 
 
 so a play costs about 200 to 240 ms of CPU once (about 10% of one core for 2 s), and nothing between plays. the cost is the windows being resized, which Windows composes on the GPU. it was left there: it is paid once per start, outside the engine, and a smoother way (one layered window redrawn each frame) would cost more on a 4K screen
 
+## microphone noise reduction (2026-12-23)
+`microphone_noise_reduction` runs libobs's RNNoise filter on the microphone. libobs runs it on the thread that delivers the sound, so its cost was measured with a small program that gives a libobs source 200 s of made-up sound (hiss, with and without a voice-like tone) as fast as it can, with and without the filter, and reads the thread's CPU time (`GetThreadTimes`); three runs of each. libobs is the same RelWithDebInfo build the engine ships with
+
+| CPU per second of sound | without | with |
+|---|---|---|
+| hiss | 0.1 ms | 27 to 32 ms |
+| hiss and voice | 1.2 to 1.6 ms | 29 to 30 ms |
+
+so it costs about 3% of one core while the engine runs, next to about 11% for capture and encoding, and nothing when off. the hiss alone came out 16 dB quieter. the filter handles both channels of libobs's stereo sound, also for a mono microphone, so half of the cost could go if libobs filtered mono as mono. it stays off by default: it changes the sound for good, and a quiet room doesn't need it
+
 ## not measured yet
 - from the clip hotkey to the file being written. saving writes already encoded video, so it should grow with the buffer's length
 - 4K and high frame rate capture

@@ -51,6 +51,8 @@ struct CaptureSettings {
     // Windows's default one, empty for none
     std::string desktop_audio_device_id = "default";
     std::string microphone_device_id = "default";
+    // takes steady noise (fans, hiss, keyboard) out of the microphone's sound before it is recorded
+    bool microphone_noise_reduction = false;
 };
 
 // releases a libobs source
@@ -132,6 +134,9 @@ private:
     // the same, to read
     const Audio& audio(core::AudioKind kind) const;
 
+    // creates the source of the kind, on its mixes and with the filters its settings ask for
+    SourcePtr create_audio_source(core::AudioKind kind, const std::string& id) const;
+
     // creates, repoints or removes the kind's source so it captures the id
     void point_audio(core::AudioKind kind, const std::string& id);
 
@@ -146,6 +151,7 @@ private:
     mutable std::mutex audio_mutex_;
     Audio desktop_audio_;
     Audio microphone_;
+    bool microphone_noise_reduction_ = false;
 };
 
 } // namespace sentiment::obs

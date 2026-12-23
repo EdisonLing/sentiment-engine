@@ -50,6 +50,23 @@ std::uint32_t mixes_of_channel(std::uint32_t channel)
     return mixes;
 }
 
+// the ids of the filters on the source of the channel
+std::vector<std::string> filters_of_channel(std::uint32_t channel)
+{
+    std::vector<std::string> ids;
+    obs_source_t* source = obs_get_output_source(channel);
+    if (source != nullptr) {
+        obs_source_enum_filters(
+            source,
+            [](obs_source_t*, obs_source_t* filter, void* result) {
+                static_cast<std::vector<std::string>*>(result)->emplace_back(obs_source_get_id(filter));
+            },
+            &ids);
+    }
+    obs_source_release(source);
+    return ids;
+}
+
 // the scene item on the video channel that holds the monitor, or nullptr; the caller releases
 // nothing, as the item belongs to the scene
 obs_sceneitem_t* monitor_item_on_video_channel()
@@ -159,6 +176,36 @@ TEST(CaptureSourcesTest, KeepsDesktopAudioAndMicrophoneInMixesOfTheirOwn)
     expect_own_mixes();
 }
 
+// guards against: noise reduction that is set but not applied, that is lost when the microphone is
+// turned off and on again (its source is created anew), or that touches the desktop audio
+// expected: one noise filter on the microphone and none on desktop audio, before and after
+// how: read the filters from libobs, at the start and after switching each device off and on
+TEST(CaptureSourcesTest, ReducesNoiseOnTheMicrophoneOnly)
+{
+    using sentiment::core::AudioKind;
+    const ObsContext context{VideoSettings{}};
+    CaptureSettings settings;
+    settings.microphone_noise_reduction = true;
+    CaptureSources sources{context, settings};
+    const std::vector<std::string> noise_filter{"noise_suppress_filter_v2"};
+    EXPECT_EQ(filters_of_channel(2), noise_filter);
+    EXPECT_TRUE(filters_of_channel(1).empty());
+    for (const AudioKind kind : {AudioKind::desktop, AudioKind::microphone}) {
+        sources.select_audio_device(kind, "");
+        sources.select_audio_device(kind, "default");
+    }
+    EXPECT_EQ(filters_of_channel(2), noise_filter);
+    EXPECT_TRUE(filters_of_channel(1).empty());
+}
+
+TEST(CaptureSourcesTest, LeavesTheMicrophoneAsItIsByDefault)
+{
+    const ObsContext context{VideoSettings{}};
+    const CaptureSources sources{context, CaptureSettings{}};
+    EXPECT_TRUE(channel_has_source(2));
+    EXPECT_TRUE(filters_of_channel(2).empty());
+}
+
 // guards against: an engine that starts without a screen to capture and later hands the user
 // clips with nothing in them. failing at startup is the default, so it can't happen unasked
 // expected: a missing monitor throws, naming the monitor, and leaves nothing on the channels
@@ -206,6 +253,7 @@ TEST(CaptureSourcesTest, LeavesNothingBehind)
         const ObsContext context{VideoSettings{}, log.handler()};
         { const CaptureSources with_monitor{context, CaptureSettings{}}; }
         CaptureSettings settings;
+        settings.microphone_noise_reduction = true;
         settings.monitor_index = kMissingMonitor;
         settings.missing_video = MissingVideo::black_video;
         const CaptureSources black{context, settings};
