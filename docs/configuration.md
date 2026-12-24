@@ -8,7 +8,7 @@ the engine reads one json file when it starts, so a change takes effect the next
 
 | key | default | meaning |
 |---|---|---|
-| `clip_directory` | `<Videos>\Sentiment\Clips` | where saved clips go (created when the first one is saved) |
+| `clip_directory` | `<Videos>\Sentiment\Clips` | where saved clips go (created when the first one is saved). a clip is named after the app on the recorded monitor and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4`, or `Desktop__...` when no app is open there or the PC is locked. only the program's own name is used, never a window title |
 | `recordings_directory` | `<Videos>\Sentiment\Recordings` | where recordings go (created when the first one starts) |
 | `buffer_length_seconds` | `30` | how much footage the replay buffer keeps, so how long a clip can be (1 to 600). it is held in memory |
 | `output_width` | `1920` | width of the recorded picture, even, 128 to 4096. every monitor is scaled to fit the picture, keeping its aspect ratio (bars where the shapes differ), so a 4K monitor shows whole in a 1080p clip |

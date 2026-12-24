@@ -1,6 +1,19 @@
 # Changelog
 what changed for users and client authors in each version. versions are `major.minor.patch`; before `1.0.0` the protocol and config may still change between minor versions. the protocol also has its own number, see [docs/protocol.md](docs/protocol.md#versioning)
 
+## Unreleased
+
+### Added
+- `clip.list`, which lists the clips in the clip folder with their path, length and date (`sentiment-ctl clips`)
+
+### Changed
+- clips are named after the game or app being recorded and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4` (`Desktop__...` when there is none), instead of only the time. recordings keep their names
+- arming the buffer and starting a recording no longer hold up other clients' commands. a client that sends more commands before a start's reply may get their replies first ([protocol](docs/protocol.md#messages))
+- `engine.shutdown` (and `sentiment-ctl stop`) is refused with `10001` while a recording is starting or running, and waits for a clip being saved, whose event still reaches the clients
+
+### Fixed
+- a recording started while the replay buffer was armed missed up to its first 2 seconds, and a very short one could have no video. fixed for AMD and NVIDIA encoders; with Intel's and the software one the start can still be missing
+
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1
 

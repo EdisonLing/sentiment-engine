@@ -32,6 +32,43 @@ protected:
 
 } // namespace
 
+// guards against: an event of a start overtaking the start's reply, or a hold that keeps back what
+// has nothing to do with the start, loses an event or never ends
+// expected: a hold lets events through until a start event, keeps that one and all behind it, and
+// release sends them in order; afterwards events go straight out again
+// how: report events around a hold and compare what was sent at each step
+TEST_F(EventPublisherTest, AHoldKeepsTheStartEventAndWhatFollowsUntilReleased)
+{
+    publisher_.hold_from_start();
+    publisher_.on_clip_save_started();
+    ASSERT_EQ(messages_.size(), 1u);
+
+    publisher_.on_recording_started({"C:\\Videos\\r.mp4", 0ms});
+    publisher_.on_recording_stopped({"C:\\Videos\\r.mp4", 0ms}, StopReason::disk_full);
+    EXPECT_EQ(messages_.size(), 1u);
+
+    publisher_.release();
+    ASSERT_EQ(messages_.size(), 3u);
+    EXPECT_EQ(sent(1).at("method"), "recording.started");
+    EXPECT_EQ(sent(2).at("method"), "recording.stopped");
+
+    publisher_.on_buffer_armed();
+    EXPECT_EQ(messages_.size(), 4u);
+}
+
+TEST_F(EventPublisherTest, AClipOutcomeIsPendingUntilItWasSent)
+{
+    EXPECT_FALSE(publisher_.clip_outcome_pending());
+    publisher_.on_clip_save_started();
+    EXPECT_TRUE(publisher_.clip_outcome_pending());
+    publisher_.on_clip_saved({"C:\\Videos\\clip.mp4", 30000ms});
+    EXPECT_FALSE(publisher_.clip_outcome_pending());
+
+    publisher_.on_clip_save_started();
+    publisher_.on_clip_save_failed(SaveFailure::write_failed);
+    EXPECT_FALSE(publisher_.clip_outcome_pending());
+}
+
 // guards against: an event reaching clients under another name, or with params that differ from
 // docs/protocol.md, which every client is written against
 // expected: each event is a notification (no id) with exactly the documented method and params

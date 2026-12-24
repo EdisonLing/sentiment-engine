@@ -9,6 +9,7 @@
 #include <vector>
 
 using sentiment::obs::EncoderVendor;
+using sentiment::obs::makes_keyframe_on_update;
 using sentiment::obs::video_encoder_candidates;
 using Ids = std::vector<std::string_view>;
 
@@ -54,4 +55,17 @@ TEST(EncoderChoiceTest, LeavesOutDisabledVendors)
     EXPECT_EQ(video_encoder_candidates(available, nvidia), (Ids{"h264_texture_amf", "obs_qsv11_v2", "obs_x264"}));
     EXPECT_EQ(video_encoder_candidates(available, amd_and_intel), (Ids{"obs_nvenc_h264_tex", "obs_x264"}));
     EXPECT_EQ(video_encoder_candidates(available, all), Ids{"obs_x264"});
+}
+
+// guards against: updating an encoder that gains nothing from it (Quick Sync resets itself), or
+// never asking one that can start a recording at once
+// expected: NVIDIA's and AMD's can, the others and unknown ids can't
+// how: ask for each id
+TEST(EncoderChoiceTest, KnowsWhichEncodersMakeAKeyframeOnUpdate)
+{
+    EXPECT_TRUE(makes_keyframe_on_update("obs_nvenc_h264_tex"));
+    EXPECT_TRUE(makes_keyframe_on_update("h264_texture_amf"));
+    EXPECT_FALSE(makes_keyframe_on_update("obs_qsv11_v2"));
+    EXPECT_FALSE(makes_keyframe_on_update("obs_x264"));
+    EXPECT_FALSE(makes_keyframe_on_update("something else"));
 }

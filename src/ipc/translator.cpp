@@ -6,12 +6,17 @@
 
 #include <boost/json.hpp>
 
+#include <chrono>
 #include <exception>
+#include <limits>
 #include <utility>
 
 namespace sentiment::ipc {
 
 namespace {
+
+// how often a shutdown looks whether the clip it waits for is done
+constexpr std::chrono::milliseconds kClipCheckDelay{20};
 
 // runs an engine call and turns its refusal into the command error with the code that fits it;
 // start_failed has a different code for the buffer and the recording, so the caller names it
@@ -58,6 +63,25 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
     }
 }
 
+// a whole number of the params, between min and max; fallback if it is left out
+std::int64_t number_param(const boost::json::value& params, std::string_view name, std::int64_t fallback,
+                          std::int64_t min, std::int64_t max)
+{
+    if (params.is_null()) {
+        return fallback;
+    }
+    const boost::json::object* fields = params.if_object();
+    const boost::json::value* number = fields != nullptr ? fields->if_contains(name) : nullptr;
+    if (fields != nullptr && number == nullptr) {
+        return fallback;
+    }
+    if (number == nullptr || !number->is_int64() || number->get_int64() < min || number->get_int64() > max) {
+        throw CommandError{kInvalidParams, "\"" + std::string{name} + "\" must be a whole number from " +
+                                               std::to_string(min) + " to " + std::to_string(max)};
+    }
+    return number->get_int64();
+}
+
 // the "kind" of the params, which both audio commands need
 core::AudioKind audio_kind_param(const boost::json::value& params)
 {
@@ -77,17 +101,19 @@ core::AudioKind audio_kind_param(const boost::json::value& params)
 // registers every engine command with the dispatcher
 Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown,
                        std::function<void(const std::string&)> remember_monitor,
-                       std::function<void(core::AudioKind, const std::string&)> remember_audio)
+                       std::function<void(core::AudioKind, const std::string&)> remember_audio,
+                       EventPublisher* events)
     : engine_{engine}
     , request_shutdown_{std::move(request_shutdown)}
     , remember_monitor_{std::move(remember_monitor)}
     , remember_audio_{std::move(remember_audio)}
+    , events_{events}
 {
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
     });
-    dispatcher_.add("engine.shutdown", [this](const boost::json::value& params) {
-        return handle_shutdown(params);
+    dispatcher_.add_async("engine.shutdown", [this](const boost::json::value&, Responder responder) {
+        handle_shutdown(responder);
     });
     dispatcher_.add("engine.status", [this](const boost::json::value& params) {
         return handle_status(params);
@@ -104,7 +130,7 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("audio.select", [this](const boost::json::value& params) {
         return handle_audio_select(params);
     });
-    dispatcher_.add("buffer.arm", [this](const boost::json::value& params) {
+    add_start("buffer.arm", [this](const boost::json::value& params) {
         return handle_buffer_arm(params);
     });
     dispatcher_.add("buffer.disarm", [this](const boost::json::value& params) {
@@ -113,12 +139,73 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("buffer.save", [this](const boost::json::value& params) {
         return handle_buffer_save(params);
     });
-    dispatcher_.add("recording.start", [this](const boost::json::value& params) {
-        return handle_recording_start(params);
+    // reads files, so it keeps nobody waiting either
+    dispatcher_.add_async("clip.list", [this](const boost::json::value& params, Responder responder) {
+        run_later([this, params, responder](std::stop_token) {
+            responder.answer([&] { return handle_clip_list(params); });
+        });
     });
+    add_start("recording.start", [this](const boost::json::value& params) {
+        return handle_recording_start(params);
+    }, &recordings_starting_);
     dispatcher_.add("recording.stop", [this](const boost::json::value& params) {
         return handle_recording_stop(params);
     });
+    // started once everything it uses exists
+    thread_ = std::jthread{[this](std::stop_token stop) { run(stop); }};
+}
+
+// the params are copied, as the message is gone by the time the command runs
+void Translator::add_start(std::string method, CommandHandler handler, std::atomic<int>* starting)
+{
+    dispatcher_.add_async(std::move(method), [this, handler = std::move(handler),
+                                              starting](const boost::json::value& params, Responder responder) {
+        refuse_while_shutting_down();
+        if (starting != nullptr) {
+            ++*starting;
+        }
+        run_later([this, handler, params, responder, starting](std::stop_token) {
+            if (events_ != nullptr) {
+                events_->hold_from_start();
+            }
+            responder.answer([&] {
+                // counted until the call is over, also when it throws, and before the reply: a
+                // client may ask for a shutdown as soon as it reads that the start failed
+                const std::shared_ptr<void> counted{nullptr, [starting](void*) {
+                                                        if (starting != nullptr) {
+                                                            --*starting;
+                                                        }
+                                                    }};
+                return handler(params);
+            });
+            if (events_ != nullptr) {
+                events_->release();
+            }
+        });
+    });
+}
+
+// hands the work to the thread
+void Translator::run_later(std::function<void(std::stop_token)> work)
+{
+    {
+        const std::lock_guard lock{mutex_};
+        queue_.push_back(std::move(work));
+    }
+    wake_.notify_all();
+}
+
+// the lock is not held while work runs. queued work is dropped on stop: its clients are gone
+void Translator::run(std::stop_token stop)
+{
+    std::unique_lock lock{mutex_};
+    while (wake_.wait(lock, stop, [this] { return !queue_.empty(); }) && !stop.stop_requested()) {
+        const std::function<void(std::stop_token)> work = std::move(queue_.front());
+        queue_.pop_front();
+        lock.unlock();
+        work(stop);
+        lock.lock();
+    }
 }
 
 // the dispatcher handles parsing, validation and errors
@@ -133,11 +220,47 @@ boost::json::value Translator::handle_ping(const boost::json::value& /*params*/)
     return "pong";
 }
 
-// the shutdown only starts here; the reply is queued before any client is closed, so it arrives
-boost::json::value Translator::handle_shutdown(const boost::json::value& /*params*/)
+// replied to before the wait is queued, so the reply is sent before any client is closed. a
+// recording that is stopping is no reason to refuse: the engine closes its file before it exits
+void Translator::handle_shutdown(const Responder& responder)
 {
-    request_shutdown_();
-    return nullptr;
+    // asked in this order: a start leaves the count only once the status shows the recording
+    if (recordings_starting_ > 0 || engine_.status().recording == core::OutputState::active) {
+        throw CommandError{kEngineBusy, "a recording is running; stop it first"};
+    }
+    const bool first = !shutting_down_.exchange(true);
+    responder.result(nullptr);
+    if (first) {
+        run_later([this](std::stop_token stop) {
+            if (wait_for_clip(stop)) {
+                request_shutdown_();
+            }
+        });
+    }
+}
+
+// the engine ends every save within its save timeout, so this ends too. asked in this order: the
+// status shows a save until the event that announces it was handled
+bool Translator::wait_for_clip(std::stop_token stop) const
+{
+    std::mutex mutex;
+    std::condition_variable_any never;
+    std::unique_lock lock{mutex};
+    while (engine_.status().saving_clip || (events_ != nullptr && events_->clip_outcome_pending())) {
+        never.wait_for(lock, stop, kClipCheckDelay, [] { return false; });
+        if (stop.stop_requested()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// the same code as a refused shutdown: in both the engine is busy with something it won't drop
+void Translator::refuse_while_shutting_down() const
+{
+    if (shutting_down_) {
+        throw CommandError{kEngineBusy, "the engine is shutting down"};
+    }
 }
 
 // the engine's snapshot with each state by name
@@ -256,10 +379,26 @@ boost::json::value Translator::handle_buffer_disarm(const boost::json::value& /*
 // the outcome arrives later as clip.saved or clip.save_failed
 boost::json::value Translator::handle_buffer_save(const boost::json::value& /*params*/)
 {
+    refuse_while_shutting_down();
     return run_engine_call(kBufferStartFailed, [this] {
         engine_.save_clip();
         return boost::json::value{nullptr};
     });
+}
+
+// each clip with what an app shows about it
+boost::json::value Translator::handle_clip_list(const boost::json::value& params)
+{
+    const std::int64_t limit = number_param(params, "limit", kDefaultClipLimit, 1, kMaxClipLimit);
+    const std::int64_t offset = number_param(params, "offset", 0, 0, std::numeric_limits<std::int32_t>::max());
+    const core::ClipPage page = engine_.clips(static_cast<std::size_t>(limit), static_cast<std::size_t>(offset));
+    boost::json::array clips;
+    for (const core::SavedClip& clip : page.clips) {
+        clips.push_back({{"path", path_text(clip.path)},
+                         {"duration_ms", clip.duration.count()},
+                         {"date", time_text(clip.saved_at)}});
+    }
+    return {{"clips", std::move(clips)}, {"total", page.total}};
 }
 
 // the reply names the file being written

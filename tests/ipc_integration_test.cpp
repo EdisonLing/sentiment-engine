@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -61,7 +62,7 @@ protected:
         [this](std::string message) { listener_->broadcast(std::move(message)); }};
     sentiment::ipc::Translator translator_{engine_, [this] {
         listener_->stop(std::chrono::seconds{5}, [] {});
-    }};
+    }, {}, {}, &publisher_};
     net::io_context server_ioc_;
     std::shared_ptr<sentiment::ipc::Listener> listener_;
     std::jthread server_thread_;
@@ -132,6 +133,34 @@ TEST_F(IpcIntegrationTest, ShutdownRepliesBeforeClosing)
     EXPECT_EQ(client.stream().reason().code, boost::beast::websocket::close_code::going_away);
 }
 
+// guards against: a client that asks for a shutdown while a clip is being saved never hearing
+// where the clip went
+// expected: the reply, then clip.saved, and only then the close
+// how: announce a save, ask for the shutdown, let the save end in the status before its event (as
+// the engine does while it reads the clip's length), and read everything that comes
+TEST_F(IpcIntegrationTest, ShutdownWaitsForTheClipAndItsEvent)
+{
+    sentiment::test::TestClient client;
+    client.open(listener_->port());
+    client.send(kPingRequest);
+    client.read();
+
+    engine_.saving_clip = true;
+    engine_.listener->on_clip_save_started();
+    EXPECT_EQ(json::parse(client.read()).at("method"), "clip.saving");
+    client.send(R"({"jsonrpc": "2.0", "id": 9, "method": "engine.shutdown"})");
+    EXPECT_EQ(json::parse(client.read()).at("id"), 9);
+    engine_.saving_clip = false;
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    engine_.listener->on_clip_saved({"C:\\Videos\\clip.mp4", std::chrono::milliseconds{1500}});
+
+    EXPECT_EQ(json::parse(client.read()).at("method"), "clip.saved");
+    boost::beast::error_code ec;
+    boost::beast::flat_buffer buffer;
+    client.stream().read(buffer, ec);
+    EXPECT_EQ(ec, boost::beast::websocket::error::closed);
+}
+
 // guards against: an engine event never reaching a connected client, or reaching only the client
 // that asked
 // expected: every connected client reads the notification
@@ -159,8 +188,8 @@ TEST_F(IpcIntegrationTest, EngineEventsReachEveryClient)
 // guards against: an event overtaking the reply of the command that caused it, so a client sees a
 // recording stop before it knows the recording started
 // expected: the reply is always read before the event, however the two threads interleave
-// how: the fake engine reports a recording stop from another thread while recording.start is being
-// handled, many times over, and each time the first message read must be the reply
+// how: the fake engine reports the recording started and stopped from another thread while
+// recording.start is being handled, many times over, and each time the reply must be read first
 TEST_F(IpcIntegrationTest, AnEventNeverOvertakesTheReplyOfTheCommandThatCausedIt)
 {
     sentiment::test::TestClient client;
@@ -170,6 +199,7 @@ TEST_F(IpcIntegrationTest, AnEventNeverOvertakesTheReplyOfTheCommandThatCausedIt
 
     engine_.during_call = [this] {
         std::jthread thread{[this] {
+            engine_.listener->on_recording_started({"C:\\Videos\\r.mp4", std::chrono::milliseconds{0}});
             engine_.listener->on_recording_stopped({"C:\\Videos\\r.mp4", std::chrono::milliseconds{0}},
                                                    sentiment::core::StopReason::encoder_failed);
         }};
@@ -179,8 +209,38 @@ TEST_F(IpcIntegrationTest, AnEventNeverOvertakesTheReplyOfTheCommandThatCausedIt
         const json::value reply = json::parse(client.read());
         ASSERT_TRUE(reply.as_object().contains("id")) << "the event came before the reply: " << reply;
         EXPECT_EQ(reply.at("id"), i);
+        EXPECT_EQ(json::parse(client.read()).at("method"), "recording.started");
         EXPECT_EQ(json::parse(client.read()).at("method"), "recording.stopped");
     }
+}
+
+// guards against: one client's slow start leaving every other client without answers
+// expected: a second client's status request is answered while the first one's recording starts
+// how: hold the fake engine inside the start until the second client has read its status
+TEST_F(IpcIntegrationTest, AStartingRecordingDoesNotHoldUpOtherClients)
+{
+    sentiment::test::TestClient first;
+    sentiment::test::TestClient second;
+    first.open(listener_->port());
+    second.open(listener_->port());
+
+    std::promise<void> entered;
+    std::promise<void> finish;
+    engine_.during_call = [&entered, done = finish.get_future().share()] {
+        entered.set_value();
+        // bounded, so a start that blocks the server fails the test instead of hanging it
+        done.wait_for(std::chrono::seconds{2});
+    };
+    first.send(R"({"jsonrpc": "2.0", "id": 5, "method": "recording.start"})");
+    ASSERT_EQ(entered.get_future().wait_for(std::chrono::seconds{5}), std::future_status::ready);
+
+    const auto asked = std::chrono::steady_clock::now();
+    second.send(R"({"jsonrpc": "2.0", "id": 6, "method": "engine.status"})");
+    EXPECT_EQ(json::parse(second.read()).at("id"), 6);
+    EXPECT_LT(std::chrono::steady_clock::now() - asked, std::chrono::seconds{1});
+
+    finish.set_value();
+    EXPECT_EQ(json::parse(first.read()).at("id"), 5);
 }
 
 // guards against: a command that answers only the client that sent it, with the engine's call
