@@ -55,6 +55,10 @@ public:
     // none left (x264 is last), leaving the current one. no output may be using the encoder
     bool use_next_video_encoder();
 
+    // asks the running video encoder to make its next frame a keyframe, where it can (see
+    // makes_keyframe_on_update); returns at once
+    void request_keyframe();
+
     // the encoders, for outputs to use
     obs_encoder* video() const;
     obs_encoder* audio() const;

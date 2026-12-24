@@ -2,7 +2,10 @@
 
 #include "interactive_desktop.hpp"
 #include "log_capture.hpp"
+#include "obs/encoder_choice.hpp"
+#include "obs/encoder_set.hpp"
 #include "obs/libobs_output.hpp"
+#include "obs/mp4_duration.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
 #include "recording_listener.hpp"
@@ -477,6 +480,44 @@ TEST(ObsEngineLiveTest, RecordsWhileTheReplayBufferIsArmed)
     ASSERT_EQ(listener.recordings().size(), 1u);
     EXPECT_TRUE(looks_like_mp4(listener.recordings()[0].first.path));
     EXPECT_EQ(listener.recordings()[0].second, StopReason::requested);
+}
+
+// guards against: a recording that misses its start, up to 2 s, because the encoder the buffer
+// already runs is between two keyframes and a file can only begin at one
+// expected: each file holds nearly all of the time between the start and the stop, wherever in the
+// 2 s the start falls, and a clip saved afterwards is still whole
+// how: arm the buffer, make 1 s recordings that start at different points of the 2 s, read the
+// length of the footage from the files, then save a clip. skipped on an encoder that can't be asked
+// for a keyframe
+TEST(ObsEngineLiveTest, ARecordingStartsAtOnceWhileTheBufferIsArmed)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path() / "clips";
+    ObsEngineSettings engine_settings;
+    engine_settings.recordings_directory = folder.path() / "recordings";
+    const ObsContext context{VideoSettings{}};
+    if (const sentiment::obs::EncoderSet encoders{context};
+        !sentiment::obs::makes_keyframe_on_update(encoders.video_encoder_id())) {
+        GTEST_SKIP() << encoders.video_encoder_id() << " makes keyframes only at its own pace";
+    }
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+    for (std::size_t i = 0; i < 4; ++i) {
+        std::this_thread::sleep_for(700ms);
+        engine.start_recording();
+        std::this_thread::sleep_for(1s);
+        engine.stop_recording();
+        ASSERT_TRUE(wait_for([&] { return listener.recordings().size() == i + 1; }));
+        const auto footage = sentiment::obs::read_mp4_duration(listener.recordings()[i].first.path);
+        EXPECT_GT(footage.value_or(0ms), 800ms) << "recording " << i;
+    }
+    engine.save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+    ASSERT_EQ(listener.clips().size(), 1u);
+    EXPECT_GT(listener.clips()[0].duration, 6s);
 }
 
 // guards against: a recording outliving the engine, leaking past libobs's shutdown, or never being

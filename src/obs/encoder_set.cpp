@@ -86,6 +86,14 @@ bool EncoderSet::use_next_video_encoder()
     return false;
 }
 
+// applies the settings it already has. libobs does it on the encoder's thread before the next frame
+void EncoderSet::request_keyframe()
+{
+    if (makes_keyframe_on_update(video_encoder_id())) {
+        obs_encoder_update(video_.get(), nullptr);
+    }
+}
+
 // the video encoder, for outputs
 obs_encoder* EncoderSet::video() const
 {

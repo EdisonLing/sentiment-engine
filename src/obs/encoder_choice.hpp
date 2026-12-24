@@ -27,4 +27,8 @@ enum class EncoderVendor {
 std::vector<std::string_view> video_encoder_candidates(std::span<const std::string> available,
                                                        std::span<const EncoderVendor> disabled = {});
 
+// whether libobs's encoder with this id makes its next frame a keyframe when its settings are
+// applied again while it runs. libobs has no other way to ask for one
+bool makes_keyframe_on_update(std::string_view id);
+
 } // namespace sentiment::obs
