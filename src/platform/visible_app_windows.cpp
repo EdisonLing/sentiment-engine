@@ -122,7 +122,7 @@ bool is_app_window(HWND window)
     return name != L"Progman" && name != L"WorkerW" && name != L"Shell_TrayWnd" && name != L"Shell_SecondaryTrayWnd";
 }
 
-// one of ours: the launcher, the tools or the app
+// one of our own programs, which a clip is never named after
 bool is_sentiment(const std::filesystem::path& program)
 {
     std::wstring name = program.stem().wstring();
