@@ -32,6 +32,8 @@
 *.la
 *.a
 *.lib
+# a license text, not a library
+!packaging/licenses/**/COPYING.LIB
 
 # Executables
 *.exe

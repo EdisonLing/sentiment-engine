@@ -34,11 +34,11 @@ the current version is 0.3.0: clipping and recording work, run from the tray. th
 not done yet:
 - [ ] launcher: open the clips folder, settings for the overlay
 - [ ] later: separate audio tracks, per-app audio, microphone cleanup
-- [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
+- [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
 - [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
 - [ ] listing clips and clip details for apps, clip naming, save sound
 - [ ] changing settings without restarting; an output size that follows the monitor
-- [ ] benchmarks of capture limits (4K, high frame rates); CI
+- [ ] benchmarks of capture limits (4K, high frame rates)
 - [ ] Linux and macOS
 
 ## Architecture
@@ -47,7 +47,7 @@ not done yet:
 `main`, engine startup/shutdown, config load, logging, single-instance guard, auto-arm buffer from config
 
 ### IPC Server
-websocket listen, auth/token, JSON-RPC 2.0 request/response, event push to the app ([protocol](docs/protocol.md))
+websocket listen, auth/token, JSON-RPC 2.0 request/response, event push to clients ([protocol](docs/protocol.md))
 
 binds port 0 (OS picks a free port) and writes the port + token to a per-user discovery file the client reads (%LOCALAPPDATA%\Sentiment\engine.json, engine-dev.json for dev builds)
 

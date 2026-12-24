@@ -28,6 +28,8 @@ $required = @(
     'LICENSE', 'README.txt', 'SOURCE.txt', 'THIRD-PARTY-NOTICES.txt',
     'licenses/GPL-2.0.txt', 'licenses/GPL-3.0.txt', 'licenses/LGPL-2.1.txt', 'licenses/LGPL-3.0.txt',
     'licenses/obs-deps/FFmpeg/COPYING.GPLv2', 'licenses/obs-deps/x264/COPYING', 'licenses/obs-studio/COPYING',
+    # its .LIB is easily taken for a library and left out of git
+    'licenses/obs-studio/w32-pthreads/COPYING.LIB',
     'bin/64bit/sentiment-launcher.exe', 'bin/64bit/sentiment-engine.exe', 'bin/64bit/sentiment-overlay.exe',
     'bin/64bit/sentiment-ctl.exe', 'bin/64bit/obs.dll', 'bin/64bit/obs-ffmpeg-mux.exe',
     # libobs starts these to ask the hardware encoders what they can do

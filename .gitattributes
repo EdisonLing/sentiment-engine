@@ -1,0 +1,3 @@
+# files are stored and checked out as they are, whatever git's autocrlf is set to: GitHub's runners
+# would otherwise put CRLF line endings into the packages
+* -text

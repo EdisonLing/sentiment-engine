@@ -26,6 +26,25 @@ tests live in `tests/`, add the `.cpp` to its layer's `sentiment_add_layer_tests
 
 don't write a `main`: the function links the shared one, which makes crashes and failed assertions print instead of opening a dialog
 
+### Memory checks
+the same tests, built with AddressSanitizer: a read or write outside its memory, or after it was freed, stops the test with a report. the build is separate, in `build-asan`
+```
+cmake --preset asan
+cmake --build --preset asan
+ctest --preset asan -LE live
+```
+it doesn't look for leaks (AddressSanitizer can't on Windows)
+
+### Code analysis
+MSVC's `/analyze` and clang-tidy read the engine's code while building it, in `build-analyze`. a finding fails the build; `-k 0` goes on to show the others
+```
+cmake --preset analyze
+cmake --build --preset analyze -- -k 0
+```
+`.clang-tidy` lists the checks and why some are off. fix a finding, or, when it is wrong, put `// NOLINTNEXTLINE(<check>): <why>` above the line. the tests aren't analyzed: GoogleTest's macros set the checks off
+
+both run on GitHub for every push ([docs/development/ci.md](docs/development/ci.md))
+
 how the suite is put together and why: [docs/development/testing.md](docs/development/testing.md)
 
 ### Test helpers
@@ -56,4 +75,4 @@ testing pyramid: mostly fast unit tests, fewer integration tests, a handful of e
 | Performance | speed/memory, fails on regressions | SaveClip latency, encode throughput (Google Benchmark) |
 | Fuzz | random/malformed input against parsers | JSON command parser (every message is untrusted) |
 
-planned alongside: AddressSanitizer, static analysis (clang-tidy, MSVC `/analyze`), CI running everything on every push
+alongside: AddressSanitizer, static analysis (clang-tidy, MSVC `/analyze`), CI running everything but the live tests on every push

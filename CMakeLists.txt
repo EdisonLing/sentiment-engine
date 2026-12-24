@@ -12,6 +12,8 @@ if(NOT WIN32)
 endif()
 
 option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
+option(SENTIMENT_ASAN "Build with AddressSanitizer, to find memory errors while the tests run" OFF)
+option(SENTIMENT_ANALYZE "Check our code with MSVC's /analyze and clang-tidy while building" OFF)
 
 # what is built is shared with other people, so it carries no folder names from this PC: file
 # names in assertions start below the project folder, and a program names its .pdb by file name
@@ -20,6 +22,26 @@ if(MSVC)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/" sentiment_native_source_dir)
     add_compile_options("/d1trimfile:${sentiment_native_source_dir}")
     add_link_options("/PDBALTPATH:%_PDB%")
+endif()
+
+if(SENTIMENT_ASAN)
+    # the runtime checks of a Debug build can't be combined with AddressSanitizer
+    string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+    add_compile_options(/fsanitize=address)
+    # vcpkg's libraries are built without it, and the two kinds of containers can't be linked together
+    add_compile_definitions(_DISABLE_STRING_ANNOTATION _DISABLE_VECTOR_ANNOTATION)
+    add_link_options(/INCREMENTAL:NO)
+endif()
+
+if(SENTIMENT_ANALYZE)
+    # only our own code: the headers of libraries count as external. every warning is an error,
+    # so a finding fails the build
+    add_compile_options(/analyze /analyze:external- /WX)
+    find_program(SENTIMENT_CLANG_TIDY clang-tidy REQUIRED
+        HINTS "$ENV{VCINSTALLDIR}/Tools/Llvm/x64/bin")
+    set(CMAKE_CXX_CLANG_TIDY "${SENTIMENT_CLANG_TIDY}")
+    # nothing here uses modules, and looking for them slows the build down
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 endif()
 
 find_package(boost_beast CONFIG REQUIRED)

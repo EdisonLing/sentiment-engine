@@ -318,6 +318,7 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             for (const char* candidate : kKeys) {
                 known += (known.empty() ? "" : ", ") + std::string{candidate};
             }
+            // NOLINTNEXTLINE(performance-inefficient-string-concatenation): thrown once, it ends the loop
             throw ConfigError{"unknown key \"" + name + "\" (the keys are " + known + ")"};
         }
     }
