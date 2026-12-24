@@ -5,6 +5,9 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Added
 - `clip.list`, which lists the clips in the clip folder with their path, length and date (`sentiment-ctl clips`)
+- the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it
+- **Open clips folder** in the tray menu
+- the running launcher applies overlay settings that another program saves in `launcher-config.json`
 
 ### Changed
 - clips are named after the game or app being recorded and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4` (`Desktop__...` when there is none), instead of only the time. recordings keep their names
