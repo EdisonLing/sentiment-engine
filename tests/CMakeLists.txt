@@ -76,6 +76,7 @@ sentiment_add_layer_tests(platform
         process_test.cpp
         program_log_test.cpp
         secure_random_test.cpp
+        sound_player_test.cpp
         visible_app_test.cpp
     LIBRARIES
         sentiment-platform
@@ -122,6 +123,7 @@ sentiment_add_layer_tests(ctl
 
 sentiment_add_layer_tests(app
     SOURCES
+        clip_sound_listener_test.cpp
         console_listener_test.cpp
     LIBRARIES
         sentiment-app

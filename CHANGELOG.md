@@ -8,11 +8,15 @@ what changed for users and client authors in each version. versions are `major.m
 - the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it
 - **Open clips folder** in the tray menu
 - the running launcher applies overlay settings that another program saves in `launcher-config.json`
+- a `separate_audio_tracks` setting; set it to `false` for one track with desktop audio and microphone mixed
+- optional noise reduction for the microphone (`microphone_noise_reduction`), off by default
+- an optional sound when a clip is saved (`save_sound`: `chime`, `pop`, `bell` or `shutter`), off by default. it is kept out of clips; while it is on, the default desktop audio records every output device, not only the default one
 
 ### Changed
 - clips are named after the game or app being recorded and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4` (`Desktop__...` when there is none), instead of only the time. recordings keep their names
 - arming the buffer and starting a recording no longer hold up other clients' commands. a client that sends more commands before a start's reply may get their replies first ([protocol](docs/protocol.md#messages))
 - `engine.shutdown` (and `sentiment-ctl stop`) is refused with `10001` while a recording is starting or running, and waits for a clip being saved, whose event still reaches the clients
+- clips and recordings have desktop audio and microphone as two audio tracks, so each can be turned up, down or off afterwards. many players and sites play only the first track, desktop audio
 
 ### Fixed
 - a recording started while the replay buffer was armed missed up to its first 2 seconds, and a very short one could have no video. fixed for AMD and NVIDIA encoders; with Intel's and the software one the start can still be missing

@@ -4,17 +4,20 @@
 
 extern "C" {
 #include <libavformat/avformat.h>
+#include <libavutil/dict.h>
 #include <libavutil/error.h>
 }
 
 #include <obs.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace sentiment::obs {
 
@@ -79,22 +82,32 @@ InputPtr open_input(const std::filesystem::path& path)
     return input;
 }
 
-// writes every packet of the audio stream to the file as the only track of an M4A, and returns how
-// many packets it wrote
-int write_audio_track(AVFormatContext* input, int audio_index, const std::filesystem::path& file)
+// writes every packet of the audio streams to the file as the tracks of an M4A, in the same order
+// and with their titles, and returns how many packets it wrote
+int write_audio_tracks(AVFormatContext* input, const std::vector<int>& audio_streams, const std::filesystem::path& file)
 {
     AVFormatContext* raw = nullptr;
     check(avformat_alloc_output_context2(&raw, nullptr, "ipod", utf8(file).c_str()), "can't create the M4A");
     OutputPtr output{raw};
 
-    const AVStream* source = input->streams[audio_index];
-    AVStream* track = avformat_new_stream(output.get(), nullptr);
-    if (!track) {
-        throw std::runtime_error{"can't add the audio track to the M4A"};
+    // the track of each input stream, empty for one that isn't copied
+    std::vector<AVStream*> tracks(input->nb_streams);
+    for (const int index : audio_streams) {
+        const AVStream* source = input->streams[index];
+        AVStream* track = avformat_new_stream(output.get(), nullptr);
+        if (!track) {
+            throw std::runtime_error{"can't add an audio track to the M4A"};
+        }
+        check(avcodec_parameters_copy(track->codecpar, source->codecpar), "can't copy the audio parameters");
+        // FFmpeg reads a track's title from an MP4 as "name", and has no such field when it writes an
+        // M4A, where the handler's name says what the track is
+        if (const AVDictionaryEntry* title = av_dict_get(source->metadata, "name", nullptr, 0)) {
+            check(av_dict_set(&track->metadata, "handler_name", title->value, 0), "can't copy the audio track's title");
+        }
+        // the container picks its own tag for the codec
+        track->codecpar->codec_tag = 0;
+        tracks[index] = track;
     }
-    check(avcodec_parameters_copy(track->codecpar, source->codecpar), "can't copy the audio parameters");
-    // the container picks its own tag for the codec
-    track->codecpar->codec_tag = 0;
 
     check(avio_open(&output->pb, utf8(file).c_str(), AVIO_FLAG_WRITE), "can't open the M4A for writing");
     check(avformat_write_header(output.get(), nullptr), "can't write the M4A's header");
@@ -106,8 +119,8 @@ int write_audio_track(AVFormatContext* input, int audio_index, const std::filesy
     int written = 0;
     int result = 0;
     while ((result = av_read_frame(input, packet.get())) >= 0) {
-        if (packet->stream_index == audio_index) {
-            av_packet_rescale_ts(packet.get(), source->time_base, track->time_base);
+        if (const AVStream* track = tracks.at(packet->stream_index)) {
+            av_packet_rescale_ts(packet.get(), input->streams[packet->stream_index]->time_base, track->time_base);
             packet->stream_index = track->index;
             packet->pos = -1;
             check(av_interleaved_write_frame(output.get(), packet.get()), "can't write an audio packet");
@@ -122,23 +135,25 @@ int write_audio_track(AVFormatContext* input, int audio_index, const std::filesy
     return written;
 }
 
-// the index of the first audio stream, or -1
-int first_audio_stream(const AVFormatContext* input)
+// the indexes of the audio streams, in order
+std::vector<int> audio_stream_indexes(const AVFormatContext* input)
 {
+    std::vector<int> indexes;
     for (unsigned i = 0; i < input->nb_streams; ++i) {
         if (input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
-            return static_cast<int>(i);
+            indexes.push_back(static_cast<int>(i));
         }
     }
-    return -1;
+    return indexes;
 }
 
-// counts the packets of the file's only stream, which must be audio; throws if it isn't
-int count_audio_packets(const std::filesystem::path& path)
+// counts the packets of the file, which must hold this many audio tracks and nothing else; throws
+// if it doesn't
+int count_audio_packets(const std::filesystem::path& path, std::size_t tracks)
 {
     InputPtr input = open_input(path);
-    if (input->nb_streams != 1 || first_audio_stream(input.get()) != 0) {
-        throw std::runtime_error{"the M4A doesn't hold exactly one audio track"};
+    if (input->nb_streams != tracks || audio_stream_indexes(input.get()).size() != tracks) {
+        throw std::runtime_error{"the M4A doesn't hold exactly the audio tracks of the original"};
     }
     const PacketPtr packet{av_packet_alloc()};
     int count = 0;
@@ -160,19 +175,19 @@ int count_audio_packets(const std::filesystem::path& path)
 void extract_audio(const std::filesystem::path& media, const std::filesystem::path& audio)
 {
     InputPtr input = open_input(media);
-    const int audio_index = first_audio_stream(input.get());
-    if (audio_index < 0) {
+    const std::vector<int> audio_streams = audio_stream_indexes(input.get());
+    if (audio_streams.empty()) {
         throw std::runtime_error{"the media file has no audio track"};
     }
 
     std::filesystem::path partial = audio;
     partial += ".part";
     try {
-        const int written = write_audio_track(input.get(), audio_index, partial);
+        const int written = write_audio_tracks(input.get(), audio_streams, partial);
         if (written == 0) {
-            throw std::runtime_error{"the media file's audio track has no packets"};
+            throw std::runtime_error{"the media file's audio has no packets"};
         }
-        if (count_audio_packets(partial) != written) {
+        if (count_audio_packets(partial, audio_streams.size()) != written) {
             throw std::runtime_error{"the M4A doesn't hold every audio packet of the original"};
         }
         std::filesystem::rename(partial, audio);

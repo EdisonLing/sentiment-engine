@@ -2,6 +2,7 @@
 
 #include "obs/obs_context.hpp"
 
+#include "obs/desktop_sound_source.hpp"
 #include "platform/process.hpp"
 
 #include <obs.h>
@@ -45,6 +46,7 @@ constexpr RequiredType kRequiredTypes[] = {
     {"monitor_capture", "source"},
     {"wasapi_output_capture", "source"},
     {"wasapi_input_capture", "source"},
+    {"noise_suppress_filter_v2", "filter"},
 };
 
 // collects the ids a libobs enum function lists
@@ -64,10 +66,14 @@ std::vector<std::string> missing_types()
     const auto outputs = list_types(obs_enum_output_types);
     const auto encoders = list_types(obs_enum_encoder_types);
     const auto sources = list_types(obs_enum_input_types);
+    const auto filters = list_types(obs_enum_filter_types);
 
     std::vector<std::string> missing;
     for (const RequiredType& type : kRequiredTypes) {
-        const auto& known = type.kind == "output" ? outputs : type.kind == "encoder" ? encoders : sources;
+        const auto& known = type.kind == "output"    ? outputs
+                            : type.kind == "encoder" ? encoders
+                            : type.kind == "filter"  ? filters
+                                                     : sources;
         if (!known.contains(type.id)) {
             missing.push_back(std::string{type.id} + " (" + std::string{type.kind} + ")");
         }
@@ -150,6 +156,7 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
         g_plugins_loaded = true;
         obs_load_core_modules();
         obs_post_load_modules();
+        register_desktop_sound_source();
 
         if (const auto missing = missing_types(); !missing.empty()) {
             std::string names;

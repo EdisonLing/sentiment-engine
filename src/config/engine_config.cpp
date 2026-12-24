@@ -28,9 +28,10 @@ namespace {
 // the keys of the file, in the order they are written
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
-    "audio_bitrate_kbps",   "output_width",         "output_height",         "fps",
-    "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "missing_video",
+    "audio_bitrate_kbps",   "separate_audio_tracks", "output_width",         "output_height",         "fps",
+    "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "microphone_noise_reduction", "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
+    "save_sound",
 };
 
 // the longest replay buffer: it is held in memory, and a clip can't be longer than it
@@ -156,6 +157,9 @@ std::vector<obs::EncoderVendor> read_vendors(const char* key, const json::value&
 // the names of the vendors, in the order of the enum
 constexpr const char* kVendorNames[] = {"nvidia", "amd", "intel"};
 
+// the names of the save sounds, in the order of the enum
+constexpr const char* kSaveSoundNames[] = {"off", "chime", "pop", "bell", "shutter"};
+
 // the json for the config, every key in order
 json::object config_to_json(const EngineConfig& config)
 {
@@ -169,6 +173,7 @@ json::object config_to_json(const EngineConfig& config)
     object["buffer_length_seconds"] = config.libobs.buffer_length.count();
     object["video_bitrate_kbps"] = config.libobs.encoder.video_bitrate_kbps;
     object["audio_bitrate_kbps"] = config.libobs.encoder.audio_bitrate_kbps;
+    object["separate_audio_tracks"] = config.libobs.encoder.separate_audio_tracks;
     object["output_width"] = config.video.width;
     object["output_height"] = config.video.height;
     object["fps"] = config.video.fps;
@@ -176,12 +181,14 @@ json::object config_to_json(const EngineConfig& config)
     object["monitor_id"] = config.libobs.capture.monitor_id;
     object["desktop_audio_device_id"] = config.libobs.capture.desktop_audio_device_id;
     object["microphone_device_id"] = config.libobs.capture.microphone_device_id;
+    object["microphone_noise_reduction"] = config.libobs.capture.microphone_noise_reduction;
     object["missing_video"] = config.libobs.capture.missing_video == obs::MissingVideo::fail ? "fail" : "black_video";
     object["black_video_files"] =
         config.libobs.capture.black_video_files == obs::BlackVideoFiles::keep ? "keep" : "extract_audio";
     object["disabled_encoder_vendors"] = std::move(vendors);
     object["auto_arm"] = config.auto_arm;
     object["save_clip_hotkey"] = config.save_clip_hotkey;
+    object["save_sound"] = kSaveSoundNames[static_cast<std::size_t>(config.save_sound)];
     return object;
 }
 
@@ -281,6 +288,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
         } else if (name == "audio_bitrate_kbps") {
             config.libobs.encoder.audio_bitrate_kbps =
                 static_cast<std::uint32_t>(read_number("audio_bitrate_kbps", value, 1, kMaxBitrateKbps));
+        } else if (name == "separate_audio_tracks") {
+            config.libobs.encoder.separate_audio_tracks = read_bool("separate_audio_tracks", value);
         } else if (name == "output_width") {
             config.video.width = static_cast<std::uint32_t>(read_even("output_width", value, kMaxOutputWidth));
         } else if (name == "output_height") {
@@ -296,6 +305,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             config.libobs.capture.desktop_audio_device_id = read_string("desktop_audio_device_id", value);
         } else if (name == "microphone_device_id") {
             config.libobs.capture.microphone_device_id = read_string("microphone_device_id", value);
+        } else if (name == "microphone_noise_reduction") {
+            config.libobs.capture.microphone_noise_reduction = read_bool("microphone_noise_reduction", value);
         } else if (name == "missing_video") {
             config.libobs.capture.missing_video =
                 static_cast<obs::MissingVideo>(read_choice("missing_video", value, {"fail", "black_video"}));
@@ -313,6 +324,9 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             } catch (const std::invalid_argument& problem) {
                 fail("save_clip_hotkey", problem.what());
             }
+        } else if (name == "save_sound") {
+            config.save_sound = static_cast<core::SaveSound>(
+                read_choice("save_sound", value, {"off", "chime", "pop", "bell", "shutter"}));
         } else {
             std::string known;
             for (const char* candidate : kKeys) {

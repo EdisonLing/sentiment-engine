@@ -20,14 +20,21 @@ struct TestMedia {
 // the payload of audio packet number index of the track, so a test can tell packets apart
 std::string test_audio_payload(int track, int index);
 
+// the title write_test_media gives the audio track
+std::string test_audio_title(int track);
+
 // writes an MP4 with the tracks the spec asks for; throws std::runtime_error if FFmpeg can't
 void write_test_media(const std::filesystem::path& path, const TestMedia& media);
 
-// the payloads of every packet of the first audio track of the file, in order, and the number of
-// audio tracks and of all tracks in it
+// one audio track of a file: its title and the payloads of its packets, in order
+struct AudioTrackContents {
+    std::string title;
+    std::vector<std::string> packets;
+};
+
+// the audio tracks of a file, in order, and the number of all its tracks
 struct MediaContents {
-    std::vector<std::string> first_audio_packets;
-    int audio_tracks = 0;
+    std::vector<AudioTrackContents> audio;
     int tracks = 0;
 };
 MediaContents read_media_contents(const std::filesystem::path& path);

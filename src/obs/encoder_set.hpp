@@ -19,7 +19,11 @@ class ObsContext;
 // what the encoders produce
 struct EncoderSettings {
     std::uint32_t video_bitrate_kbps = 8000;
+    // of each audio track
     std::uint32_t audio_bitrate_kbps = 160;
+    // desktop audio and microphone as two tracks, so each can be changed later; false for one track
+    // with both mixed
+    bool separate_audio_tracks = true;
     // hardware encoders never to use, e.g. when one keeps failing on this PC
     std::vector<EncoderVendor> disabled_vendors;
 };
@@ -31,7 +35,7 @@ struct EncoderRelease {
 
 using EncoderPtr = std::unique_ptr<obs_encoder, EncoderRelease>;
 
-// the H.264 video encoder and the AAC audio encoder, shared by the replay buffer and recordings
+// the H.264 video encoder and an AAC encoder for each audio track, shared by the replay buffer and recordings
 // so their frames are encoded once. the video encoder is the best one libobs offers (see
 // video_encoder_candidates); creating one doesn't prove it works, so use_next_video_encoder lets
 // the engine step down to the next when starting an output with it fails
@@ -59,9 +63,12 @@ public:
     // makes_keyframe_on_update); returns at once
     void request_keyframe();
 
-    // the encoders, for outputs to use
+    // the video encoder, for outputs to use
     obs_encoder* video() const;
-    obs_encoder* audio() const;
+
+    // the audio encoders, one for each track of a file and in that order: desktop audio and
+    // microphone, or the one mix of both
+    std::vector<obs_encoder*> audio() const;
 
 private:
     // creates and connects a video encoder with the given id; empty if libobs refuses
@@ -72,7 +79,7 @@ private:
     std::vector<std::string_view> candidates_;
     std::size_t current_ = 0;
     EncoderPtr video_;
-    EncoderPtr audio_;
+    std::vector<EncoderPtr> audio_;
 };
 
 } // namespace sentiment::obs

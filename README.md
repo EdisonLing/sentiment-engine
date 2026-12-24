@@ -6,8 +6,9 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 ## Features
 - replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default), named after the game or app
 - normal recordings, alongside the buffer, from one capture and one encode
-- one monitor with desktop audio and microphone (devices chosen from the tray), scaled to the output size and frame rate you choose
+- one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed, with optional noise reduction), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
+- an optional sound when a clip is saved, which stays out of the clips (`save_sound`)
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
 - [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, sets the overlay's corner and when its dot shows, opens the clips folder, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
@@ -32,9 +33,8 @@ the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves
 the current version is 0.3.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
 
 not done yet:
-- [ ] later: separate audio tracks, per-app audio, microphone cleanup
+- [ ] later: per-app audio
 - [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
-- [ ] save sound
 - [ ] changing settings without restarting; an output size that follows the monitor
 - [ ] benchmarks of capture limits (4K, high frame rates)
 - [ ] Linux and macOS
@@ -79,7 +79,7 @@ stops and clip saves are async (they finish in a listener event, as libobs finis
 Implements facade/primitives from EIL (leaving room for different paths). The first implementation is `obs::ObsEngine` on libobs (capture sources, shared encoders with hardware-to-software fallback, replay buffer and recording outputs), described in [the libobs engine](docs/architecture/obs-engine.md). Other recording engines can plug in behind the same interface.
 
 #### Media / Output Component
-Where clips land on disk and what is reported about them: today clips named after the app being recorded, the path and length in `clip.saved`, and a notice in the overlay. more metadata and a save sound are planned
+Where clips land on disk and what is reported about them: today clips named after the app being recorded, the path and length in `clip.saved`, a notice in the overlay and an optional sound. more metadata is planned
 
 ---
 

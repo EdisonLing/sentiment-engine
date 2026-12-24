@@ -132,6 +132,7 @@ add_library(sentiment-platform STATIC
     src/platform/process_windows.cpp
     src/platform/program_log.cpp
     src/platform/secure_random_windows.cpp
+    src/platform/sound_player_windows.cpp
     src/platform/visible_app_windows.cpp
 )
 
@@ -141,9 +142,10 @@ target_compile_features(sentiment-platform PUBLIC cxx_std_20)
 
 target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt dwmapi ole32 shell32 user32 version)
+target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt dwmapi ole32 shell32 user32 version winmm)
 
 add_library(sentiment-app STATIC
+    src/app/clip_sound_listener.cpp
     src/app/console_listener.cpp
 )
 
@@ -263,6 +265,7 @@ add_library(sentiment-obs STATIC
     src/obs/clip_folder.cpp
     src/obs/clip_name.cpp
     src/obs/clip_save_lifecycle.cpp
+    src/obs/desktop_sound_source.cpp
     src/obs/encoder_choice.cpp
     src/obs/monitor_choice.cpp
     src/obs/encoder_set.cpp
@@ -284,7 +287,7 @@ target_include_directories(sentiment-obs PUBLIC src)
 
 target_compile_features(sentiment-obs PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs ffmpeg::avformat ffmpeg::avcodec ffmpeg::avutil sentiment-platform)
+target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs ffmpeg::avformat ffmpeg::avcodec ffmpeg::avutil sentiment-platform mmdevapi ole32)
 
 # the manifest makes the engine DPI aware, which libobs's screen capture needs; MSVC embeds it
 add_executable(sentiment-engine
