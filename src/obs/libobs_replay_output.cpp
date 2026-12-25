@@ -12,13 +12,13 @@ namespace sentiment::obs {
 
 namespace {
 
-// the replay_buffer output keeps this many seconds, and writes clips in the directory
-DataPtr make_output_settings(const LibobsSettings& settings)
+// the replay_buffer output keeps the pipeline's length of footage, and writes clips in its directory
+DataPtr make_output_settings(CapturePipeline& pipeline)
 {
     DataPtr data{obs_data_create()};
-    obs_data_set_string(data.get(), "directory", to_utf8(settings.clip_directory).c_str());
+    obs_data_set_string(data.get(), "directory", to_utf8(pipeline.clip_directory).c_str());
     obs_data_set_string(data.get(), "extension", "mp4");
-    obs_data_set_int(data.get(), "max_time_sec", settings.buffer_length.count());
+    obs_data_set_int(data.get(), "max_time_sec", pipeline.buffer_length().count());
     // 0 is no size limit: the length bounds the buffer, and libobs's default limit of 500 MB would
     // cut a long buffer short at a high bitrate
     obs_data_set_int(data.get(), "max_size_mb", 0);
@@ -27,10 +27,9 @@ DataPtr make_output_settings(const LibobsSettings& settings)
 
 } // namespace
 
-LibobsReplayOutput::LibobsReplayOutput(std::shared_ptr<CapturePipeline> pipeline, const LibobsSettings& settings,
-                                       ReplayOutputEvents events)
+LibobsReplayOutput::LibobsReplayOutput(const std::shared_ptr<CapturePipeline>& pipeline, ReplayOutputEvents events)
     : events_{std::move(events)}
-    , handle_{std::move(pipeline), "replay_buffer", "sentiment replay buffer", make_output_settings(settings).get(),
+    , handle_{pipeline, "replay_buffer", "sentiment replay buffer", make_output_settings(*pipeline).get(),
               [this](int code) { events_.stopped(code); }}
 {
     signal_handler_connect(obs_output_get_signal_handler(handle_.get()), "saved", &LibobsReplayOutput::on_saved_signal,
@@ -64,6 +63,13 @@ void LibobsReplayOutput::save(const std::string& app_name)
     calldata_t params{};
     proc_handler_call(obs_output_get_proc_handler(handle_.get()), "save", &params);
     calldata_free(&params);
+}
+
+// like the name's format, libobs reads the directory when it begins to write a clip
+void LibobsReplayOutput::set_clip_directory(const std::filesystem::path& directory)
+{
+    const DataPtr settings{obs_output_get_settings(handle_.get())};
+    obs_data_set_string(settings.get(), "directory", to_utf8(directory).c_str());
 }
 
 // the clip's path is read from the output as libobs finishes writing it

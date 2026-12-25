@@ -55,9 +55,11 @@ struct FakeReplayControl : FakeOutputControl {
     // how many saves were asked for
     std::atomic<int> saves = 0;
 
-    // the app the last save was named after, and the events of the newest output
+    // the app the last save was named after, the clip folder below, and the events of the newest output
     std::mutex mutex;
     std::string last_app;
+    // where the newest output was last told to save clips
+    std::filesystem::path clip_directory;
     std::optional<sentiment::obs::ReplayOutputEvents> events;
 
     // reports a stop of the newest output

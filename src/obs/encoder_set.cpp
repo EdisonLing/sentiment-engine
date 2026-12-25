@@ -108,6 +108,16 @@ void EncoderSet::request_keyframe()
     }
 }
 
+// libobs applies it on the encoder's thread before the next frame, or when the encoder starts
+void EncoderSet::set_video_bitrate(std::uint32_t kbps)
+{
+    settings_.video_bitrate_kbps = kbps;
+    obs_data_t* changed = obs_data_create();
+    obs_data_set_int(changed, "bitrate", kbps);
+    obs_encoder_update(video_.get(), changed);
+    obs_data_release(changed);
+}
+
 // the video encoder, for outputs
 obs_encoder* EncoderSet::video() const
 {

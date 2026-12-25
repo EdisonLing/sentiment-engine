@@ -116,7 +116,7 @@ int main()
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
-        const sentiment::obs::ObsContext obs_context{config.video};
+        sentiment::obs::ObsContext obs_context{config.video};
         std::cout << "video: " << config.video.width << "x" << config.video.height << " at " << config.video.fps
                   << " fps" << std::endl;
         const std::vector<std::string> monitors = sentiment::obs::monitor_names();

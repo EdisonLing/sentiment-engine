@@ -54,14 +54,12 @@ std::vector<MonitorEntry> monitor_entries()
     return entries;
 }
 
-// puts the source in a new scene that scales it to fit the video canvas, keeping its aspect ratio
-// and centering it, so a monitor of any size shows whole instead of cropped to the canvas's corner
-ScenePtr scene_fitting_canvas(obs_source* source)
+// scales the scene item to fit the video canvas, keeping its aspect ratio and centering it, so a
+// monitor of any size shows whole instead of cropped to the canvas's corner
+void fit_item_to_canvas(obs_sceneitem_t* item)
 {
     obs_video_info video{};
     obs_get_video_info(&video);
-    ScenePtr scene{obs_scene_create_private("sentiment scene")};
-    obs_sceneitem_t* item = obs_scene_add(scene.get(), source);
     const vec2 canvas{static_cast<float>(video.base_width), static_cast<float>(video.base_height)};
     const vec2 center{canvas.x / 2, canvas.y / 2};
     obs_sceneitem_set_alignment(item, OBS_ALIGN_CENTER);
@@ -69,6 +67,13 @@ ScenePtr scene_fitting_canvas(obs_source* source)
     obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
     obs_sceneitem_set_bounds(item, &canvas);
     obs_sceneitem_set_pos(item, &center);
+}
+
+// puts the source in a new scene that fits it to the video canvas
+ScenePtr scene_fitting_canvas(obs_source* source)
+{
+    ScenePtr scene{obs_scene_create_private("sentiment scene")};
+    fit_item_to_canvas(obs_scene_add(scene.get(), source));
     return scene;
 }
 
@@ -88,6 +93,17 @@ SourcePtr create_source(const char* type, const char* name, const char* setting,
         throw std::runtime_error{std::string{"libobs can't create a "} + type + " source"};
     }
     return source;
+}
+
+// the name of the microphone's noise filter, by which it is found again
+constexpr const char* kNoiseFilterName = "sentiment noise reduction";
+
+// puts the noise filter on the microphone's source, which keeps its own reference to it. RNNoise is
+// the method libobs offers that is trained on voices
+void add_noise_filter(obs_source* microphone)
+{
+    const SourcePtr filter = create_source("noise_suppress_filter_v2", kNoiseFilterName, "method", "rnnoise");
+    obs_source_filter_add(microphone, filter.get());
 }
 
 // which of Windows's devices a kind of sound comes from
@@ -217,7 +233,7 @@ const char* CaptureSources::audio_source_type(core::AudioKind kind, const std::s
     return exclude_own_sound_ && id == core::kDefaultAudioDevice ? kDesktopSoundSourceId : "wasapi_output_capture";
 }
 
-// RNNoise is the method libobs offers that is trained on voices
+// the noise filter goes with the source, so a new microphone source gets its own
 SourcePtr CaptureSources::create_audio_source(core::AudioKind kind, const std::string& id) const
 {
     const bool desktop = kind == core::AudioKind::desktop;
@@ -226,10 +242,7 @@ SourcePtr CaptureSources::create_audio_source(core::AudioKind kind, const std::s
     obs_source_set_audio_mixers(source.get(),
                                 1u << kCombinedMix | 1u << (desktop ? kDesktopAudioMix : kMicrophoneMix));
     if (!desktop && microphone_noise_reduction_) {
-        // the source keeps its own reference to the filter
-        const SourcePtr filter =
-            create_source("noise_suppress_filter_v2", "sentiment noise reduction", "method", "rnnoise");
-        obs_source_filter_add(source.get(), filter.get());
+        add_noise_filter(source.get());
     }
     return source;
 }
@@ -280,6 +293,54 @@ bool CaptureSources::select_audio_device(core::AudioKind kind, const std::string
     }
     point_audio(kind, id);
     return true;
+}
+
+// a microphone that is off gets the filter when it is turned on
+void CaptureSources::set_noise_reduction(bool on)
+{
+    const std::lock_guard lock{audio_mutex_};
+    if (on == microphone_noise_reduction_) {
+        return;
+    }
+    if (microphone_.source) {
+        if (on) {
+            add_noise_filter(microphone_.source.get());
+        } else if (const SourcePtr filter{
+                       obs_source_get_filter_by_name(microphone_.source.get(), kNoiseFilterName)}) {
+            obs_source_filter_remove(microphone_.source.get(), filter.get());
+        }
+    }
+    microphone_noise_reduction_ = on;
+}
+
+// only the default device's source depends on it, and pointing at the same id swaps that source
+void CaptureSources::set_exclude_own_sound(bool exclude)
+{
+    const std::lock_guard lock{audio_mutex_};
+    const bool before = std::exchange(exclude_own_sound_, exclude);
+    if (exclude == before || desktop_audio_.device_id != core::kDefaultAudioDevice) {
+        return;
+    }
+    try {
+        point_audio(core::AudioKind::desktop, desktop_audio_.device_id);
+    } catch (...) {
+        exclude_own_sound_ = before;
+        throw;
+    }
+}
+
+// the scene holds the monitor alone
+void CaptureSources::fit_to_canvas()
+{
+    if (scene_) {
+        obs_scene_enum_items(
+            scene_.get(),
+            [](obs_scene_t*, obs_sceneitem_t* item, void*) {
+                fit_item_to_canvas(item);
+                return true;
+            },
+            nullptr);
+    }
 }
 
 // whether a monitor is captured

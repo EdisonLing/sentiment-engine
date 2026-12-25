@@ -107,6 +107,18 @@ struct RecordingInfo {
     std::chrono::milliseconds duration{0};
 };
 
+// what came of restarting the replay buffer to change what it is made with
+struct BufferRestart {
+    // a recording is running, so nothing was done: it is never interrupted
+    bool refused_for_recording = false;
+    // the buffer was armed, and is again without the footage it had
+    bool restarted = false;
+    // why the change couldn't be made; empty if it was
+    std::string change_problem;
+    // why the buffer couldn't be armed again; empty if it was, or wasn't armed before
+    std::string arm_problem;
+};
+
 // why an output stopped
 enum class StopReason {
     // a disarm or stop call, or engine shutdown

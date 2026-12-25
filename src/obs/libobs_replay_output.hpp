@@ -11,8 +11,7 @@ class LibobsReplayOutput final : public ReplayOutput {
 public:
     // creates the output, not started yet, reporting to the events; throws std::runtime_error if
     // libobs can't create it
-    LibobsReplayOutput(std::shared_ptr<CapturePipeline> pipeline, const LibobsSettings& settings,
-                       ReplayOutputEvents events);
+    LibobsReplayOutput(const std::shared_ptr<CapturePipeline>& pipeline, ReplayOutputEvents events);
 
     // destroys the output, which stops it if it still runs and finishes a clip being written. the
     // events keep arriving until it is gone, so that clip is reported
@@ -29,6 +28,9 @@ public:
 
     // asks libobs to save a clip
     void save(const std::string& app_name) override;
+
+    // clips whose writing begins from now on go in the directory
+    void set_clip_directory(const std::filesystem::path& directory) override;
 
 private:
     // the libobs saved signal; data is the output it belongs to

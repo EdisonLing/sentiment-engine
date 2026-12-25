@@ -55,6 +55,10 @@ public:
     // clip_name_format); it ends with the saved event, or never if the save fails (libobs only logs
     // that). never blocks
     virtual void save(const std::string& app_name) = 0;
+
+    // clips are written in this directory from now on, without touching the footage. one that is
+    // being saved goes in either. never blocks
+    virtual void set_clip_directory(const std::filesystem::path& directory) = 0;
 };
 
 // creates a replay output that reports to the events. called once per arm

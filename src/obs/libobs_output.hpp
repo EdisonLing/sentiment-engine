@@ -4,9 +4,11 @@
 
 #include "obs/capture_sources.hpp"
 #include "obs/encoder_set.hpp"
+#include "obs/obs_context.hpp"
 #include "obs/output.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -19,8 +21,6 @@ struct obs_data;
 struct calldata;
 
 namespace sentiment::obs {
-
-class ObsContext;
 
 // what libobs captures, encodes and keeps for the engine's outputs
 struct LibobsSettings {
@@ -35,14 +35,34 @@ struct LibobsSettings {
 // the sources and encoders every output of the engine shares, so the screen is captured and
 // encoded once however many outputs run. outputs must be destroyed before it
 struct CapturePipeline {
-    // captures and encodes with the settings; throws what CaptureSources and EncoderSet throw
-    CapturePipeline(const ObsContext& context, const LibobsSettings& settings);
+    // captures and encodes with the settings; the context must outlive this. throws what
+    // CaptureSources and EncoderSet throw
+    CapturePipeline(ObsContext& context, const LibobsSettings& settings);
 
+    // changes the picture, the encoders and the length of the replay buffer, and only what differs.
+    // no output may exist. throws std::runtime_error if libobs can't, after putting back what was
+    // there before
+    void reconfigure(const VideoSettings& video, const LibobsSettings& settings);
+
+    // changes the video bitrate, also while outputs run
+    void set_video_bitrate(std::uint32_t kbps);
+
+    // how much footage a replay output created from now on keeps
+    std::chrono::seconds buffer_length();
+
+    // sets the picture up
+    ObsContext& obs_context;
+    // where replay outputs write their clips until they are told otherwise
+    const std::filesystem::path clip_directory;
     CaptureSources sources;
-    EncoderSet encoders;
-    // held while an output takes the encoders or the video encoder is replaced, so the two never
-    // overlap
+    // never empty while an output exists; replaced as a whole by reconfigure
+    std::unique_ptr<EncoderSet> encoders;
+    // held while an output takes the encoders or they are changed, so the two never overlap. guards
+    // the buffer length too
     std::mutex encoder_mutex;
+
+private:
+    std::chrono::seconds buffer_length_;
 };
 
 // releases a libobs data object
@@ -99,6 +119,10 @@ private:
 
 // creates the capture pipeline, and returns the factories that make the engine's outputs from it.
 // throws what CapturePipeline throws, e.g. when the monitor is missing and that is not allowed
-OutputFactories make_libobs_output_factories(const ObsContext& context, const LibobsSettings& settings);
+OutputFactories make_libobs_output_factories(ObsContext& context, const LibobsSettings& settings);
+
+// the factories on a pipeline the caller keeps, to change it while the engine runs. the files of
+// black video are treated as the settings say
+OutputFactories make_libobs_output_factories(std::shared_ptr<CapturePipeline> pipeline, BlackVideoFiles black_video_files);
 
 } // namespace sentiment::obs

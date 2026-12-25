@@ -252,6 +252,51 @@ TEST(CaptureSourcesTest, ReducesNoiseOnTheMicrophoneOnly)
     EXPECT_TRUE(filters_of_channel(1).empty());
 }
 
+// guards against: a changed picture size leaving the monitor at the size of the old one, cropped or
+// with bars around it
+// expected: after the picture is set up anew the monitor is fitted to the new size
+// how: capture at one size, change it and read the bounds back from libobs
+TEST(CaptureSourcesTest, FitsTheMonitorToAChangedCanvas)
+{
+    ObsContext context{VideoSettings{1280, 720, 30}};
+    CaptureSources sources{context, CaptureSettings{}};
+    context.reset_video(VideoSettings{1920, 1080, 60});
+    EXPECT_EQ(context.video(), (VideoSettings{1920, 1080, 60}));
+    sources.fit_to_canvas();
+    obs_sceneitem_t* item = monitor_item_on_video_channel();
+    ASSERT_NE(item, nullptr);
+    vec2 bounds{};
+    obs_sceneitem_get_bounds(item, &bounds);
+    vec2 position{};
+    obs_sceneitem_get_pos(item, &position);
+    EXPECT_FLOAT_EQ(bounds.x, 1920.0f);
+    EXPECT_FLOAT_EQ(bounds.y, 1080.0f);
+    EXPECT_FLOAT_EQ(position.x, 960.0f);
+    EXPECT_FLOAT_EQ(position.y, 540.0f);
+}
+
+// guards against: noise reduction that can't be turned on or off while capturing, that is put on
+// twice, or that is forgotten by a microphone that was off when it was changed
+// expected: one filter when on and none when off, also on a microphone turned on afterwards
+// how: read the filters from libobs after each change
+TEST(CaptureSourcesTest, ChangesNoiseReductionWhileCapturing)
+{
+    using sentiment::core::AudioKind;
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    const std::vector<std::string> noise_filter{"noise_suppress_filter_v2"};
+    sources.set_noise_reduction(true);
+    sources.set_noise_reduction(true);
+    EXPECT_EQ(filters_of_channel(2), noise_filter);
+    sources.set_noise_reduction(false);
+    EXPECT_TRUE(filters_of_channel(2).empty());
+
+    sources.select_audio_device(AudioKind::microphone, "");
+    sources.set_noise_reduction(true);
+    sources.select_audio_device(AudioKind::microphone, "default");
+    EXPECT_EQ(filters_of_channel(2), noise_filter);
+}
+
 TEST(CaptureSourcesTest, LeavesTheMicrophoneAsItIsByDefault)
 {
     const ObsContext context{VideoSettings{}};
@@ -309,6 +354,17 @@ TEST(CaptureSourcesTest, CapturesAChosenDeviceItselfWhileLeavingItsOwnSoundOut)
     EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
     sources.select_audio_device(AudioKind::desktop, "default");
     EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
+
+    // and while capturing: only the default device depends on it
+    sources.set_exclude_own_sound(false);
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    sources.set_exclude_own_sound(true);
+    EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
+    EXPECT_EQ(mixes_of_channel(1), 1u << sentiment::obs::kCombinedMix | 1u << sentiment::obs::kDesktopAudioMix);
+    sources.select_audio_device(AudioKind::desktop, "a device");
+    sources.set_exclude_own_sound(false);
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    EXPECT_EQ(sources.audio_device(AudioKind::desktop), "a device");
 }
 
 // guards against: an engine that starts without a screen to capture and later hands the user
@@ -433,6 +489,24 @@ TEST(EncoderSetTest, SteppingDownEndsAtSoftwareAndStaysThere)
     EXPECT_NE(encoders.video(), nullptr);
     EXPECT_FALSE(encoders.use_next_video_encoder());
     EXPECT_EQ(encoders.video_encoder_id(), "obs_x264");
+}
+
+TEST(EncoderSetTest, ChangesTheVideoBitrateAndKeepsItForTheNextEncoder)
+{
+    const ObsContext context{VideoSettings{}};
+    EncoderSet encoders{context};
+    const auto bitrate = [&encoders] {
+        obs_data_t* settings = obs_encoder_get_settings(encoders.video());
+        const auto kbps = obs_data_get_int(settings, "bitrate");
+        obs_data_release(settings);
+        return kbps;
+    };
+    encoders.set_video_bitrate(3000);
+    EXPECT_EQ(bitrate(), 3000);
+    EXPECT_EQ(encoders.settings().video_bitrate_kbps, 3000u);
+    while (encoders.use_next_video_encoder()) {
+        EXPECT_EQ(bitrate(), 3000);
+    }
 }
 
 // guards against: disabling every hardware vendor still leaving a hardware encoder in use

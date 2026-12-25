@@ -134,21 +134,7 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
     }
 
     try {
-        obs_video_info ovi{};
-        ovi.graphics_module = "libobs-d3d11";
-        ovi.fps_num = video.fps;
-        ovi.fps_den = 1;
-        ovi.base_width = ovi.output_width = video.width;
-        ovi.base_height = ovi.output_height = video.height;
-        ovi.output_format = VIDEO_FORMAT_NV12;
-        ovi.colorspace = VIDEO_CS_709;
-        ovi.range = VIDEO_RANGE_PARTIAL;
-        ovi.scale_type = OBS_SCALE_BICUBIC;
-        ovi.gpu_conversion = true;
-        if (const int result = obs_reset_video(&ovi); result != OBS_VIDEO_SUCCESS) {
-            throw std::runtime_error{"libobs video setup failed (code " + std::to_string(result) + ")"};
-        }
-        obs_set_video_levels(kSdrWhiteLevel, kHdrNominalPeakLevel);
+        reset_video(video);
 
         obs_audio_info oai{};
         oai.samples_per_sec = 48000;
@@ -175,6 +161,28 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
         shut_down();
         throw;
     }
+}
+
+// libobs frees the old picture first, so it has none if the new one fails. the levels
+// are set after every reset, as OBS does
+void ObsContext::reset_video(const VideoSettings& video)
+{
+    obs_video_info ovi{};
+    ovi.graphics_module = "libobs-d3d11";
+    ovi.fps_num = video.fps;
+    ovi.fps_den = 1;
+    ovi.base_width = ovi.output_width = video.width;
+    ovi.base_height = ovi.output_height = video.height;
+    ovi.output_format = VIDEO_FORMAT_NV12;
+    ovi.colorspace = VIDEO_CS_709;
+    ovi.range = VIDEO_RANGE_PARTIAL;
+    ovi.scale_type = OBS_SCALE_BICUBIC;
+    ovi.gpu_conversion = true;
+    if (const int result = obs_reset_video(&ovi); result != OBS_VIDEO_SUCCESS) {
+        throw std::runtime_error{"libobs video setup failed (code " + std::to_string(result) + ")"};
+    }
+    obs_set_video_levels(kSdrWhiteLevel, kHdrNominalPeakLevel);
+    video_ = video;
 }
 
 // libobs finishes its own threads before obs_shutdown returns

@@ -95,6 +95,13 @@ public:
         }
     }
 
+    // notes the directory
+    void set_clip_directory(const std::filesystem::path& directory) override
+    {
+        const std::lock_guard lock{control_->mutex};
+        control_->clip_directory = directory;
+    }
+
 private:
     bool save_pending_ = false;
 };

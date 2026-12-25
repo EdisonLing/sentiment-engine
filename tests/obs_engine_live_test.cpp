@@ -20,6 +20,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -83,7 +84,7 @@ bool looks_like_mp4(const std::filesystem::path& path)
 // arms a real replay buffer, lets it record for a few seconds, saves a clip and disarms
 void record_and_save_a_clip(const LibobsSettings& settings, ClipFolder& folder)
 {
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     RecordingListener listener;
     {
         ObsEngine engine{make_libobs_output_factories(context, settings)};
@@ -132,7 +133,7 @@ bool file_is_closed(const std::filesystem::path& path)
 // moment the engine reports the stop
 void record_and_stop(const LibobsSettings& settings, ClipFolder& folder, std::chrono::seconds recorded)
 {
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path();
 
@@ -209,7 +210,7 @@ TEST(ObsEngineLiveTest, SavedClipShowsTheScreenAtTheConfiguredSize)
     ClipFolder folder;
     LibobsSettings settings;
     settings.clip_directory = folder.path();
-    const ObsContext context{VideoSettings{1280, 720, 30}};
+    ObsContext context{VideoSettings{1280, 720, 30}};
     RecordingListener listener;
     ObsEngine engine{make_libobs_output_factories(context, settings)};
     engine.set_listener(&listener);
@@ -223,6 +224,81 @@ TEST(ObsEngineLiveTest, SavedClipShowsTheScreenAtTheConfiguredSize)
     EXPECT_EQ(frame.width, 1280);
     EXPECT_EQ(frame.height, 720);
     EXPECT_GT(frame.luma_deviation, 3.0) << "the frame looks flat: mean luma " << frame.mean_luma;
+}
+
+// guards against: a changed size, rate or number of tracks that libobs refuses while it runs, or that
+// leaves clips black, at the old size, or in the old folder
+// expected: the buffer runs again after each change, and a clip saved then has the new size, a real
+// picture and the new tracks, in the new folder, whichever encoder makes it
+// how: change an armed engine from 720p30 with two tracks to 1080p60 with one and to software
+// encoding, saving a clip from each and measuring it. the picture is only looked at on an unlocked
+// desktop
+TEST(ObsEngineLiveTest, ChangesThePictureAndTheEncodersWhileItRuns)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path() / "before";
+    ObsContext context{VideoSettings{1280, 720, 30}};
+    const auto pipeline = std::make_shared<sentiment::obs::CapturePipeline>(context, settings);
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(pipeline, settings.capture.black_video_files)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+
+    std::size_t saved = 0;
+    const auto expect_clip = [&](int width, int height, std::size_t tracks, const std::filesystem::path& directory) {
+        std::this_thread::sleep_for(3s);
+        engine.save_clip();
+        ++saved;
+        ASSERT_TRUE(wait_for([&] { return listener.clips().size() == saved || !listener.save_failures().empty(); }));
+        ASSERT_EQ(listener.clips().size(), saved);
+        const std::filesystem::path clip = listener.clips().back().path;
+        EXPECT_EQ(clip.parent_path().lexically_normal(), directory.lexically_normal());
+        const auto frame = sentiment::test::read_first_frame_stats(clip);
+        EXPECT_EQ(frame.width, width);
+        EXPECT_EQ(frame.height, height);
+        if (sentiment::test::desktop_is_interactive()) {
+            EXPECT_GT(frame.luma_deviation, 3.0) << "the frame looks flat: mean luma " << frame.mean_luma;
+        }
+        EXPECT_EQ(sentiment::test::read_media_contents(clip).audio.size(), tracks);
+    };
+    expect_clip(1280, 720, 2, folder.path() / "before");
+
+    engine.set_clip_directory(folder.path() / "after");
+    settings.encoder.separate_audio_tracks = false;
+    auto result = engine.reconfigure([&] { pipeline->reconfigure(VideoSettings{1920, 1080, 60}, settings); });
+    EXPECT_EQ(result.change_problem + result.arm_problem, "");
+    EXPECT_TRUE(result.restarted);
+    expect_clip(1920, 1080, 1, folder.path() / "after");
+
+    settings.encoder.disabled_vendors = {EncoderVendor::nvidia, EncoderVendor::amd, EncoderVendor::intel};
+    result = engine.reconfigure([&] { pipeline->reconfigure(VideoSettings{1280, 720, 30}, settings); });
+    EXPECT_TRUE(result.restarted);
+    expect_clip(1280, 720, 1, folder.path() / "after");
+}
+
+// guards against: a change libobs can't make leaving the engine with no encoders or no picture
+// expected: the change is refused with a reason, and the buffer runs on as it was
+// how: ask for a picture of no size, which libobs refuses, and save a clip afterwards
+TEST(ObsEngineLiveTest, GoesOnAsItWasWhenAChangeIsRefused)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
+    ObsContext context{VideoSettings{1280, 720, 30}};
+    const auto pipeline = std::make_shared<sentiment::obs::CapturePipeline>(context, settings);
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(pipeline, settings.capture.black_video_files)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+    const auto result = engine.reconfigure([&] { pipeline->reconfigure(VideoSettings{0, 0, 30}, settings); });
+    EXPECT_NE(result.change_problem, "");
+    EXPECT_TRUE(result.restarted);
+    std::this_thread::sleep_for(3s);
+    engine.save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+    ASSERT_EQ(listener.clips().size(), 1u);
+    EXPECT_EQ(sentiment::test::read_first_frame_stats(listener.clips()[0].path).width, 1280);
 }
 
 // guards against: a switch that stops the buffer, loses the picture for good or isn't followed by
@@ -239,7 +315,7 @@ TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
     LibobsSettings settings;
     settings.clip_directory = folder.path();
     LogCapture log;
-    const ObsContext context{VideoSettings{1280, 720, 30}, log.handler()};
+    ObsContext context{VideoSettings{1280, 720, 30}, log.handler()};
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path();
     RecordingListener listener;
@@ -282,7 +358,7 @@ TEST(ObsEngineLiveTest, SwitchesMonitorsWhileTheBufferStaysArmed)
 // how: arm and walk through every device of both kinds on this machine
 TEST(ObsEngineLiveTest, SwitchesAudioDevicesWhileTheBufferStaysArmed)
 {
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     ObsEngine engine{make_libobs_output_factories(context, LibobsSettings{})};
     engine.arm_buffer();
     for (const auto kind : {sentiment::core::AudioKind::desktop, sentiment::core::AudioKind::microphone}) {
@@ -306,7 +382,7 @@ TEST(ObsEngineLiveTest, CapturesThePrimaryMonitorWhenTheChosenOneIsMissing)
 {
     LibobsSettings settings;
     settings.capture.monitor_id = "no such monitor";
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     ObsEngine engine{make_libobs_output_factories(context, settings)};
     EXPECT_TRUE(engine.status().monitor_stand_in);
     bool primary_captured = false;
@@ -333,7 +409,7 @@ std::size_t files_in(const std::filesystem::path& folder)
 void save_and_disarm(const LibobsSettings& settings, std::chrono::seconds recorded,
                      std::chrono::milliseconds gap, RecordingListener& listener)
 {
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     ObsEngine engine{make_libobs_output_factories(context, settings)};
     engine.set_listener(&listener);
     engine.arm_buffer();
@@ -402,7 +478,7 @@ TEST(ObsEngineLiveTest, DestroyingAnArmedEngineLeavesNothingBehind)
     LogCapture log;
     RecordingListener listener;
     {
-        const ObsContext context{VideoSettings{}, log.handler()};
+        ObsContext context{VideoSettings{}, log.handler()};
         LibobsSettings settings;
         settings.clip_directory = std::filesystem::temp_directory_path() / "sentiment-engine-clip-test-unused";
         {
@@ -456,7 +532,7 @@ TEST(ObsEngineLiveTest, RecordsWhileTheReplayBufferIsArmed)
     settings.clip_directory = folder.path() / "clips";
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path() / "recordings";
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     RecordingListener listener;
     {
         ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
@@ -496,7 +572,7 @@ TEST(ObsEngineLiveTest, ARecordingStartsAtOnceWhileTheBufferIsArmed)
     settings.clip_directory = folder.path() / "clips";
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path() / "recordings";
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     if (const sentiment::obs::EncoderSet encoders{context};
         !sentiment::obs::makes_keyframe_on_update(encoders.video_encoder_id())) {
         GTEST_SKIP() << encoders.video_encoder_id() << " makes keyframes only at its own pace";
@@ -534,7 +610,7 @@ void expect_audio_tracks(bool separate, const std::vector<std::string>& titles)
     settings.encoder.separate_audio_tracks = separate;
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path() / "recordings";
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     RecordingListener listener;
     {
         ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};
@@ -582,7 +658,7 @@ TEST(ObsEngineLiveTest, DestroyingARecordingEngineLeavesNothingBehind)
     LogCapture log;
     RecordingListener listener;
     {
-        const ObsContext context{VideoSettings{}, log.handler()};
+        ObsContext context{VideoSettings{}, log.handler()};
         LibobsSettings settings;
         ObsEngineSettings engine_settings;
         engine_settings.recordings_directory = folder.path();
@@ -615,7 +691,7 @@ TEST(ObsEngineLiveTest, ExtractsTheAudioWhenTheMonitorIsMissing)
     settings.clip_directory = folder.path() / "clips";
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path() / "recordings";
-    const ObsContext context{VideoSettings{}};
+    ObsContext context{VideoSettings{}};
     RecordingListener listener;
     {
         ObsEngine engine{make_libobs_output_factories(context, settings), engine_settings};

@@ -20,6 +20,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -1173,6 +1174,146 @@ TEST(ObsEngineAudioTest, SwitchesOneKindWithoutTouchingTheOutputs)
     ASSERT_EQ(listener.audio_changes().size(), 1u);
     EXPECT_EQ(listener.audio_changes()[0],
               std::make_pair(sentiment::core::AudioKind::microphone, std::string{"a"}));
+}
+
+// guards against: libobs being changed under an output that still uses it, which it refuses or
+// crashes on, and a buffer that stays off after a change
+// expected: the change runs once with no output alive, the clients see one stop and one start, and
+// a buffer that was off stays off
+// how: count the outputs alive inside the change, with a slow destroy, armed and then not armed
+TEST_F(ObsEngineTest, ReconfiguresWithNoOutputAliveAndArmsTheBufferAgain)
+{
+    control_->destroy_delay_ms = 50;
+    engine_->arm_buffer();
+    int alive = -1;
+    auto result = engine_->reconfigure([&] { alive = control_->alive; });
+    EXPECT_EQ(alive, 0);
+    EXPECT_TRUE(result.restarted);
+    EXPECT_FALSE(result.refused_for_recording);
+    EXPECT_EQ(result.change_problem + result.arm_problem, "");
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+    ASSERT_TRUE(wait_for([&] { return listener_.buffers_armed() == 2; }));
+    EXPECT_EQ(listener_.order(), (std::vector<std::string>{"buffer.armed", "buffer.stopped", "buffer.armed"}));
+
+    engine_->disarm_buffer();
+    alive = -1;
+    result = engine_->reconfigure([&] { alive = control_->alive; });
+    EXPECT_EQ(alive, 0);
+    EXPECT_FALSE(result.restarted);
+    EXPECT_EQ(engine_->status().buffer, OutputState::stopped);
+    EXPECT_EQ(control_->created, 2);
+}
+
+// guards against: a changed setting cutting a recording off, or the buffer dropped for a change
+// that then isn't made
+// expected: while a recording runs or is stopping nothing happens; once its stop is reported the
+// change is made, also while its output is still being destroyed
+// how: ask in each state, with the stop held back and then a slow destroy
+TEST_F(ObsEngineTest, NeverReconfiguresDuringARecording)
+{
+    recording_->answer_stop = false;
+    engine_->arm_buffer();
+    engine_->start_recording();
+    int changes = 0;
+    EXPECT_TRUE(engine_->reconfigure([&] { ++changes; }).refused_for_recording);
+    engine_->stop_recording();
+    EXPECT_TRUE(engine_->reconfigure([&] { ++changes; }).refused_for_recording);
+    EXPECT_EQ(changes, 0);
+    EXPECT_EQ(control_->stops, 0);
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+
+    recording_->destroy_delay_ms = 100;
+    recording_->report_stopped(OBS_OUTPUT_SUCCESS);
+    ASSERT_TRUE(wait_for([&] { return engine_->status().recording == OutputState::stopped; }));
+    int alive = -1;
+    EXPECT_TRUE(engine_->reconfigure([&] { alive = recording_->alive; }).restarted);
+    EXPECT_EQ(alive, 0);
+}
+
+// guards against: an output starting in the middle of a change, on encoders that are being replaced
+// expected: a recording asked for meanwhile starts once the change is made
+// how: ask from another thread inside the change and look that none was created while it runs
+TEST_F(ObsEngineTest, StartsNothingWhileItIsReconfigured)
+{
+    std::future<void> started;
+    int created = -1;
+    engine_->reconfigure([&] {
+        started = std::async(std::launch::async, [&] { engine_->start_recording(); });
+        std::this_thread::sleep_for(100ms);
+        created = recording_->created;
+    });
+    EXPECT_EQ(created, 0);
+    ASSERT_EQ(started.wait_for(5s), std::future_status::ready);
+    EXPECT_NO_THROW(started.get());
+    EXPECT_EQ(engine_->status().recording, OutputState::active);
+}
+
+// guards against: a clip lost because a setting was changed right after it was saved
+// expected: the buffer is stopped only once the save has ended
+// how: hold the clip back, reconfigure from another thread, look that nothing stopped, then report it
+TEST_F(ObsEngineTest, FinishesASaveBeforeItReconfigures)
+{
+    control_->answer_save = false;
+    engine_->arm_buffer();
+    engine_->save_clip();
+    auto done = std::async(std::launch::async, [&] { return engine_->reconfigure([] {}); });
+    std::this_thread::sleep_for(50ms);
+    EXPECT_EQ(control_->stops, 0);
+    control_->report_saved("clip.mp4");
+    ASSERT_EQ(done.wait_for(5s), std::future_status::ready);
+    EXPECT_TRUE(done.get().restarted);
+    ASSERT_TRUE(wait_for([&] { return !listener_.clips().empty(); }));
+    EXPECT_TRUE(listener_.save_failures().empty());
+}
+
+// guards against: a change that fails taking the buffer or every later start with it, or an arm
+// that fails being hidden
+// expected: each problem is in the result, the buffer runs again after a failed change, and after a
+// failed arm the buffer can be armed by hand
+// how: throw from the change, then let the start after a change fail
+TEST_F(ObsEngineTest, SaysWhatWentWrongWhileReconfiguring)
+{
+    engine_->arm_buffer();
+    auto result = engine_->reconfigure([] { throw std::runtime_error{"no such size"}; });
+    EXPECT_EQ(result.change_problem, "no such size");
+    EXPECT_TRUE(result.restarted);
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+
+    result = engine_->reconfigure([&] { control_->failing_starts = 1; });
+    EXPECT_FALSE(result.restarted);
+    EXPECT_EQ(result.change_problem, "");
+    EXPECT_NE(result.arm_problem, "");
+    EXPECT_EQ(engine_->status().buffer, OutputState::stopped);
+    EXPECT_NO_THROW(engine_->arm_buffer());
+}
+
+// guards against: clips saved in one folder and listed from another, a folder change that drops the
+// footage, or one that is forgotten when the buffer is armed again
+// expected: the running output and the next one get the folder, and the list is that folder's
+// how: change the folder of an armed engine, list it, and arm anew with what the output was told cleared
+TEST_F(ObsEngineTest, SavesAndListsClipsInAChangedFolder)
+{
+    sentiment::test::write_test_mp4(directory_.path() / "clip.mp4", 1000, 7000);
+    engine_->arm_buffer();
+    engine_->set_clip_directory(directory_.path());
+    const auto told = [&] {
+        const std::lock_guard lock{control_->mutex};
+        return std::exchange(control_->clip_directory, {});
+    };
+    EXPECT_EQ(told(), directory_.path());
+    EXPECT_EQ(engine_->clips(10, 0).total, 1u);
+    EXPECT_EQ(control_->created, 1);
+
+    engine_->disarm_buffer();
+    engine_->arm_buffer();
+    EXPECT_EQ(told(), directory_.path());
+}
+
+TEST_F(ObsEngineTest, WritesTheNextRecordingInAChangedFolder)
+{
+    const auto folder = directory_.path() / "other";
+    engine_->set_recordings_directory(folder);
+    EXPECT_EQ(engine_->start_recording().path.parent_path(), folder);
 }
 
 TEST(ObsEngineAudioTest, RefusesToSwitchWithNoAudioToChoose)
