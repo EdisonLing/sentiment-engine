@@ -1,5 +1,5 @@
 # Testing sentiment-engine
-GoogleTest + CTest. build first (see [BUILDING.md](BUILDING.md)), run from the repo root in x64 Native Tools Command Prompt for VS
+GoogleTest + CTest. make a debug build first (see [BUILDING.md](BUILDING.md#test)), run from the repo root in x64 Native Tools Command Prompt for VS
 
 ### Run all tests
 ```
