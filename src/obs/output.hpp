@@ -104,6 +104,23 @@ public:
     virtual bool select(const std::string& id) = 0;
 };
 
+// the window the outputs record in place of the monitor, which can be changed while they run. safe
+// to use from any thread
+class WindowCapture {
+public:
+    virtual ~WindowCapture() = default;
+
+    // captures this target from now on, until it is gone; empty for the monitor again. throws
+    // core::EngineError with unknown_window
+    virtual void capture(const std::optional<core::CaptureTarget>& target) = 0;
+
+    // the name the captured target came with; empty when there is none
+    virtual std::string name() const = 0;
+
+protected:
+    WindowCapture() = default;
+};
+
 // the sound the outputs record, whose devices can be changed while they run. safe to use from any
 // thread
 class AudioCapture {
@@ -131,6 +148,8 @@ struct OutputFactories {
     FinishFile finish_file;
     // empty if there is no screen to choose
     std::shared_ptr<MonitorCapture> monitors;
+    // empty if the monitor is all that can be captured, or not even that
+    std::shared_ptr<WindowCapture> windows;
     // empty if there is no audio to choose
     std::shared_ptr<AudioCapture> audio;
     // the name of the app that is being recorded, which clips are named after; empty text if there

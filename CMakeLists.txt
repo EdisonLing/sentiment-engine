@@ -131,6 +131,7 @@ add_library(sentiment-platform STATIC
     src/platform/monitors_windows.cpp
     src/platform/process_windows.cpp
     src/platform/program_log.cpp
+    src/platform/program_window_windows.cpp
     src/platform/secure_random_windows.cpp
     src/platform/sound_player_windows.cpp
     src/platform/visible_app_windows.cpp
@@ -282,6 +283,8 @@ add_library(sentiment-obs STATIC
     src/obs/output_reaper.cpp
     src/obs/recording_path.cpp
     src/obs/stop_reason.cpp
+    src/obs/target_capture.cpp
+    src/obs/target_view.cpp
 )
 
 target_include_directories(sentiment-obs PUBLIC src)

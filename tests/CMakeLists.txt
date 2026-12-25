@@ -51,7 +51,8 @@ endfunction()
 
 # a stand-in the tests start and stop in place of the real programs
 add_executable(sentiment-test-program test_program.cpp)
-target_link_libraries(sentiment-test-program PRIVATE sentiment-platform)
+target_link_libraries(sentiment-test-program PRIVATE sentiment-platform gdi32 user32)
+target_compile_definitions(sentiment-test-program PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 sentiment_add_layer_tests(core
     SOURCES
@@ -75,6 +76,7 @@ sentiment_add_layer_tests(platform
         monitors_test.cpp
         process_test.cpp
         program_log_test.cpp
+        program_window_test.cpp
         secure_random_test.cpp
         sound_player_test.cpp
         visible_app_test.cpp
@@ -205,6 +207,7 @@ sentiment_add_layer_tests(obs
         output_lifecycle_test.cpp
         recording_path_test.cpp
         stop_reason_test.cpp
+        target_view_test.cpp
     LIBRARIES
         sentiment-obs
         OBS::libobs
@@ -232,6 +235,7 @@ sentiment_add_layer_tests(obs
         capture_encoder_test.cpp
         obs_context_test.cpp
         obs_engine_live_test.cpp
+        target_capture_live_test.cpp
         test_media.cpp
         # the engine's manifest: without its DPI awareness screen capture records black frames
         ${PROJECT_SOURCE_DIR}/src/sentiment-engine.manifest
@@ -247,6 +251,10 @@ sentiment_add_layer_tests(obs
     # one at a time
     PROPERTIES RUN_SERIAL TRUE
 )
+
+add_dependencies(sentiment-obs-live-tests sentiment-test-program)
+target_compile_definitions(sentiment-obs-live-tests PRIVATE
+    SENTIMENT_TEST_PROGRAM="$<TARGET_FILE:sentiment-test-program>")
 
 # every layer includes only the layers it may depend on; it guards all of them and takes
 # milliseconds, so every layer label runs it

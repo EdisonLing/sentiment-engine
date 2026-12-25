@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/engine_types.hpp"
+#include "platform/program_window.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <vector>
 
 struct obs_scene;
+struct obs_scene_item;
 struct obs_source;
 
 namespace sentiment::obs {
@@ -59,6 +61,19 @@ struct CaptureSettings {
     bool exclude_own_sound = false;
 };
 
+// what the picture shows: a window, a monitor, or the window over the monitor. the chosen monitor
+// alone if nothing is set
+struct CapturedPicture {
+    // the window to capture, 0 for none
+    platform::WindowHandle window = 0;
+    // whether a monitor shows where the window doesn't
+    bool monitor = true;
+    // the id of the monitor to show in place of the chosen one; empty for the chosen one
+    std::string monitor_id;
+
+    bool operator==(const CapturedPicture&) const = default;
+};
+
 // releases a libobs source
 struct SourceRelease {
     void operator()(obs_source* source) const noexcept;
@@ -100,7 +115,7 @@ public:
     // whether a monitor is being captured; false means black frames
     bool has_video() const;
 
-    // the id of the monitor being captured, empty for black video
+    // the id of the chosen monitor, empty for black video. a window may be captured in its place
     std::string monitor() const;
 
     // whether the captured monitor stands in for a chosen one that wasn't there at the start;
@@ -111,6 +126,14 @@ public:
     // frame or two later. false if it already captured it. the id must be one of monitor_ids().
     // throws std::logic_error for black video, which has no capture to point
     bool select_monitor(const std::string& id);
+
+    // shows this in place of what was shown while libobs keeps running; nothing happens if it
+    // already was. throws std::logic_error for black video, and std::runtime_error if libobs can't
+    // capture windows
+    void set_picture(const CapturedPicture& picture);
+
+    // whether the window is the one captured and its capture has a picture to show
+    bool window_has_picture(platform::WindowHandle window) const;
 
     // what is captured of this kind: a device's id, "default", or empty for none
     std::string audio_device(core::AudioKind kind) const;
@@ -132,7 +155,7 @@ public:
     // create the source for it, and then nothing changes
     void set_exclude_own_sound(bool exclude);
 
-    // scales the monitor to fit the video canvas again, after ObsContext::reset_video changed it
+    // scales the monitor and the window to fit the video canvas again, after ObsContext::reset_video changed it
     void fit_to_canvas();
 
 private:
@@ -159,12 +182,27 @@ private:
     // creates, repoints or removes the kind's source so it captures the id
     void point_audio(core::AudioKind kind, const std::string& id);
 
+    // points the monitor's source at the monitor the picture asks for; the lock must be held
+    void point_monitor();
+
+    // points the window's source at the picture's window, creating it the first time; the lock must
+    // be held
+    void point_window();
+
     // the monitor, scaled to fit the video canvas inside this scene; both empty for black video
     SourcePtr video_;
     ScenePtr scene_;
-    // guards monitor_id_, which any thread may read or change
+    // guards what the picture shows, which any thread may read or change
     mutable std::mutex monitor_mutex_;
+    // the scene's items, which it owns: the monitor below, and the window above it
+    obs_scene_item* monitor_item_ = nullptr;
+    obs_scene_item* window_item_ = nullptr;
+    // empty until a window is captured for the first time
+    SourcePtr window_;
+    CapturedPicture picture_;
+    // the chosen monitor, and the one the source is pointed at
     std::string monitor_id_;
+    std::string pointed_monitor_id_;
     bool standing_in_ = false;
     // guards the audio state, which any thread may read or change
     mutable std::mutex audio_mutex_;

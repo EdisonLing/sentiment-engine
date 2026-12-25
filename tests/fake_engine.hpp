@@ -50,6 +50,13 @@ public:
         selected_monitor = id;
     }
 
+    // notes the target, or throws
+    void set_capture_target(const std::optional<core::CaptureTarget>& target) override
+    {
+        act("set_capture_target");
+        capture_target = target;
+    }
+
     // returns the devices below
     std::vector<core::AudioDevice> audio_devices(core::AudioKind) const override { return audio_list; }
 
@@ -79,6 +86,7 @@ public:
     core::EngineStatus engine_status;
     std::vector<core::Monitor> monitor_list;
     std::string selected_monitor;
+    std::optional<core::CaptureTarget> capture_target;
     core::ClipPage clip_page;
     mutable std::pair<std::size_t, std::size_t> asked_clips;
     std::vector<core::AudioDevice> audio_list;

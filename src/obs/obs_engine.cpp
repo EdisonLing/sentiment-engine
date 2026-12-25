@@ -331,6 +331,16 @@ void ObsEngine::select_monitor(const std::string& id)
     }
 }
 
+// the outputs aren't touched here either
+void ObsEngine::set_capture_target(const std::optional<core::CaptureTarget>& target)
+{
+    if (factories_.windows) {
+        factories_.windows->capture(target);
+    } else if (target) {
+        throw EngineError{EngineErrc::monitor_not_switchable, "the engine started with no monitor to capture"};
+    }
+}
+
 // takes the listener lock, so it waits for a callback that is running
 void ObsEngine::set_listener(core::EngineListener* listener)
 {

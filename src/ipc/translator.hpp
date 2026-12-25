@@ -45,6 +45,7 @@ inline constexpr int kMonitorNotSwitchable = 13002;
 inline constexpr int kUnknownAudioDevice = 14001;
 inline constexpr int kAudioNotSwitchable = 14002;
 inline constexpr int kSettingsUnusable = 15001;
+inline constexpr int kUnknownWindow = 16001;
 
 // how many clips clip.list returns when it isn't told, and at most
 inline constexpr std::int64_t kDefaultClipLimit = 100;
@@ -113,6 +114,9 @@ private:
 
     // monitor.select: captures another monitor and remembers it
     boost::json::value handle_monitor_select(const boost::json::value& params);
+
+    // capture.set_target: captures a window, or a monitor, until something else is set
+    boost::json::value handle_capture_set_target(const boost::json::value& params);
 
     // audio.list: the devices of one kind
     boost::json::value handle_audio_list(const boost::json::value& params);

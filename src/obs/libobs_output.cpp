@@ -6,6 +6,7 @@
 #include "obs/audio_extractor.hpp"
 #include "obs/libobs_recording_output.hpp"
 #include "obs/libobs_replay_output.hpp"
+#include "obs/target_capture.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 #include "platform/visible_app.hpp"
@@ -258,7 +259,14 @@ OutputFactories make_libobs_output_factories(std::shared_ptr<CapturePipeline> pi
     OutputFactories factories;
     factories.monitors = std::make_shared<LibobsMonitorCapture>(pipeline);
     factories.audio = std::make_shared<LibobsAudioCapture>(pipeline);
-    factories.visible_app = [pipeline] { return platform::visible_app_name(pipeline->sources.monitor()); };
+    if (pipeline->sources.has_video()) {
+        factories.windows = std::make_shared<TargetCapture>(pipeline);
+    }
+    // a captured window is what the clip shows, whatever is in front of it
+    factories.visible_app = [pipeline, windows = factories.windows] {
+        std::string name = windows ? windows->name() : std::string{};
+        return name.empty() ? platform::visible_app_name(pipeline->sources.monitor()) : name;
+    };
     if (!pipeline->sources.has_video() && black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }

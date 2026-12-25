@@ -21,6 +21,8 @@ enum class EngineErrc {
     unknown_monitor,
     // the engine can't change what it captures, e.g. it started with no monitor
     monitor_not_switchable,
+    // the window to capture is closed, or its program has ended
+    unknown_window,
     // no audio device of that kind has that id
     unknown_audio_device,
     // the engine has no audio capture to change

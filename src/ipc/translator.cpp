@@ -6,9 +6,13 @@
 
 #include <boost/json.hpp>
 
+#include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <limits>
+#include <optional>
+#include <system_error>
 #include <utility>
 
 namespace sentiment::ipc {
@@ -52,6 +56,9 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
         case core::EngineErrc::monitor_not_switchable:
             code = kMonitorNotSwitchable;
             break;
+        case core::EngineErrc::unknown_window:
+            code = kUnknownWindow;
+            break;
         case core::EngineErrc::unknown_audio_device:
             code = kUnknownAudioDevice;
             break;
@@ -80,6 +87,30 @@ std::int64_t number_param(const boost::json::value& params, std::string_view nam
                                                std::to_string(min) + " to " + std::to_string(max)};
     }
     return number->get_int64();
+}
+
+// the text in this field of the target, or empty if it is left out or isn't text
+std::string target_text(const boost::json::object& target, std::string_view name)
+{
+    const boost::json::value* value = target.if_contains(name);
+    return value != nullptr && value->is_string() ? std::string{value->get_string()} : std::string{};
+}
+
+// the window a target of the kind describes. its handle comes as text, as a JSON number can't hold
+// every handle in all languages
+core::CaptureTarget window_target(core::CaptureTarget::Kind kind, const boost::json::object& target)
+{
+    core::CaptureTarget result{.kind = kind, .name = target_text(target, "name")};
+    const std::string window = target_text(target, "window");
+    const auto [end, error] = std::from_chars(window.data(), window.data() + window.size(), result.window);
+    const boost::json::value* pid = target.if_contains("pid");
+    if (error != std::errc{} || end != window.data() + window.size() || result.window == 0 || pid == nullptr ||
+        !pid->is_int64() || pid->get_int64() <= 0 || pid->get_int64() > std::numeric_limits<std::uint32_t>::max()) {
+        throw CommandError{kInvalidParams, "a game or window needs its \"pid\" as a number and its \"window\" handle "
+                                           "as a decimal number in a string"};
+    }
+    result.process_id = static_cast<std::uint32_t>(pid->get_int64());
+    return result;
 }
 
 // the "kind" of the params, which both audio commands need
@@ -124,6 +155,9 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     });
     dispatcher_.add("monitor.select", [this](const boost::json::value& params) {
         return handle_monitor_select(params);
+    });
+    dispatcher_.add("capture.set_target", [this](const boost::json::value& params) {
+        return handle_capture_set_target(params);
     });
     dispatcher_.add("audio.list", [this](const boost::json::value& params) {
         return handle_audio_list(params);
@@ -325,6 +359,43 @@ boost::json::value Translator::handle_monitor_select(const boost::json::value& p
         }
     }
     return {{"saved", true}};
+}
+
+// a screen is selected before the window goes, so a refused one changes nothing. it isn't remembered
+// for the next start, as monitor.select does that
+boost::json::value Translator::handle_capture_set_target(const boost::json::value& params)
+{
+    const boost::json::object* fields = params.if_object();
+    const boost::json::value* value = fields != nullptr ? fields->if_contains("target") : nullptr;
+    const boost::json::object* target = value != nullptr ? value->if_object() : nullptr;
+    if (value == nullptr || (target == nullptr && !value->is_null())) {
+        throw CommandError{kInvalidParams, "params must be {\"target\": {...}} or {\"target\": null}"};
+    }
+    std::optional<core::CaptureTarget> window;
+    std::string monitor;
+    if (target != nullptr) {
+        const std::string kind = target_text(*target, "kind");
+        if (kind == "game") {
+            window = window_target(core::CaptureTarget::Kind::game, *target);
+        } else if (kind == "window") {
+            window = window_target(core::CaptureTarget::Kind::window, *target);
+        } else if (kind == "screen") {
+            monitor = target_text(*target, "monitor");
+            if (monitor.empty()) {
+                throw CommandError{kInvalidParams, "a screen needs its \"monitor\" id"};
+            }
+        } else {
+            throw CommandError{kInvalidParams, "\"kind\" must be \"game\", \"window\" or \"screen\""};
+        }
+    }
+    // no output starts here, so the start_failed code is never used
+    return run_engine_call(kInternalError, [&] {
+        if (!monitor.empty()) {
+            engine_.select_monitor(monitor);
+        }
+        engine_.set_capture_target(window);
+        return boost::json::value{nullptr};
+    });
 }
 
 // each device with what a person needs to tell them apart
