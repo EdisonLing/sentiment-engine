@@ -180,6 +180,11 @@ TEST_F(ControlWithServerTest, EngineCommandsMakeTheirCallAndPrintTheAnswer)
     EXPECT_EQ(out_.str(), "{\"path\":\"C:\\\\Videos\\\\recording.mp4\"}\n");
 
     out_.str("");
+    engine_.clip_page = {{{"C:\\c.mp4", std::chrono::milliseconds{1500}, {}}}, 1};
+    EXPECT_EQ(run("clips"), 0);
+    EXPECT_EQ(out_.str(), "{\"clips\":[{\"path\":\"C:\\\\c.mp4\",\"duration_ms\":1500,\"date\":\"1970-01-01T00:00:00Z\"}],\"total\":1}\n");
+
+    out_.str("");
     engine_.engine_status = {sentiment::core::OutputState::active, sentiment::core::OutputState::stopped, false};
     EXPECT_EQ(run("status"), 0);
     EXPECT_EQ(out_.str(), "{\"buffer\":\"active\",\"recording\":\"stopped\",\"saving_clip\":false,\"monitor\":null,\"monitor_stand_in\":false,\"desktop_audio\":\"\",\"microphone\":\"\",\"desktop_audio_stand_in\":false,\"microphone_stand_in\":false}\n");
@@ -197,6 +202,18 @@ TEST_F(ControlWithServerTest, ShowsWhyTheEngineRefusedACommand)
     EXPECT_NE(err_.str().find("11002"), std::string::npos) << err_.str();
 }
 
+// guards against: stop cutting a recording off, or claiming that it stopped an engine that refused
+// expected: the refusal is shown, with what to do about it, and the exit code is 1
+// how: ask to stop while the fake engine is recording
+TEST_F(ControlWithServerTest, StopSaysWhyARecordingEngineRefuses)
+{
+    write_discovery(listener_->port(), std::string{sentiment::test::kTestToken}, ::GetCurrentProcessId());
+    engine_.engine_status.recording = sentiment::core::OutputState::active;
+    EXPECT_EQ(run("stop"), 1);
+    EXPECT_NE(err_.str().find("a recording is running; stop it first"), std::string::npos) << err_.str();
+    EXPECT_NE(err_.str().find("10001"), std::string::npos) << err_.str();
+}
+
 TEST_F(ControlTest, EngineCommandsFailWhenNotRunning)
 {
     for (const char* command : {"status", "arm", "save", "start-recording"}) {
@@ -209,7 +226,7 @@ TEST_F(ControlTest, EngineCommandsFailWhenNotRunning)
 TEST_F(ControlTest, UsageListsEveryCommand)
 {
     EXPECT_EQ(run("nonsense"), 2);
-    for (const char* command : {"ping", "stop", "status", "arm", "disarm", "save", "start-recording", "stop-recording"}) {
+    for (const char* command : {"ping", "stop", "status", "arm", "disarm", "save", "clips", "start-recording", "stop-recording"}) {
         EXPECT_NE(err_.str().find(command), std::string::npos) << command;
     }
 }

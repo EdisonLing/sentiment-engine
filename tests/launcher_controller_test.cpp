@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -86,6 +87,11 @@ protected:
     bool refuse_login_ = false;
     bool border_animation_ = false;
     bool in_recordings_ = false;
+    std::string corner_ = "top-left";
+    bool quiet_ = false;
+    bool settings_changed_ = false;
+    bool refuse_corner_ = false;
+    bool refuse_clips_ = false;
     std::vector<sentiment::platform::AudioDeviceInfo> speakers_;
     std::vector<sentiment::platform::AudioDeviceInfo> microphones_;
     LauncherController controller_{
@@ -95,6 +101,13 @@ protected:
         {.command = [this](const std::string& method) { done_.push_back(method); },
          .open_settings = [this] { done_.push_back("settings"); },
          .open_logs = [this] { done_.push_back("logs"); },
+         .open_clips =
+             [this] {
+                 if (refuse_clips_) {
+                     throw std::runtime_error{"no such drive"};
+                 }
+                 done_.push_back("clips");
+             },
          .starts_at_login = [this] { return at_login_; },
          .set_start_at_login =
              [this](bool on) {
@@ -116,7 +129,18 @@ protected:
          .border_animation = [this] { return border_animation_; },
          .set_border_animation = [this](bool on) { border_animation_ = on; },
          .overlay_in_recordings = [this] { return in_recordings_; },
-         .set_overlay_in_recordings = [this](bool on) { in_recordings_ = on; }},
+         .set_overlay_in_recordings = [this](bool on) { in_recordings_ = on; },
+         .overlay_corner = [this] { return corner_; },
+         .set_overlay_corner =
+             [this](const std::string& name) {
+                 corner_ = name;
+                 if (refuse_corner_) {
+                     throw std::runtime_error{"denied"};
+                 }
+             },
+         .overlay_quiet = [this] { return quiet_; },
+         .set_overlay_quiet = [this](bool on) { quiet_ = on; },
+         .refresh_overlay_settings = [this] { return std::exchange(settings_changed_, false); }},
         [this](const std::string& message) { reports_.push_back(message); }};
 };
 
@@ -128,10 +152,20 @@ protected:
 TEST_F(LauncherControllerTest, EachMenuLineDoesWhatItSays)
 {
     for (const wchar_t* label :
-         {L"Save clip", L"Start recording", L"Stop recording", L"Open settings file", L"Open logs folder"}) {
+         {L"Save clip", L"Start recording", L"Stop recording", L"Open clips folder", L"Open settings file",
+          L"Open logs folder"}) {
         line(label).chosen();
     }
-    EXPECT_EQ(done_, (std::vector<std::string>{"buffer.save", "recording.start", "recording.stop", "settings", "logs"}));
+    EXPECT_EQ(done_, (std::vector<std::string>{"buffer.save", "recording.start", "recording.stop", "clips", "settings",
+                                               "logs"}));
+}
+
+TEST_F(LauncherControllerTest, SaysWhyTheClipsFolderCantBeOpened)
+{
+    refuse_clips_ = true;
+    EXPECT_NO_THROW(line(L"Open clips folder").chosen());
+    ASSERT_EQ(reports_.size(), 1u);
+    EXPECT_NE(reports_[0].find("no such drive"), std::string::npos);
 }
 
 TEST_F(LauncherControllerTest, TogglesStartAtLoginAndShowsItsState)
@@ -366,4 +400,88 @@ TEST_F(LauncherControllerTest, TogglesTheOverlayInRecordingsAndRestartsTheOverla
 
     line(L"Show overlay in recordings").chosen();
     EXPECT_FALSE(in_recordings_);
+}
+
+// guards against: a line that picks another corner than it names, a mark on the wrong one, or a
+// choice that can't be saved being dropped without a word
+// expected: a line per corner with the chosen one marked; choosing stores its name and restarts the
+// overlay, also when saving fails, which is reported
+// how: choose each corner, then one that is refused, letting the old overlay exit
+TEST_F(LauncherControllerTest, MovesTheOverlayToTheChosenCorner)
+{
+    controller_.start(kStart);
+    const MenuItem menu = line(L"Overlay corner");
+    ASSERT_EQ(menu.children.size(), 4u);
+    EXPECT_TRUE(menu.children[0].checked);
+    const std::vector<std::pair<std::wstring, std::string>> corners{{L"Top left", "top-left"},
+                                                                    {L"Top right", "top-right"},
+                                                                    {L"Bottom left", "bottom-left"},
+                                                                    {L"Bottom right", "bottom-right"}};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        EXPECT_EQ(menu.children[i].label, corners[i].first);
+        menu.children[i].chosen();
+        EXPECT_EQ(corner_, corners[i].second);
+        EXPECT_TRUE(line(L"Overlay corner").children[i].checked);
+    }
+    EXPECT_FALSE(line(L"Overlay corner").children[0].checked);
+    EXPECT_TRUE(reports_.empty());
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
+    EXPECT_EQ(engine_.starts, 1);
+
+    refuse_corner_ = true;
+    menu.children[1].chosen();
+    EXPECT_EQ(reports_.size(), 1u);
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 3);
+}
+
+// like the overlay in recordings
+TEST_F(LauncherControllerTest, TogglesTheQuietOverlayAndRestartsIt)
+{
+    controller_.start(kStart);
+    EXPECT_FALSE(line(L"Show dot only while recording").checked);
+
+    line(L"Show dot only while recording").chosen();
+    EXPECT_TRUE(quiet_);
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
+    EXPECT_TRUE(line(L"Show dot only while recording").checked);
+
+    line(L"Show dot only while recording").chosen();
+    EXPECT_FALSE(quiet_);
+}
+
+// guards against: a change saved by another program not reaching the overlay, or the overlay restarting when
+// nothing changed or while quitting
+// expected: one restart per change, and none after Exit
+// how: report a change between updates and let the old overlay exit, then again after Exit
+TEST_F(LauncherControllerTest, RestartsTheOverlayWhenAnotherProgramChangesItsSettings)
+{
+    controller_.start(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.stop_requests, 0);
+
+    settings_changed_ = true;
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.stop_requests, 1);
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
+    EXPECT_EQ(overlay_.stop_requests, 1);
+    EXPECT_EQ(engine_.starts, 1);
+
+    line(L"Exit").chosen();
+    settings_changed_ = true;
+    overlay_.code = 1;
+    controller_.update(kStart);
+    controller_.update(kStart);
+    EXPECT_EQ(overlay_.starts, 2);
 }

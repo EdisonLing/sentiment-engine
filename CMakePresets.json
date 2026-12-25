@@ -15,6 +15,25 @@
         "SENTIMENT_LIBOBS_DIR": "$env{SENTIMENT_LIBOBS_DIR}",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
+    },
+    {
+      "name": "asan",
+      "displayName": "AddressSanitizer",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {
+        "SENTIMENT_ASAN": "ON"
+      }
+    },
+    {
+      "name": "analyze",
+      "displayName": "Static analysis (/analyze and clang-tidy)",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-analyze",
+      "cacheVariables": {
+        "SENTIMENT_ANALYZE": "ON",
+        "SENTIMENT_BUILD_TESTS": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -27,12 +46,30 @@
       "name": "release",
       "configurePreset": "default",
       "configuration": "Release"
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
+      "configuration": "Debug"
+    },
+    {
+      "name": "analyze",
+      "configurePreset": "analyze",
+      "configuration": "Debug"
     }
   ],
   "testPresets": [
     {
       "name": "debug",
       "configurePreset": "default",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
       "configuration": "Debug",
       "output": {
         "outputOnFailure": true

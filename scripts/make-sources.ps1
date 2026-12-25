@@ -29,6 +29,24 @@ function Invoke-Checked {
     if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
+# runs git and says whether it worked; what it prints on the way to a failure doesn't stop the script
+function Test-Git {
+    param([string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    & git @Arguments 2>$null
+    $LASTEXITCODE -eq 0
+}
+
+# fetches from a repository; a server that is briefly down is asked again
+function Invoke-Fetch {
+    param([string[]]$Arguments)
+    foreach ($wait in 5, 20, 60) {
+        if (Test-Git $Arguments) { return }
+        Start-Sleep -Seconds $wait
+    }
+    Invoke-Checked git $Arguments
+}
+
 # a folder of a repository at one commit or tag, without its history
 function Save-Checkout {
     param([string]$Uri, [string]$Ref, [string]$To, [switch]$Submodules)
@@ -36,11 +54,10 @@ function Save-Checkout {
     Invoke-Checked git @('init', '-q', $To)
     Invoke-Checked git @('-C', $To, 'config', 'core.longpaths', 'true')
     # a server that won't give out a commit by its hash is cloned whole instead
-    & git -C $To fetch -q --depth 1 $Uri $Ref 2>$null
-    if ($LASTEXITCODE -eq 0) {
+    if (Test-Git @('-C', $To, 'fetch', '-q', '--depth', '1', $Uri, $Ref)) {
         Invoke-Checked git @('-C', $To, 'checkout', '-q', 'FETCH_HEAD')
     } else {
-        Invoke-Checked git @('-C', $To, 'fetch', '-q', $Uri)
+        Invoke-Fetch @('-C', $To, 'fetch', '-q', $Uri)
         Invoke-Checked git @('-C', $To, 'checkout', '-q', $Ref)
     }
     if ($Submodules) { Invoke-Checked git @('-c', 'core.longpaths=true', '-C', $To, 'submodule', 'update', '-q', '--init', '--recursive', '--depth', '1') }

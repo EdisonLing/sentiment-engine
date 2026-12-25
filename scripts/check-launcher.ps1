@@ -168,7 +168,9 @@ try {
     Assert-That "the launcher starts an armed engine" (Wait-Until { Test-Armed })
     Assert-That "and the overlay" (Wait-Until { Get-Id "overlay" })
 
-    foreach ($name in "engine", "launcher", "overlay") { Test-SecondCopy $name }
+    # a second dev engine takes the place of the first instead of being refused
+    $refused = if ($Config -eq "Debug") { "launcher", "overlay" } else { "engine", "launcher", "overlay" }
+    foreach ($name in $refused) { Test-SecondCopy $name }
 
     Start-Sleep 3
     # clip.saving, then how the save ended

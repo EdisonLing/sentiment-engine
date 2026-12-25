@@ -6,6 +6,7 @@
 
 #include <boost/json/value.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -28,6 +29,9 @@ std::string_view output_state_name(core::OutputState state);
 
 // the name of a kind of audio: "desktop" or "microphone"
 std::string_view audio_kind_name(core::AudioKind kind);
+
+// a time as ISO 8601 text in UTC, to the second: "2026-12-23T22:37:40Z"
+std::string time_text(std::chrono::system_clock::time_point time);
 
 // a JSON-RPC notification with these params, as the text sent to clients
 std::string notification(std::string_view method, boost::json::object params);

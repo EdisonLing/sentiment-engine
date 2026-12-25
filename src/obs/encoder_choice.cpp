@@ -20,13 +20,18 @@ struct PreferredEncoder {
     std::string_view id;
     // none for software
     std::optional<EncoderVendor> vendor;
+    // see makes_keyframe_on_update
+    bool keyframe_on_update;
 };
 
+// keyframe_on_update is read from libobs 33.0.3's nvenc_update and amf_avc_update, which force an
+// IDR frame at constant bitrate. x264 only takes the new settings, and Quick Sync resets its
+// encoder without promising a keyframe. only AMD's was seen working
 constexpr PreferredEncoder kPreferredEncoders[] = {
-    {"obs_nvenc_h264_tex", EncoderVendor::nvidia},
-    {"h264_texture_amf", EncoderVendor::amd},
-    {"obs_qsv11_v2", EncoderVendor::intel},
-    {"obs_x264", std::nullopt},
+    {"obs_nvenc_h264_tex", EncoderVendor::nvidia, true},
+    {"h264_texture_amf", EncoderVendor::amd, true},
+    {"obs_qsv11_v2", EncoderVendor::intel, false},
+    {"obs_x264", std::nullopt, false},
 };
 
 } // namespace
@@ -43,6 +48,13 @@ std::vector<std::string_view> video_encoder_candidates(std::span<const std::stri
         }
     }
     return candidates;
+}
+
+// what the list says; an encoder that isn't in it is never used
+bool makes_keyframe_on_update(std::string_view id)
+{
+    const auto encoder = std::ranges::find(kPreferredEncoders, id, &PreferredEncoder::id);
+    return encoder != std::end(kPreferredEncoders) && encoder->keyframe_on_update;
 }
 
 } // namespace sentiment::obs

@@ -1,0 +1,37 @@
+# the checks clang-tidy runs in the analyze preset (see TESTING.md). left out on purpose:
+#   bugprone-easily-swappable-parameters  flags most functions with two paths or two numbers
+#   bugprone-empty-catch                  each empty catch here says why in a comment
+#   bugprone-exception-escape             flags running out of memory and streams that never throw
+#   bugprone-invalid-enum-default-initialization  Win32 structures start zeroed, as Windows asks
+#   bugprone-throwing-static-initialization  the GDI+ colours are only numbers
+#   clang-analyzer-optin.core.EnumCastOutOfRange  flags the flag enums inside the standard library
+#   performance-avoid-endl                log lines are flushed so that a crash can't lose them
+#   performance-enum-size                 no enum here is stored often enough for its size to matter
+#   performance-no-int-to-ptr             Win32 handles and message parameters are such casts
+#   performance-unnecessary-value-param   callbacks and their handlers take what they get by value
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  concurrency-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-empty-catch,
+  -bugprone-exception-escape,
+  -bugprone-invalid-enum-default-initialization,
+  -bugprone-throwing-static-initialization,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -performance-avoid-endl,
+  -performance-enum-size,
+  -performance-no-int-to-ptr,
+  -performance-unnecessary-value-param
+WarningsAsErrors: '*'
+# clang-tidy ignores the /EHsc in cl's command line, and then calls every throw an error
+# clang's own intrin.h has no _udiv128, which a libobs header calls, so MSVC's headers are used. a
+# Visual Studio without the Clang compiler has no such copy, and only finds MSVC's anyway
+ExtraArgs: [-EHsc, '/clang:-nobuiltininc']
+CheckOptions:
+  # it reads up to the end it is given
+  bugprone-suspicious-stringview-data-usage.AllowedCallees: 'std::from_chars'
+  # without Boost's error code, which Asio also hands back through its last parameter
+  bugprone-unused-return-value.CheckedReturnTypes: '^::std::error_code$;^::std::error_condition$;^::std::errc$;^::std::expected$'

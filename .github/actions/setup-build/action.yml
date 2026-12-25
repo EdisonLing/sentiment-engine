@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# makes a GitHub runner ready to build the engine: the Visual Studio x64 environment, libobs and
+# vcpkg's packages, the last two from the cache when they are there. see docs/development/ci.md
+name: Set up the build
+description: Visual Studio environment, libobs and the vcpkg cache
+
+runs:
+  using: composite
+  steps:
+    # the same environment as x64 Native Tools Command Prompt for VS, kept for the later steps
+    - name: Visual Studio x64 environment
+      id: environment
+      shell: pwsh
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $studio = & $vswhere -latest -products * -version '[18,19)' -property installationPath
+        if (-not $studio) { throw 'Visual Studio 2026 not found on this runner' }
+        $before = @{}
+        Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+        $lines = cmd /c "`"$studio\VC\Auxiliary\Build\vcvars64.bat`" >nul && set"
+        if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed with exit code $LASTEXITCODE" }
+        foreach ($line in $lines) {
+          $name, $value = $line -split '=', 2
+          if ($name -and $before[$name] -cne $value) { "$name=$value" >> $env:GITHUB_ENV }
+        }
+        "SENTIMENT_LIBOBS_DIR=C:\dev\obs-studio\install_sentiment" >> $env:GITHUB_ENV
+        "VCPKG_DEFAULT_BINARY_CACHE=C:\dev\vcpkg-cache" >> $env:GITHUB_ENV
+        New-Item -ItemType Directory -Force C:\dev\vcpkg-cache | Out-Null
+        "image=$env:ImageOS-$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
+    - name: libobs from the cache
+      id: libobs
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: C:\dev\obs-studio\install_sentiment
+        key: libobs-${{ hashFiles('scripts/build-libobs.ps1') }}
+
+    - name: Build libobs
+      if: steps.libobs.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-libobs.ps1
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # vcpkg rebuilds a package when the compiler changes, so each runner image saves its own copy
+    - name: vcpkg packages from the cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: C:\dev\vcpkg-cache
+        key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ steps.environment.outputs.image }}
+        restore-keys: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-

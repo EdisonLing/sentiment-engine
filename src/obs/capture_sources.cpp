@@ -3,6 +3,8 @@
 #include "obs/capture_sources.hpp"
 
 #include "obs/audio_choice.hpp"
+#include "obs/audio_mixes.hpp"
+#include "obs/desktop_sound_source.hpp"
 #include "obs/monitor_choice.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
@@ -14,6 +16,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -124,9 +127,12 @@ void SourceRelease::operator()(obs_source* source) const noexcept
 
 // a failure throws before anything is on a channel, so the members release what exists
 CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSettings& settings)
+    : microphone_noise_reduction_{settings.microphone_noise_reduction}
+    , exclude_own_sound_{settings.exclude_own_sound}
 {
     const std::vector<MonitorEntry> monitors = monitor_entries();
     std::vector<std::string> ids;
+    ids.reserve(monitors.size());
     for (const MonitorEntry& entry : monitors) {
         ids.push_back(entry.id);
     }
@@ -194,7 +200,34 @@ const CaptureSources::Audio& CaptureSources::audio(core::AudioKind kind) const
     return kind == core::AudioKind::desktop ? desktop_audio_ : microphone_;
 }
 
-// libobs applies a new device to a live source, as when OBS's own setting is changed
+// only the sound of all devices can leave this process out, so a chosen device is captured as it is
+const char* CaptureSources::audio_source_type(core::AudioKind kind, const std::string& id) const
+{
+    if (kind == core::AudioKind::microphone) {
+        return "wasapi_input_capture";
+    }
+    return exclude_own_sound_ && id == core::kDefaultAudioDevice ? kDesktopSoundSourceId : "wasapi_output_capture";
+}
+
+// RNNoise is the method libobs offers that is trained on voices
+SourcePtr CaptureSources::create_audio_source(core::AudioKind kind, const std::string& id) const
+{
+    const bool desktop = kind == core::AudioKind::desktop;
+    SourcePtr source = create_source(audio_source_type(kind, id),
+                                     desktop ? "sentiment desktop audio" : "sentiment microphone", "device_id", id);
+    obs_source_set_audio_mixers(source.get(),
+                                1u << kCombinedMix | 1u << (desktop ? kDesktopAudioMix : kMicrophoneMix));
+    if (!desktop && microphone_noise_reduction_) {
+        // the source keeps its own reference to the filter
+        const SourcePtr filter =
+            create_source("noise_suppress_filter_v2", "sentiment noise reduction", "method", "rnnoise");
+        obs_source_filter_add(source.get(), filter.get());
+    }
+    return source;
+}
+
+// libobs applies a new device to a live source, as when OBS's own setting is changed. a source of
+// another type takes the old one's place on the channel
 void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
 {
     const bool desktop = kind == core::AudioKind::desktop;
@@ -203,14 +236,13 @@ void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
     if (id == core::kNoAudioDevice) {
         obs_set_output_source(channel, nullptr);
         state.source.reset();
-    } else if (state.source) {
+    } else if (state.source && std::string_view{obs_source_get_id(state.source.get())} == audio_source_type(kind, id)) {
         obs_data_t* data = obs_data_create();
         obs_data_set_string(data, "device_id", id.c_str());
         obs_source_update(state.source.get(), data);
         obs_data_release(data);
     } else {
-        state.source = create_source(desktop ? "wasapi_output_capture" : "wasapi_input_capture",
-                                     desktop ? "sentiment desktop audio" : "sentiment microphone", "device_id", id);
+        state.source = create_audio_source(kind, id);
         obs_set_output_source(channel, state.source.get());
     }
     state.device_id = id;

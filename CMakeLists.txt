@@ -12,6 +12,8 @@ if(NOT WIN32)
 endif()
 
 option(SENTIMENT_BUILD_TESTS "Build the test suite" ON)
+option(SENTIMENT_ASAN "Build with AddressSanitizer, to find memory errors while the tests run" OFF)
+option(SENTIMENT_ANALYZE "Check our code with MSVC's /analyze and clang-tidy while building" OFF)
 
 # what is built is shared with other people, so it carries no folder names from this PC: file
 # names in assertions start below the project folder, and a program names its .pdb by file name
@@ -20,6 +22,26 @@ if(MSVC)
     file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/" sentiment_native_source_dir)
     add_compile_options("/d1trimfile:${sentiment_native_source_dir}")
     add_link_options("/PDBALTPATH:%_PDB%")
+endif()
+
+if(SENTIMENT_ASAN)
+    # the runtime checks of a Debug build can't be combined with AddressSanitizer
+    string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+    add_compile_options(/fsanitize=address)
+    # vcpkg's libraries are built without it, and the two kinds of containers can't be linked together
+    add_compile_definitions(_DISABLE_STRING_ANNOTATION _DISABLE_VECTOR_ANNOTATION)
+    add_link_options(/INCREMENTAL:NO)
+endif()
+
+if(SENTIMENT_ANALYZE)
+    # only our own code: the headers of libraries count as external. every warning is an error,
+    # so a finding fails the build
+    add_compile_options(/analyze /analyze:external- /WX)
+    find_program(SENTIMENT_CLANG_TIDY clang-tidy REQUIRED
+        HINTS "$ENV{VCINSTALLDIR}/Tools/Llvm/x64/bin")
+    set(CMAKE_CXX_CLANG_TIDY "${SENTIMENT_CLANG_TIDY}")
+    # nothing here uses modules, and looking for them slows the build down
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 endif()
 
 find_package(boost_beast CONFIG REQUIRED)
@@ -110,6 +132,8 @@ add_library(sentiment-platform STATIC
     src/platform/process_windows.cpp
     src/platform/program_log.cpp
     src/platform/secure_random_windows.cpp
+    src/platform/sound_player_windows.cpp
+    src/platform/visible_app_windows.cpp
 )
 
 target_include_directories(sentiment-platform PUBLIC src)
@@ -118,9 +142,10 @@ target_compile_features(sentiment-platform PUBLIC cxx_std_20)
 
 target_compile_definitions(sentiment-platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt ole32 shell32 user32)
+target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt dwmapi ole32 shell32 user32 version winmm)
 
 add_library(sentiment-app STATIC
+    src/app/clip_sound_listener.cpp
     src/app/console_listener.cpp
 )
 
@@ -237,7 +262,10 @@ add_library(sentiment-obs STATIC
     src/obs/audio_choice.cpp
     src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp
+    src/obs/clip_folder.cpp
+    src/obs/clip_name.cpp
     src/obs/clip_save_lifecycle.cpp
+    src/obs/desktop_sound_source.cpp
     src/obs/encoder_choice.cpp
     src/obs/monitor_choice.cpp
     src/obs/encoder_set.cpp
@@ -259,7 +287,7 @@ target_include_directories(sentiment-obs PUBLIC src)
 
 target_compile_features(sentiment-obs PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs ffmpeg::avformat ffmpeg::avcodec ffmpeg::avutil sentiment-platform)
+target_link_libraries(sentiment-obs PUBLIC sentiment-core PRIVATE OBS::libobs ffmpeg::avformat ffmpeg::avcodec ffmpeg::avutil sentiment-platform mmdevapi ole32)
 
 # the manifest makes the engine DPI aware, which libobs's screen capture needs; MSVC embeds it
 add_executable(sentiment-engine
@@ -267,7 +295,7 @@ add_executable(sentiment-engine
     src/sentiment-engine.manifest
 )
 
-target_link_libraries(sentiment-engine PRIVATE sentiment-app sentiment-config sentiment-ipc sentiment-obs sentiment-platform)
+target_link_libraries(sentiment-engine PRIVATE sentiment-app sentiment-config sentiment-control sentiment-ipc sentiment-obs sentiment-platform)
 
 # libobs finds its data and plugins relative to the executable, so the engine runs from the libobs
 # runtime folder: build/rundir/<config>/bin/64bit/sentiment-engine.exe

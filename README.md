@@ -4,12 +4,13 @@ libobs-based capture/encode engine for Sentiment (IPC control plane)
 sentiment-engine is a headless clipping and recording engine, in the spirit of ShadowPlay or ReLive: it keeps the last moments of your screen in memory and saves them when you press a hotkey. it has no window of its own; apps control it over a local websocket. it is written in C++20 on libobs, the core of OBS Studio, and runs on Windows
 
 ## Features
-- replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default)
+- replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default), named after the game or app
 - normal recordings, alongside the buffer, from one capture and one encode
-- one monitor with desktop audio and microphone (devices chosen from the tray), scaled to the output size and frame rate you choose
+- one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed, with optional noise reduction), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
+- an optional sound when a clip is saved, which stays out of the clips (`save_sound`)
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
-- [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, runs the engine and overlay, restarts them and starts them at login
+- [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, sets the overlay's corner and when its dot shows, opens the clips folder, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
 - settings in one [JSON file](docs/configuration.md), and log files
 
@@ -32,13 +33,10 @@ the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves
 the current version is 0.3.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
 
 not done yet:
-- [ ] launcher: open the clips folder, settings for the overlay
-- [ ] later: separate audio tracks, per-app audio, microphone cleanup
-- [ ] an installer, signing the programs, and building the release zips in CI; for now they are made by `scripts\make-package.ps1` and `scripts\make-sources.ps1` ([how](docs/development/packaging.md))
-- [ ] arm and record start that don't hold up other clients; `engine.shutdown` refusing while recording
-- [ ] listing clips and clip details for apps, clip naming, save sound
+- [ ] later: per-app audio
+- [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
 - [ ] changing settings without restarting; an output size that follows the monitor
-- [ ] benchmarks of capture limits (4K, high frame rates); CI
+- [ ] benchmarks of capture limits (4K, high frame rates)
 - [ ] Linux and macOS
 
 ## Architecture
@@ -47,7 +45,7 @@ not done yet:
 `main`, engine startup/shutdown, config load, logging, single-instance guard, auto-arm buffer from config
 
 ### IPC Server
-websocket listen, auth/token, JSON-RPC 2.0 request/response, event push to the app ([protocol](docs/protocol.md))
+websocket listen, auth/token, JSON-RPC 2.0 request/response, event push to clients ([protocol](docs/protocol.md))
 
 binds port 0 (OS picks a free port) and writes the port + token to a per-user discovery file the client reads (%LOCALAPPDATA%\Sentiment\engine.json, engine-dev.json for dev builds)
 
@@ -75,13 +73,13 @@ user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configura
 #### Engine Interface Layer
 `core::Engine` in `src/core/`: the abstract facade the socket and hotkeys call, headers only, no libobs types. primitives: arm/disarm buffer, save clip, start/stop recording, status; events go to an `EngineListener`
 
-stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. listing clips and applying settings are planned
+stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. listing clips reads the clip folder each time. applying settings is planned
 
 #### Engine Abstraction Layer
 Implements facade/primitives from EIL (leaving room for different paths). The first implementation is `obs::ObsEngine` on libobs (capture sources, shared encoders with hardware-to-software fallback, replay buffer and recording outputs), described in [the libobs engine](docs/architecture/obs-engine.md). Other recording engines can plug in behind the same interface.
 
 #### Media / Output Component
-Where clips land on disk and what is reported about them: today the path and length in `clip.saved`, and a notice in the overlay. naming, more metadata and a save sound are planned
+Where clips land on disk and what is reported about them: today clips named after the app being recorded, the path and length in `clip.saved`, a notice in the overlay and an optional sound. more metadata is planned
 
 ---
 

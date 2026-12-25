@@ -3,8 +3,10 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace sentiment::core {
 
@@ -80,6 +82,23 @@ struct ClipInfo {
     std::filesystem::path path;
     // read from the written file; 0 if the file's length can't be read
     std::chrono::milliseconds duration{0};
+};
+
+// a clip in the clip folder
+struct SavedClip {
+    std::filesystem::path path;
+    // read from the file; 0 if it can't be read, e.g. while the clip is still being written
+    std::chrono::milliseconds duration{0};
+    // when the file was last written, which for a clip nobody edited is when it was saved
+    std::chrono::system_clock::time_point saved_at;
+};
+
+// some of the clips in the clip folder
+struct ClipPage {
+    // newest first
+    std::vector<SavedClip> clips;
+    // how many the folder holds in all
+    std::size_t total = 0;
 };
 
 // a recording file; duration stays 0 until the recording stops

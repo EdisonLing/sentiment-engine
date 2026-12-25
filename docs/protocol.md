@@ -32,7 +32,7 @@ websocket handshake to `ws://127.0.0.1:<port>/` with the header `Authorization: 
 handshake must arrive within 30 s and be under 8 KiB
 
 ### Messages
-[JSON-RPC 2.0](https://www.jsonrpc.org/specification) over websocket text frames, one message per frame, at most 64 KiB. binary frames close the connection (code 1003)
+[JSON-RPC 2.0](https://www.jsonrpc.org/specification) over websocket text frames, one message per frame. a client's message is at most 64 KiB; a reply can be larger (`clip.list`). binary frames close the connection (code 1003)
 
 ```json
 → {"jsonrpc": "2.0", "id": 1, "method": "engine.ping"}
@@ -44,6 +44,7 @@ handshake must arrive within 30 s and be under 8 KiB
 - replies can arrive in a different order than their requests (a slow command answers after a quick one sent later); match them by `id`
 - a request without `id` is a notification: it runs but never gets a reply, not even an error
 - `params` is optional, and an object or array when present
+- starting an output (`buffer.arm`, `recording.start`) can take a moment, and other commands are answered meanwhile, also ones sent later on the same connection: match replies by `id`, and wait for a start's reply before sending a command that depends on it. starts run one at a time, in the order they arrive
 - batch requests (arrays) are not supported and get an invalid request error
 - methods are named `area.action` (`engine.ping`), events `area.past_tense` (`clip.saved`)
 
@@ -60,7 +61,7 @@ handshake must arrive within 30 s and be under 8 KiB
 
 | Code | Meaning |
 |---|---|
-| `10001` | busy: the engine is doing work it won't drop (e.g. recording) |
+| `10001` | busy: a recording is running, which `engine.shutdown` won't cut off, or the engine is already shutting down and starts nothing new |
 
 ### Versioning
 `protocol` in the discovery file changes whenever a change would break existing clients (a command removed or renamed, a param or result changed incompatibly). adding commands, events, optional params or result fields doesn't change it
@@ -82,9 +83,13 @@ health check; answers without touching capture
 ### `engine.shutdown`
 stops the engine gracefully: the reply is sent first, then every client is closed with code 1001 (going away), the discovery file is removed and the process exits. clients that don't answer the close within 5 s are dropped
 
+a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save` and `recording.start` are refused with `10001`
+
+while a recording is starting or running the engine refuses. a client that wants it gone sends `recording.stop` and asks again after `recording.stopped`. asking again sooner is accepted too: the engine closes the file before it exits, but the client is gone before `recording.stopped`
+
 - params: none
 - result: `null`
-- errors: `10001` busy, the engine refused because it is doing work it won't drop. not returned yet, but clients must handle it
+- errors: `10001`
 
 ### `engine.status`
 what the engine is doing right now
@@ -127,7 +132,7 @@ starts the replay buffer. the reply comes once the encoders have started, which 
 
 - params: none
 - result: `null`
-- errors: `11001`, `11003`
+- errors: `10001`, `11001`, `11003`
 
 ### `buffer.disarm`
 stops the replay buffer, ending with `buffer.stopped`
@@ -139,16 +144,27 @@ stops the replay buffer, ending with `buffer.stopped`
 ### `buffer.save`
 saves the buffered footage as a clip, sending `clip.saving` and ending with `clip.saved` or `clip.save_failed`
 
+the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none or the PC is locked. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
+
 - params: none
 - result: `null`
-- errors: `11002`, `11004`
+- errors: `10001`, `11002`, `11004`
+
+### `clip.list`
+the clips in the clip folder, newest first. it lists the `.mp4` and `.m4a` files that are there now, whoever put them there, but not those in subfolders or recordings
+
+- params: optional `{"limit": 100, "offset": 0}`: how many clips to return (1 to 500, 100 if left out) after leaving out the first `offset`
+- result: `{"clips": [{"path": "C:\\Videos\\Elden-Ring__2026-12-23__14-05-09.mp4", "duration_ms": 30000, "date": "2026-12-23T22:05:09Z"}], "total": 42}`. `duration_ms` is read from the file (0 if it can't be read, as while the clip is still being saved). `date` is when the file was last written, in UTC. `total` counts every clip in the folder, for asking for the next page; a clip saved between two pages moves the rest down by one
+- errors: `-32602` for a number out of range
+
+it reads files, so like a start it can take a moment while other commands are answered; it waits for a start that is running
 
 ### `recording.start`
 starts a recording. the reply comes once the encoders have started, which can take a moment
 
 - params: none
 - result: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
-- errors: `12001`, `12003`
+- errors: `10001`, `12001`, `12003`
 
 ### `recording.stop`
 stops the recording, ending with `recording.stopped` once the file is closed
@@ -219,7 +235,7 @@ a clip save was accepted, from `buffer.save` or the engine's own hotkey; `clip.s
 ### `clip.saved`
 a clip from `buffer.save` was written
 
-- params: `{"path": "C:\\Videos\\clip.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
+- params: `{"path": "C:\\Videos\\Elden-Ring__2026-12-23__14-05-09.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
 
 ### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists
@@ -230,6 +246,3 @@ a clip from `buffer.save` couldn't be written; no file exists
 a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing
 
 - params: `{"path": "C:\\Videos\\recording.mp4", "duration_ms": 120000, "reason": "requested"}`, `reason` as in `buffer.stopped`. `path` is the file `recording.start` returned, except that it ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`), and that file replaces the MP4
-
-## Planned
-`engine.shutdown` will return `10001` busy while recording, and will wait for a clip save in progress before exiting. a client that wants the engine gone then sends `recording.stop` and asks again after `recording.stopped` (`sentiment-launcher` already does)

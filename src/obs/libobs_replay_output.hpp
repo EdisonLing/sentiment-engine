@@ -28,7 +28,7 @@ public:
     void stop() override;
 
     // asks libobs to save a clip
-    void save() override;
+    void save(const std::string& app_name) override;
 
 private:
     // the libobs saved signal; data is the output it belongs to

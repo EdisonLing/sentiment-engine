@@ -50,8 +50,8 @@ Exit it before building again, or the build can't replace the running programs (
 
 All the programs are in the same folder, because libobs finds its data and plugins relative to it; they can be started from any current folder.
 
-- `sentiment-engine.exe`: the engine in a console. It reads its config on start (created with defaults on the first run), arms the replay buffer, and prints a line for each clip saved. Stop it with Ctrl+C or `sentiment-ctl.exe stop`
-- `sentiment-ctl.exe`: `stop`, `watch` (print events as they arrive), `ping`, `status`, `arm`, `disarm`, `save`, `start-recording`, `stop-recording`; run it with no arguments for the list
+- `sentiment-engine.exe`: the engine in a console. It reads its config on start (created with defaults on the first run), arms the replay buffer, and prints a line for each clip saved. Stop it with Ctrl+C or `sentiment-ctl.exe stop`. A Debug engine started while another Debug engine runs (from another folder, say) stops that one and takes its place, unless it is recording; a Release engine refuses to start instead (exit code 3)
+- `sentiment-ctl.exe`: `stop`, `watch` (print events as they arrive), `ping`, `status`, `arm`, `disarm`, `save`, `clips`, `start-recording`, `stop-recording`; run it with no arguments for the list
 - `sentiment-overlay.exe`: the engine's state in a corner of the screen ([docs/overlay.md](docs/overlay.md))
 
 ## Test

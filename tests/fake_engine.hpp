@@ -4,6 +4,7 @@
 
 #include "core/engine.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -21,6 +22,16 @@ public:
     void disarm_buffer() override { act("disarm_buffer"); }
     void save_clip() override { act("save_clip"); }
     void stop_recording() override { act("stop_recording"); }
+
+    // notes what was asked for and returns the page below, or throws
+    core::ClipPage clips(std::size_t limit, std::size_t offset) const override
+    {
+        asked_clips = {limit, offset};
+        if (failure) {
+            throw *failure;
+        }
+        return clip_page;
+    }
 
     // returns the path below, or throws
     core::RecordingInfo start_recording() override
@@ -49,8 +60,13 @@ public:
         selected_audio = {kind, id};
     }
 
-    // returns the status below
-    core::EngineStatus status() const override { return engine_status; }
+    // returns the status below, with the save tests can end from another thread
+    core::EngineStatus status() const override
+    {
+        core::EngineStatus status = engine_status;
+        status.saving_clip = status.saving_clip || saving_clip;
+        return status;
+    }
 
     // keeps the listener, which tests call to simulate engine events
     void set_listener(core::EngineListener* listener) override { this->listener = listener; }
@@ -63,8 +79,12 @@ public:
     core::EngineStatus engine_status;
     std::vector<core::Monitor> monitor_list;
     std::string selected_monitor;
+    core::ClipPage clip_page;
+    mutable std::pair<std::size_t, std::size_t> asked_clips;
     std::vector<core::AudioDevice> audio_list;
     std::optional<std::pair<core::AudioKind, std::string>> selected_audio;
+    // a clip save in progress, for tests that end it while another thread asks for the status
+    std::atomic<bool> saving_clip = false;
     core::EngineListener* listener = nullptr;
     // runs inside every call, before it ends, to simulate an event that comes from another thread
     // while a command is being handled

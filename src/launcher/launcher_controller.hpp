@@ -28,6 +28,8 @@ struct LauncherActions {
     std::function<void(const std::string& method)> command;
     std::function<void()> open_settings;
     std::function<void()> open_logs;
+    // opens the folder clips are saved in; may throw
+    std::function<void()> open_clips;
     std::function<bool()> starts_at_login;
     std::function<void(bool on)> set_start_at_login;
     // the monitors on the desktop
@@ -46,6 +48,17 @@ struct LauncherActions {
     std::function<bool()> overlay_in_recordings;
     // like set_border_animation
     std::function<void(bool on)> set_overlay_in_recordings;
+    // the name of the corner the overlay sits in, from kOverlayCorners
+    std::function<std::string()> overlay_corner;
+    // like set_border_animation
+    std::function<void(const std::string& name)> set_overlay_corner;
+    // whether the overlay shows its dot only while recording
+    std::function<bool()> overlay_quiet;
+    // like set_border_animation
+    std::function<void(bool on)> set_overlay_quiet;
+    // takes over overlay settings another program saved and gives them to the next overlay start;
+    // true if any changed. called on every update
+    std::function<bool()> refresh_overlay_settings;
 };
 
 // what the launcher does, without its window: supervises the engine and the overlay, builds the
@@ -61,7 +74,8 @@ public:
     // starts both programs
     void start(Clock::time_point now);
 
-    // supervises both and finishes a restart; call often
+    // supervises both, finishes a restart and restarts the overlay for settings another program
+    // changed; call often
     void update(Clock::time_point now);
 
     // stops both; they are not started again
@@ -95,6 +109,15 @@ private:
     // the submenu for one kind of audio: Windows's default, each device and Off, the chosen one
     // marked
     MenuItem audio_menu(core::AudioKind kind, const std::string& chosen) const;
+
+    // stores a chosen overlay setting with save, then restarts the overlay to take it
+    void choose_overlay(Clock::time_point now, const std::function<void()>& save);
+
+    // the Overlay corner submenu: a line per corner, the chosen one marked
+    MenuItem corner_menu(const std::function<Clock::time_point()>& now);
+
+    // the line that limits the overlay's dot to recordings, or shows it all the time again
+    MenuItem quiet_item(const std::function<Clock::time_point()>& now);
 
     // the line that puts the overlay in clips and recordings or takes it out; the overlay restarts
     MenuItem recordings_item(const std::function<Clock::time_point()>& now);

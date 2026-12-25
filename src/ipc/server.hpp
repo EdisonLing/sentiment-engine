@@ -32,7 +32,7 @@ using ReplySender = std::function<void(std::string reply)>;
 using MessageHandler = std::function<void(std::string_view message, ReplySender reply)>;
 
 // commands are small; anything bigger is a broken or hostile client
-inline constexpr std::size_t kMaxMessageBytes = 64 * 1024;
+inline constexpr std::size_t kMaxMessageBytes = std::size_t{64} * 1024;
 
 // a handshake is a few hundred bytes; anything bigger is a broken or hostile client
 inline constexpr std::uint32_t kMaxHandshakeBytes = 8 * 1024;

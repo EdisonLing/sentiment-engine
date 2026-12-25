@@ -2,6 +2,7 @@
 
 #include "obs/encoder_set.hpp"
 
+#include "obs/audio_mixes.hpp"
 #include "obs/encoder_choice.hpp"
 #include "obs/obs_context.hpp"
 
@@ -30,6 +31,21 @@ std::vector<std::string> available_h264_encoders()
     return ids;
 }
 
+// one constant-bitrate AAC encoder of the libobs mix; the name is the track's title in the files.
+// throws if libobs can't create it
+EncoderPtr create_audio_encoder(const char* title, std::size_t mix, std::uint32_t bitrate_kbps)
+{
+    obs_data_t* audio_settings = obs_data_create();
+    obs_data_set_int(audio_settings, "bitrate", bitrate_kbps);
+    EncoderPtr encoder{obs_audio_encoder_create("ffmpeg_aac", title, audio_settings, mix, nullptr)};
+    obs_data_release(audio_settings);
+    if (!encoder) {
+        throw std::runtime_error{"libobs can't create the AAC audio encoder"};
+    }
+    obs_encoder_set_audio(encoder.get(), obs_get_audio());
+    return encoder;
+}
+
 } // namespace
 
 // releases the encoder
@@ -38,7 +54,7 @@ void EncoderRelease::operator()(obs_encoder* encoder) const noexcept
     obs_encoder_release(encoder);
 }
 
-// the video encoder is the first candidate libobs creates; the audio encoder must exist
+// the video encoder is the first candidate libobs creates; the audio encoders must exist
 EncoderSet::EncoderSet(const ObsContext& /*context*/, const EncoderSettings& settings)
     : settings_{settings},
       candidates_{video_encoder_candidates(available_h264_encoders(), settings.disabled_vendors)}
@@ -53,14 +69,12 @@ EncoderSet::EncoderSet(const ObsContext& /*context*/, const EncoderSettings& set
     // which hardware, if any, is doing the work is the first question about a performance report
     std::cout << "video encoder: " << candidates_[current_] << std::endl;
 
-    obs_data_t* audio_settings = obs_data_create();
-    obs_data_set_int(audio_settings, "bitrate", settings_.audio_bitrate_kbps);
-    audio_.reset(obs_audio_encoder_create("ffmpeg_aac", "sentiment audio encoder", audio_settings, 0, nullptr));
-    obs_data_release(audio_settings);
-    if (!audio_) {
-        throw std::runtime_error{"libobs can't create the AAC audio encoder"};
+    if (settings_.separate_audio_tracks) {
+        audio_.push_back(create_audio_encoder("Desktop audio", kDesktopAudioMix, settings_.audio_bitrate_kbps));
+        audio_.push_back(create_audio_encoder("Microphone", kMicrophoneMix, settings_.audio_bitrate_kbps));
+    } else {
+        audio_.push_back(create_audio_encoder("Audio", kCombinedMix, settings_.audio_bitrate_kbps));
     }
-    obs_encoder_set_audio(audio_.get(), obs_get_audio());
 }
 
 // members release themselves
@@ -86,16 +100,29 @@ bool EncoderSet::use_next_video_encoder()
     return false;
 }
 
+// applies the settings it already has. libobs does it on the encoder's thread before the next frame
+void EncoderSet::request_keyframe()
+{
+    if (makes_keyframe_on_update(video_encoder_id())) {
+        obs_encoder_update(video_.get(), nullptr);
+    }
+}
+
 // the video encoder, for outputs
 obs_encoder* EncoderSet::video() const
 {
     return video_.get();
 }
 
-// the audio encoder, for outputs
-obs_encoder* EncoderSet::audio() const
+// the audio encoders, for outputs
+std::vector<obs_encoder*> EncoderSet::audio() const
 {
-    return audio_.get();
+    std::vector<obs_encoder*> encoders;
+    encoders.reserve(audio_.size());
+    for (const EncoderPtr& encoder : audio_) {
+        encoders.push_back(encoder.get());
+    }
+    return encoders;
 }
 
 // one constant-bitrate H.264 encoder with a keyframe every 2 seconds, using the settings that

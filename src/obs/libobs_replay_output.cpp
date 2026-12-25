@@ -2,6 +2,8 @@
 
 #include "obs/libobs_replay_output.hpp"
 
+#include "obs/clip_name.hpp"
+
 #include <obs.h>
 
 #include <utility>
@@ -10,8 +12,7 @@ namespace sentiment::obs {
 
 namespace {
 
-// the replay_buffer output keeps this many seconds, and names clips like "2026-01-31 14-05-09.mp4"
-// in the directory
+// the replay_buffer output keeps this many seconds, and writes clips in the directory
 DataPtr make_output_settings(const LibobsSettings& settings)
 {
     DataPtr data{obs_data_create()};
@@ -54,9 +55,12 @@ void LibobsReplayOutput::stop()
     handle_.stop();
 }
 
-// asks the output to save; the saved signal follows
-void LibobsReplayOutput::save()
+// asks the output to save; the saved signal follows. libobs reads the name's format from the
+// settings when it begins to write, which it does only after the save was asked for
+void LibobsReplayOutput::save(const std::string& app_name)
 {
+    const DataPtr settings{obs_output_get_settings(handle_.get())};
+    obs_data_set_string(settings.get(), "format", clip_name_format(app_name).c_str());
     calldata_t params{};
     proc_handler_call(obs_output_get_proc_handler(handle_.get()), "save", &params);
     calldata_free(&params);

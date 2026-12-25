@@ -81,8 +81,12 @@ public:
     }
 
     // reports the clip right away unless the script says libobs stalls or answers later
-    void save() override
+    void save(const std::string& app_name) override
     {
+        {
+            const std::lock_guard lock{control_->mutex};
+            control_->last_app = app_name;
+        }
         ++control_->saves;
         save_pending_ = true;
         if (!control_->stall && control_->answer_save) {

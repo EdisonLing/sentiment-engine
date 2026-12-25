@@ -8,10 +8,12 @@
 #include "obs/libobs_replay_output.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
+#include "platform/visible_app.hpp"
 
 #include <obs.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 
@@ -160,8 +162,15 @@ std::optional<std::string> LibobsOutputHandle::start()
 {
     const std::lock_guard lock{pipeline_->encoder_mutex};
     obs_output_set_video_encoder(output_, pipeline_->encoders.video());
-    obs_output_set_audio_encoder(output_, pipeline_->encoders.audio(), 0);
+    std::size_t track = 0;
+    for (obs_encoder_t* encoder : pipeline_->encoders.audio()) {
+        obs_output_set_audio_encoder(output_, encoder, track++);
+    }
     if (obs_output_start(output_)) {
+        // a file begins at a keyframe, and an encoder that another output already runs is up to 2 s
+        // away from its next. asked on every start, also of the output that starts the encoder,
+        // since AMD's encoder ignores the first update after it opens
+        pipeline_->encoders.request_keyframe();
         return std::nullopt;
     }
     const char* error = obs_output_get_last_error(output_);
@@ -202,6 +211,7 @@ OutputFactories make_libobs_output_factories(const ObsContext& context, const Li
     OutputFactories factories;
     factories.monitors = std::make_shared<LibobsMonitorCapture>(pipeline);
     factories.audio = std::make_shared<LibobsAudioCapture>(pipeline);
+    factories.visible_app = [pipeline] { return platform::visible_app_name(pipeline->sources.monitor()); };
     if (!pipeline->sources.has_video() && settings.capture.black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }

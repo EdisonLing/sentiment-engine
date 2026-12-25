@@ -51,9 +51,10 @@ struct ReplayOutputEvents {
 // the replay buffer: the rolling in-memory recording that save() writes out as a clip
 class ReplayOutput : public Output {
 public:
-    // asks the output to save the footage up to now; it ends with the saved event, or never if the
-    // save fails (libobs only logs that). never blocks
-    virtual void save() = 0;
+    // asks the output to save the footage up to now as a clip named after the app (see
+    // clip_name_format); it ends with the saved event, or never if the save fails (libobs only logs
+    // that). never blocks
+    virtual void save(const std::string& app_name) = 0;
 };
 
 // creates a replay output that reports to the events. called once per arm
@@ -128,6 +129,9 @@ struct OutputFactories {
     std::shared_ptr<MonitorCapture> monitors;
     // empty if there is no audio to choose
     std::shared_ptr<AudioCapture> audio;
+    // the name of the app that is being recorded, which clips are named after; empty text if there
+    // is none. must be quick, as a save waits for it. the function is empty if apps can't be told
+    std::function<std::string()> visible_app;
 };
 
 } // namespace sentiment::obs

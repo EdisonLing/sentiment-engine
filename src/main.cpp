@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "app/clip_sound_listener.hpp"
 #include "app/console_listener.hpp"
 #include "config/engine_config.hpp"
 #include "core/engine_error.hpp"
 #include "core/event_fan_out.hpp"
+#include "core/save_sound.hpp"
 #include "core/scoped_listener.hpp"
+#include "ctl/control.hpp"
 #include "ipc/discovery.hpp"
 #include "ipc/event_publisher.hpp"
 #include "ipc/server.hpp"
 #include "ipc/translator.hpp"
 #include "ipc/wire_format.hpp"
 #include "obs/capture_sources.hpp"
+#include "obs/desktop_sound_source.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/monitor_choice.hpp"
 #include "obs/obs_context.hpp"
@@ -22,9 +26,11 @@
 #include "platform/process.hpp"
 #include "platform/program_log.hpp"
 #include "platform/secure_random.hpp"
+#include "platform/sound_player.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/signal_set.hpp>
 
 #include <chrono>
@@ -61,7 +67,7 @@ constexpr std::chrono::seconds kShutdownGrace{5};
 
 } // namespace
 
-// takes the single-instance lock, reads the config, starts libobs and the engine (arming the replay
+// takes the single-instance lock (a dev build first stops a dev engine that holds it), reads the config, starts libobs and the engine (arming the replay
 // buffer if the config says so), starts the IPC server on a free port, publishes how to reach it,
 // and runs the event loop until a shutdown finishes
 int main()
@@ -70,8 +76,21 @@ int main()
     std::optional<sentiment::platform::ProgramLog> log;
     try {
         // declared first so it's released last, after the discovery file is removed
-        const sentiment::platform::InstanceLock lock{std::string{kInstanceLockName}};
-        if (!lock.acquired()) {
+        std::optional<sentiment::platform::InstanceLock> lock{std::in_place, std::string{kInstanceLockName}};
+#ifdef SENTIMENT_DEV_BUILD
+        // a new development build takes the place of the one that is running, as a developer who
+        // starts it wants. stopped the way a client would, so it finishes a clip first and refuses
+        // while it records, and this one then gives up
+        if (!lock->acquired()) {
+            std::cout << "a development engine is already running; asking it to stop" << std::endl;
+            if (sentiment::ctl::run_command("stop", sentiment::ipc::default_discovery_path(), std::cout,
+                                            std::cerr) == 0) {
+                lock.reset();
+                lock.emplace(std::string{kInstanceLockName});
+            }
+        }
+#endif
+        if (!lock->acquired()) {
             std::cerr << "sentiment-engine is already running\n";
             return sentiment::platform::kAlreadyRunningExitCode;
         }
@@ -83,8 +102,17 @@ int main()
         std::cout << "sentiment-engine " << SENTIMENT_VERSION << "\n"
                   << "config: " << sentiment::ipc::path_text(config_path) << "\n"
                   << "log: " << sentiment::ipc::path_text(log->path()) << std::endl;
-        const sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
+        sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
             config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
+
+        // the sound is only played if it can be kept out of the clips
+        if (config.save_sound != sentiment::core::SaveSound::off) {
+            config.libobs.capture.exclude_own_sound = sentiment::obs::desktop_sound_source_available();
+            if (!config.libobs.capture.exclude_own_sound) {
+                std::cerr << "no save sound: this Windows can't keep it out of the clips" << std::endl;
+                config.save_sound = sentiment::core::SaveSound::off;
+            }
+        }
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
@@ -108,6 +136,7 @@ int main()
         sentiment::app::ConsoleEngineListener console{std::cout};
         sentiment::obs::ObsEngineSettings engine_settings;
         engine_settings.recordings_directory = config.recordings_directory;
+        engine_settings.clip_directory = config.libobs.clip_directory;
         sentiment::obs::ObsEngine engine{sentiment::obs::make_libobs_output_factories(obs_context, config.libobs),
                                          engine_settings};
         engine.set_listener(&console);
@@ -169,13 +198,22 @@ int main()
             };
         signals.async_wait(on_signal);
 
-        // a monitor chosen while running is also the one captured next time
-        sentiment::ipc::Translator translator{engine, shut_down, [&config_path](const std::string& id) {
+        // sends each engine event to every client. the translator uses it to send the reply to a
+        // start ahead of the start's events
+        sentiment::ipc::EventPublisher publisher{[&listener](std::string message) {
+            listener->broadcast(std::move(message));
+        }};
+
+        // the shutdown is posted, since the translator asks from its own thread. a monitor chosen
+        // while running is also the one captured next time
+        sentiment::ipc::Translator translator{engine, [&ioc, &shut_down] { net::post(ioc, shut_down); },
+                                              [&config_path](const std::string& id) {
                                                   sentiment::config::save_monitor_id(config_path, id);
                                               },
                                               [&config_path](sentiment::core::AudioKind kind, const std::string& id) {
                                                   sentiment::config::save_audio_device_id(config_path, kind, id);
-                                              }};
+                                              },
+                                              &publisher};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 
         listener = std::make_shared<sentiment::ipc::Listener>(
@@ -185,11 +223,19 @@ int main()
             });
         listener->run();
 
-        // the console and every client get each engine event
-        sentiment::ipc::EventPublisher publisher{[&listener](std::string message) {
-            listener->broadcast(std::move(message));
-        }};
-        sentiment::core::EventFanOut events{{&console, &publisher}};
+        std::optional<sentiment::platform::SoundPlayer> save_sound;
+        std::optional<sentiment::app::ClipSoundListener> clip_sound;
+        if (config.save_sound != sentiment::core::SaveSound::off) {
+            save_sound.emplace(sentiment::app::make_save_sound(config.save_sound));
+            clip_sound.emplace(engine, [&save_sound] { save_sound->play(); });
+        }
+
+        // the console, every client and the save sound get each engine event
+        std::vector<sentiment::core::EngineListener*> listeners{&console, &publisher};
+        if (clip_sound) {
+            listeners.push_back(&*clip_sound);
+        }
+        sentiment::core::EventFanOut events{std::move(listeners)};
         // taken back before events and publisher go, also when something below throws
         const sentiment::core::ScopedListener events_scope{engine, events, &console};
 

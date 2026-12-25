@@ -50,6 +50,10 @@ public:
     // replies with an error; code and message are both sent to the client
     void error(int code, std::string_view message) const;
 
+    // runs work and replies with what it returns, or with an error for what it throws: a
+    // CommandError as it is, anything else as an internal error whose details go to the log
+    void answer(const std::function<boost::json::value()>& work) const;
+
 private:
     struct State;
 

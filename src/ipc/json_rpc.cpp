@@ -122,6 +122,20 @@ void Responder::error(int code, std::string_view message) const
     reply(error_response(state_->id, code, message));
 }
 
+// a thrown CommandError is an expected failure, so only the others are logged
+void Responder::answer(const std::function<json::value()>& work) const
+{
+    try {
+        result(work());
+    } catch (const CommandError& e) {
+        error(e.code(), e.what());
+    } catch (const std::exception& e) {
+        // details stay in the engine log; the client only learns that the command failed
+        std::cerr << "command " << state_->method << " failed: " << e.what() << "\n";
+        error(kInternalError, "internal error");
+    }
+}
+
 // the exchange makes the check and the claim one step, so two threads can't both send
 void Responder::reply(const std::string& response) const
 {
@@ -135,7 +149,7 @@ void JsonRpcDispatcher::add(std::string method, CommandHandler handler)
 {
     add_async(std::move(method),
               [handler = std::move(handler)](const json::value& params, Responder responder) {
-                  responder.result(handler(params));
+                  responder.answer([&] { return handler(params); });
               });
 }
 
@@ -196,12 +210,8 @@ void JsonRpcDispatcher::handle(std::string_view message, std::function<void(std:
     }
     try {
         command->second(params != nullptr ? *params : json::value{}, responder);
-    } catch (const CommandError& e) {
-        responder.error(e.code(), e.what());
-    } catch (const std::exception& e) {
-        // details stay in the engine log; the client only learns that the command failed
-        std::cerr << "command " << method << " failed: " << e.what() << "\n";
-        responder.error(kInternalError, "internal error");
+    } catch (...) {
+        responder.answer([]() -> json::value { throw; });
     }
 }
 

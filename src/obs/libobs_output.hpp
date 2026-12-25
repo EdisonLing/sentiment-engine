@@ -73,7 +73,8 @@ public:
     LibobsOutputHandle(const LibobsOutputHandle&) = delete;
     LibobsOutputHandle& operator=(const LibobsOutputHandle&) = delete;
 
-    // gives the output the pipeline's encoders and starts it; returns libobs's reason on failure
+    // gives the output the pipeline's encoders and starts it, with a keyframe as soon as the encoder
+    // can make one; returns libobs's reason on failure
     std::optional<std::string> start();
 
     // lets the output go of the video encoder and has the pipeline switch to the next one

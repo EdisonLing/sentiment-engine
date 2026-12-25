@@ -17,7 +17,7 @@
 namespace sentiment::ipc {
 
 // blocking JSON-RPC client for this repo's dev tools and tests (sentiment-ctl). it is GPL like
-// the rest of the engine, so the proprietary app never links it and uses its own websocket client
+// the rest of the engine; other programs talk to the engine with a websocket client of their own
 class EngineClient {
 public:
     // connects to the engine described by info and authenticates; every later step also gives

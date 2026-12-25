@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "core/save_sound.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/obs_context.hpp"
 
@@ -27,6 +28,8 @@ struct EngineConfig {
     // the key combination that saves a clip, e.g. "ctrl+alt+f10" (the syntax of
     // platform::parse_hotkey, which the config checks)
     std::string save_clip_hotkey = "ctrl+alt+f10";
+    // the sound played when a clip was saved
+    core::SaveSound save_sound = core::SaveSound::off;
 };
 
 // a config file the engine can't use; what() names the file's key and what is wrong with it

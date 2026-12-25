@@ -19,7 +19,7 @@ bool is_quit_request(const wchar_t* command_line)
         return false;
     }
     const bool quit = count == 2 && std::wstring_view{arguments[1]} == L"--quit";
-    ::LocalFree(arguments);
+    ::LocalFree(static_cast<void*>(arguments));
     return quit;
 }
 
