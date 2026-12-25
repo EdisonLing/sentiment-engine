@@ -2,10 +2,14 @@
 
 #include "platform/hotkey.hpp"
 
+#include "platform/hotkey_tracker.hpp"
+
 #include <windows.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -129,6 +133,84 @@ std::string registration_failure(DWORD error)
     return "Windows refused it (error " + std::to_string(error) + ")";
 }
 
+// receives the keyboard's raw input while any program has the focus, for as long as it lives. the
+// input arrives as WM_INPUT messages on the thread that made it
+class RawKeyboard {
+public:
+    // starts receiving. if Windows refuses, nothing arrives and the registered hotkey works alone
+    RawKeyboard()
+        // a message-only window: never shown, only there because background input needs a window
+        : window_{::CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr)}
+    {
+        if (window_ != nullptr) {
+            const std::lock_guard lock{registration_mutex()};
+            const RAWINPUTDEVICE keyboard{kGenericDesktopPage, kKeyboardUsage, RIDEV_INPUTSINK, window_};
+            ::RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard));
+        }
+    }
+
+    // stops receiving. a process has one registration for all keyboards, so it is left alone once a
+    // newer one of these has taken it over
+    ~RawKeyboard()
+    {
+        if (window_ != nullptr) {
+            {
+                const std::lock_guard lock{registration_mutex()};
+                if (is_registered()) {
+                    const RAWINPUTDEVICE keyboard{kGenericDesktopPage, kKeyboardUsage, RIDEV_REMOVE, nullptr};
+                    ::RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard));
+                }
+            }
+            ::DestroyWindow(window_);
+        }
+    }
+
+    RawKeyboard(const RawKeyboard&) = delete;
+    RawKeyboard& operator=(const RawKeyboard&) = delete;
+
+private:
+    // how the USB standard numbers a keyboard
+    static constexpr USHORT kGenericDesktopPage = 0x01;
+    static constexpr USHORT kKeyboardUsage = 0x06;
+
+    // held while the registration changes, so that none is taken over between the check and the removal
+    static std::mutex& registration_mutex()
+    {
+        static std::mutex mutex;
+        return mutex;
+    }
+
+    // whether the process's keyboard input comes to this window
+    bool is_registered() const
+    {
+        UINT count = 0;
+        ::GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE));
+        std::vector<RAWINPUTDEVICE> devices(count);
+        if (count == 0 ||
+            ::GetRegisteredRawInputDevices(devices.data(), &count, sizeof(RAWINPUTDEVICE)) == static_cast<UINT>(-1)) {
+            return false;
+        }
+        return std::any_of(devices.begin(), devices.end(),
+                           [this](const RAWINPUTDEVICE& device) { return device.hwndTarget == window_; });
+    }
+
+    HWND window_;
+};
+
+// whether a WM_INPUT message presses the tracker's combination
+bool presses_hotkey(const MSG& message, HotkeyTracker& tracker)
+{
+    RAWINPUT input;
+    UINT size = sizeof(input);
+    const UINT read = ::GetRawInputData(reinterpret_cast<HRAWINPUT>(message.lParam), RID_INPUT, &input, &size,
+                                        sizeof(RAWINPUTHEADER));
+    if (read == static_cast<UINT>(-1) || input.header.dwType != RIM_TYPEKEYBOARD) {
+        return false;
+    }
+    const bool down = (input.data.keyboard.Flags & RI_KEY_BREAK) == 0;
+    return tracker.on_key(input.data.keyboard.VKey, down, message.time);
+}
+
 } // namespace
 
 // each word is a modifier or a key; the first problem found is reported
@@ -183,7 +265,18 @@ GlobalHotkey::~GlobalHotkey()
     }
 }
 
-// registers, reports, then handles WM_HOTKEY messages until WM_QUIT
+// a failing function must not end the thread that every later press depends on
+void GlobalHotkey::press()
+{
+    try {
+        on_pressed_();
+    } catch (...) {
+    }
+}
+
+// registers, reports, then handles presses until WM_QUIT. a game can turn registered hotkeys off
+// while it has the focus (RIDEV_NOHOTKEYS), but not raw input. the registration stays: it keeps
+// other programs off the combination, and the two together miss less than either alone
 void GlobalHotkey::run(const Hotkey& hotkey)
 {
     // makes sure the thread has a message queue before the constructor may send it a message
@@ -206,12 +299,23 @@ void GlobalHotkey::run(const Hotkey& hotkey)
         return;
     }
 
-    while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
-        if (message.message == WM_HOTKEY && message.wParam == kHotkeyId) {
-            try {
-                on_pressed_();
-            } catch (...) {
-                // a failing function must not end the thread that every later press depends on
+    {
+        const RawKeyboard keyboard;
+        HotkeyTracker tracker{hotkey, [](std::uint32_t key) {
+                                  return (::GetAsyncKeyState(static_cast<int>(key)) & 0x8000) != 0;
+                              }};
+        PressMerger presses;
+        while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
+            if (message.message == WM_HOTKEY && message.wParam == kHotkeyId) {
+                if (presses.is_new_press(PressSource::registered_hotkey, message.time)) {
+                    press();
+                }
+            } else if (message.message == WM_INPUT) {
+                if (presses_hotkey(message, tracker) && presses.is_new_press(PressSource::raw_input, message.time)) {
+                    press();
+                }
+                // lets Windows free the input
+                ::DispatchMessageW(&message);
             }
         }
     }

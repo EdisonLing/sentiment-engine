@@ -124,6 +124,7 @@ target_compile_features(sentiment-core INTERFACE cxx_std_20)
 add_library(sentiment-platform STATIC
     src/platform/audio_devices_windows.cpp
     src/platform/filesystem_windows.cpp
+    src/platform/hotkey_tracker_windows.cpp
     src/platform/hotkey_windows.cpp
     src/platform/instance_lock_windows.cpp
     src/platform/named_event_windows.cpp

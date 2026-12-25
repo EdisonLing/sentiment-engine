@@ -69,6 +69,7 @@ sentiment_add_layer_tests(platform
         child_process_test.cpp
         filesystem_test.cpp
         hotkey_test.cpp
+        hotkey_tracker_test.cpp
         instance_lock_test.cpp
         named_event_test.cpp
         login_item_test.cpp

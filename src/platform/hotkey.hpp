@@ -36,7 +36,9 @@ struct Hotkey {
 Hotkey parse_hotkey(std::string_view text);
 
 // a hotkey that works whichever program has the focus. it runs a function on its own thread each
-// time the combination is pressed
+// time the combination is pressed. it also reads the keyboard's raw input, since a game can turn
+// registered hotkeys off while it has the focus; a process has only one keyboard registration, so
+// while there are several of these only the newest reads it
 class GlobalHotkey {
 public:
     // registers the combination with Windows and starts watching for it. throws std::runtime_error
@@ -45,7 +47,7 @@ public:
     // ignored
     GlobalHotkey(const Hotkey& hotkey, std::function<void()> on_pressed);
 
-    // unregisters the combination and ends the thread
+    // unregisters the combination, stops reading the keyboard and ends the thread
     ~GlobalHotkey();
 
     GlobalHotkey(const GlobalHotkey&) = delete;
@@ -55,6 +57,9 @@ private:
     // the thread: registers the hotkey (a registration belongs to the thread that made it), tells
     // the constructor how that went, then handles key presses until asked to end
     void run(const Hotkey& hotkey);
+
+    // runs the function; one that throws is ignored
+    void press();
 
     std::function<void()> on_pressed_;
     // how the registration went, once the thread knows

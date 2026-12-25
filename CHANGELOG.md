@@ -24,6 +24,7 @@ what changed for users and client authors in each version. versions are `major.m
 - clips could be up to 2 seconds shorter than `buffer_length_seconds`. once the buffer is full they are now at least that long, and up to about 2 seconds longer
 - clips and recordings of a monitor in HDR were black apart from the mouse cursor. they now look as they do on the screen, whichever monitor it is, and HDR can be turned on or off while clipping
 - a recording started while the replay buffer was armed missed up to its first 2 seconds, and a very short one could have no video. fixed for AMD and NVIDIA encoders; with Intel's and the software one the start can still be missing
+- the clip hotkey did nothing while some games had the focus: a game can turn registered hotkeys off. the engine now also reads the keyboard's raw input; it only looks for the hotkey, and keeps or logs nothing else
 
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1

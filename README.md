@@ -65,7 +65,7 @@ after engine is fully functional, optional plan to add OS-native transfer paths 
 `sentiment-overlay`, a separate process and a client of the engine like any other, draws the indicator ([overlay](docs/overlay.md))
 
 ### Input / Hotkey Component
-user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configuration.md)), registered globally with Windows, calls SaveClip on the engine directly so clipping works without the client
+user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configuration.md)), registered globally with Windows and also watched for in the keyboard's raw input (games can turn registered hotkeys off), calls SaveClip on the engine directly so clipping works without the client
 
 ---
 
