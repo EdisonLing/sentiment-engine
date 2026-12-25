@@ -72,11 +72,16 @@ ScenePtr scene_fitting_canvas(obs_source* source)
     return scene;
 }
 
-// creates a source with one string setting; throws if libobs has no such source type
-SourcePtr create_source(const char* type, const char* name, const char* setting, const std::string& value)
+// creates a source with one string setting, and one switched on if named; throws if libobs has no
+// such source type
+SourcePtr create_source(const char* type, const char* name, const char* setting, const std::string& value,
+                        const char* switched_on = nullptr)
 {
     obs_data_t* data = obs_data_create();
     obs_data_set_string(data, setting, value.c_str());
+    if (switched_on != nullptr) {
+        obs_data_set_bool(data, switched_on, true);
+    }
     SourcePtr source{obs_source_create(type, name, data, nullptr)};
     obs_data_release(data);
     if (!source) {
@@ -150,7 +155,10 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
         if (standing_in_) {
             blog(LOG_WARNING, "%s isn't connected: capturing the primary monitor instead", wanted.c_str());
         }
-        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitor_id_);
+        // force_sdr makes a monitor in HDR look in the clip as it does on the screen, by the
+        // monitor's own SDR brightness, which libobs reads again whenever HDR is turned on or off.
+        // libobs's tone mapping, the default, turns white grey. it changes nothing without HDR
+        video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitor_id_, "force_sdr");
         scene_ = scene_fitting_canvas(video_.get());
     } else if (settings.missing_video == MissingVideo::fail) {
         throw std::runtime_error{wanted + " can't be captured: libobs found " + std::to_string(monitors.size()) +

@@ -32,6 +32,11 @@ std::atomic<bool> g_context_alive = false;
 // unloads plugins, so a later context's thread can outlive it and read freed module data
 std::atomic<bool> g_plugins_loaded = false;
 
+// how bright white and the brightest highlight are when libobs converts between HDR and SDR, in
+// nits: OBS's own defaults. libobs starts with 0 and divides by it, which makes HDR sources black
+constexpr float kSdrWhiteLevel = 300.0f;
+constexpr float kHdrNominalPeakLevel = 1000.0f;
+
 // libobs types the engine creates; startup fails if a plugin that provides one didn't load
 struct RequiredType {
     std::string_view id;
@@ -143,6 +148,7 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
         if (const int result = obs_reset_video(&ovi); result != OBS_VIDEO_SUCCESS) {
             throw std::runtime_error{"libobs video setup failed (code " + std::to_string(result) + ")"};
         }
+        obs_set_video_levels(kSdrWhiteLevel, kHdrNominalPeakLevel);
 
         obs_audio_info oai{};
         oai.samples_per_sec = 48000;
