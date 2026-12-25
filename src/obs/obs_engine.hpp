@@ -80,6 +80,18 @@ public:
     // switches the device and reports it
     void select_audio_device(core::AudioKind kind, const std::string& id) override;
 
+    // makes a change that no output may run during. the replay buffer is stopped for it, once a clip
+    // being saved is finished, and armed again with an empty buffer; nothing can start meanwhile.
+    // a recording is never stopped for it: while one runs the change isn't made. blocks until it is
+    // over, so never call it from a listener callback. what the change throws is in the result
+    core::BufferRestart reconfigure(const std::function<void()>& change);
+
+    // saves clips in this directory from now on, and lists them from there; the footage is kept
+    void set_clip_directory(const std::filesystem::path& directory);
+
+    // writes the next recordings in this directory; one that is running stays where it is
+    void set_recordings_directory(const std::filesystem::path& directory);
+
     // both outputs' state, whether a save is running and the captured monitor
     core::EngineStatus status() const override;
 
@@ -202,13 +214,15 @@ private:
     OutputFactories factories_;
     ObsEngineSettings settings_;
 
-    // guards the slots, the save lifecycle and the timers; libobs is never called with it held
+    // guards the settings, the slots, the save lifecycle and the timers; libobs is never called with it held
     // when the call may block (starting), and signals never take it (they post to the event thread)
     mutable std::mutex mutex_;
-    // signals that an output stopped or was destroyed, or a clip save ended
+    // signals that an output started, stopped or was destroyed, a clip save ended, or a change was made
     std::condition_variable changed_;
     Slot<ReplayOutput> buffer_;
     Slot<RecordingOutput> recording_;
+    // a change is being made that no output may run during; starting waits for it
+    bool changing_ = false;
     ClipSaveLifecycle save_;
     std::optional<EventThread::TimerId> save_timer_;
     // the file and start time of the recording that is running or stopping

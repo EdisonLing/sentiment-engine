@@ -123,6 +123,18 @@ public:
     // the choice. the id must be one that is there, "default" or empty
     bool select_audio_device(core::AudioKind kind, const std::string& id);
 
+    // turns the microphone's noise reduction on or off while libobs keeps running. throws
+    // std::runtime_error if libobs can't create the filter
+    void set_noise_reduction(bool on);
+
+    // leaves the sound of this process out of the desktop audio, or not, while libobs keeps
+    // running; see CaptureSettings::exclude_own_sound. throws std::runtime_error if libobs can't
+    // create the source for it, and then nothing changes
+    void set_exclude_own_sound(bool exclude);
+
+    // scales the monitor to fit the video canvas again, after ObsContext::reset_video changed it
+    void fit_to_canvas();
+
 private:
     // one of the two sounds that are captured
     struct Audio {

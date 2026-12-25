@@ -345,6 +345,19 @@ std::string config_to_text(const EngineConfig& config)
     return pretty(config_to_json(config));
 }
 
+// compared as the file would hold them, so a new key is never forgotten here
+std::vector<std::string> changed_keys(const EngineConfig& before, const EngineConfig& after)
+{
+    const json::object old_values = config_to_json(before);
+    std::vector<std::string> keys;
+    for (const auto& [key, value] : config_to_json(after)) {
+        if (value != old_values.at(key)) {
+            keys.emplace_back(key);
+        }
+    }
+    return keys;
+}
+
 namespace {
 
 // the file is checked as the engine would read it, then only the one key is changed

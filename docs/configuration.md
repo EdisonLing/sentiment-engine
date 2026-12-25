@@ -1,5 +1,5 @@
 # configuration
-the engine reads one json file when it starts, so a change takes effect the next time it starts
+the engine reads one json file when it starts, and again when a client asks it to ([changing settings while the engine runs](#changing-settings-while-the-engine-runs))
 
 - file: `%LOCALAPPDATA%\Sentiment\engine-config.json` (`engine-config-dev.json` for dev builds)
 - first run: if the file doesn't exist the engine creates it with the defaults below, so there is a file to edit
@@ -10,7 +10,7 @@ the engine reads one json file when it starts, so a change takes effect the next
 |---|---|---|
 | `clip_directory` | `<Videos>\Sentiment\Clips` | where saved clips go (created when the first one is saved). a clip is named after the app on the recorded monitor and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4`, or `Desktop__...` when no app is open there or the PC is locked. only the program's own name is used, never a window title |
 | `recordings_directory` | `<Videos>\Sentiment\Recordings` | where recordings go (created when the first one starts) |
-| `buffer_length_seconds` | `30` | how much footage the replay buffer keeps, so how long a clip can be (1 to 600). it is held in memory |
+| `buffer_length_seconds` | `30` | how long a clip is once the replay buffer has that much footage (1 to 600). a clip can be up to about 2 seconds longer, never shorter. it is held in memory |
 | `output_width` | `1920` | width of the recorded picture, even, 128 to 4096. every monitor is scaled to fit the picture, keeping its aspect ratio (bars where the shapes differ), so a 4K monitor shows whole in a 1080p clip |
 | `output_height` | `1080` | height of the recorded picture, even, 128 to 2304 |
 | `fps` | `60` | frames per second, 1 to 240. a monitor never delivers more frames than its refresh rate |
@@ -31,16 +31,27 @@ the engine reads one json file when it starts, so a change takes effect the next
 
 `<Videos>` is the user's videos folder.
 
+### Changing settings while the engine runs
+after editing the file, run `sentiment-ctl apply-settings` (or send [`settings.apply`](protocol.md#settingsapply)), or restart the engine. saving the file alone changes nothing. a file the engine can't use is refused with the reason, and everything stays as it is
+
+| when it is used | settings |
+|---|---|
+| at once, keeping the footage in the replay buffer | `clip_directory`, `recordings_directory`, `video_bitrate_kbps`, `microphone_noise_reduction`, `save_sound`, `save_clip_hotkey`, `monitor_id`, `desktop_audio_device_id`, `microphone_device_id` |
+| at once, but the replay buffer starts over and **its footage is lost**. while a recording runs these wait until it ends, as they would cut it off | `output_width`, `output_height`, `fps`, `buffer_length_seconds`, `audio_bitrate_kbps`, `separate_audio_tracks`, `disabled_encoder_vendors` |
+| the next time the engine starts | `monitor_index` (and an emptied `monitor_id`), `missing_video`, `black_video_files` |
+
+`auto_arm` is about starting, so changing it arms or stops nothing
+
 ### Save sound
 the sound plays on Windows's default output device once the clip is written, and is kept out of clips and recordings:
 - with `desktop_audio_device_id` on `"default"`, the engine records everything the PC plays except its own sound. this takes in **every output device**, not only the default one, so sound sent to a second device is in the clip too. with `save_sound` off, only the default device is recorded
 - with a device chosen by its id, only that device is recorded, and the sound isn't played while that device is also Windows's default, as it would be in the next clip
-- it needs Windows 10 version 2004 or later. on an older one the engine says so at startup and plays no sound
+- it needs Windows 10 version 2004 or later. on an older one the engine says so and plays no sound
 - a microphone can still pick the sound up from speakers
 
 ### Logs
 the engine, overlay and launcher copy what they print to `%LOCALAPPDATA%\Sentiment\logs`, one file per run (`engine-<date>-<time>-<pid>.log`, likewise `overlay-` and `launcher-`, with `-dev` after the name for dev builds); the newest 10 of each are kept. they hold file paths from your PC, so look through one before sharing it
 
-a change to the file takes effect at the next start (libobs sets its video size once per run); choosing a Display in the launcher's menu, or `monitor.select`, switches the monitor at once. at startup the engine prints the picture size and every monitor libobs sees (with its real size and position), marking the captured one, so you can pick `monitor_index`. the limits are those of H.264 hardware encoders, which the engine uses
+choosing a Display in the launcher's menu, or `monitor.select`, switches the monitor at once. at startup the engine prints the picture size and every monitor libobs sees (with its real size and position), marking the captured one, so you can pick `monitor_index`. the limits are those of H.264 hardware encoders, which the engine uses
 
 the launcher's **Desktop audio** and **Microphone** menus, or `audio.select`, switch these at once and save them. if a saved device isn't there when the engine starts, the default one is captured instead and the setting is kept

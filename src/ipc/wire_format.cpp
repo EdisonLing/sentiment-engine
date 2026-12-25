@@ -76,6 +76,24 @@ std::string time_text(std::chrono::system_clock::time_point time)
     return std::format("{:%Y-%m-%dT%H:%M:%SZ}", std::chrono::floor<std::chrono::seconds>(time));
 }
 
+// a problem of no setting has null for its key
+boost::json::object applied_settings_json(const core::AppliedSettings& settings)
+{
+    boost::json::array problems;
+    for (const core::SettingProblem& problem : settings.problems) {
+        boost::json::value key;
+        if (!problem.key.empty()) {
+            key = problem.key;
+        }
+        problems.push_back({{"key", std::move(key)}, {"problem", problem.problem}});
+    }
+    return {{"applied", boost::json::value_from(settings.applied)},
+            {"waiting", boost::json::value_from(settings.waiting)},
+            {"needs_restart", boost::json::value_from(settings.needs_restart)},
+            {"problems", std::move(problems)},
+            {"buffer_restarted", settings.buffer_restarted}};
+}
+
 // a request without an id, which JSON-RPC defines as a notification
 std::string notification(std::string_view method, boost::json::object params)
 {

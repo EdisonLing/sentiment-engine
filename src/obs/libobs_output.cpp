@@ -20,10 +20,51 @@
 namespace sentiment::obs {
 
 // the sources are created first, so a missing monitor fails before any encoder exists
-CapturePipeline::CapturePipeline(const ObsContext& context, const LibobsSettings& settings)
-    : sources{context, settings.capture}
-    , encoders{context, settings.encoder}
+CapturePipeline::CapturePipeline(ObsContext& context, const LibobsSettings& settings)
+    : obs_context{context}
+    , clip_directory{settings.clip_directory}
+    , sources{context, settings.capture}
+    , encoders{std::make_unique<EncoderSet>(context, settings.encoder)}
+    , buffer_length_{settings.buffer_length}
 {
+}
+
+// the encoders are bound to the picture they were made for, so they go before it changes
+void CapturePipeline::reconfigure(const VideoSettings& video, const LibobsSettings& settings)
+{
+    const std::lock_guard lock{encoder_mutex};
+    const VideoSettings old_video = obs_context.video();
+    const EncoderSettings old_encoder = encoders->settings();
+    if (video != old_video || settings.encoder != old_encoder) {
+        encoders.reset();
+        try {
+            if (video != old_video) {
+                obs_context.reset_video(video);
+            }
+            encoders = std::make_unique<EncoderSet>(obs_context, settings.encoder);
+        } catch (...) {
+            // also when the picture didn't change, as a failed reset leaves none
+            obs_context.reset_video(old_video);
+            encoders = std::make_unique<EncoderSet>(obs_context, old_encoder);
+            throw;
+        }
+        sources.fit_to_canvas();
+    }
+    buffer_length_ = settings.buffer_length;
+}
+
+// takes turns with an output that takes the encoders
+void CapturePipeline::set_video_bitrate(std::uint32_t kbps)
+{
+    const std::lock_guard lock{encoder_mutex};
+    encoders->set_video_bitrate(kbps);
+}
+
+// read under the lock that reconfigure holds
+std::chrono::seconds CapturePipeline::buffer_length()
+{
+    const std::lock_guard lock{encoder_mutex};
+    return buffer_length_;
 }
 
 namespace {
@@ -161,16 +202,16 @@ LibobsOutputHandle::~LibobsOutputHandle()
 std::optional<std::string> LibobsOutputHandle::start()
 {
     const std::lock_guard lock{pipeline_->encoder_mutex};
-    obs_output_set_video_encoder(output_, pipeline_->encoders.video());
+    obs_output_set_video_encoder(output_, pipeline_->encoders->video());
     std::size_t track = 0;
-    for (obs_encoder_t* encoder : pipeline_->encoders.audio()) {
+    for (obs_encoder_t* encoder : pipeline_->encoders->audio()) {
         obs_output_set_audio_encoder(output_, encoder, track++);
     }
     if (obs_output_start(output_)) {
         // a file begins at a keyframe, and an encoder that another output already runs is up to 2 s
         // away from its next. asked on every start, also of the output that starts the encoder,
         // since AMD's encoder ignores the first update after it opens
-        pipeline_->encoders.request_keyframe();
+        pipeline_->encoders->request_keyframe();
         return std::nullopt;
     }
     const char* error = obs_output_get_last_error(output_);
@@ -182,7 +223,7 @@ bool LibobsOutputHandle::use_fallback_encoder()
 {
     const std::lock_guard lock{pipeline_->encoder_mutex};
     obs_output_set_video_encoder(output_, nullptr);
-    return pipeline_->encoders.use_next_video_encoder();
+    return pipeline_->encoders->use_next_video_encoder();
 }
 
 // asks libobs to stop; the stop signal follows
@@ -204,19 +245,25 @@ void LibobsOutputHandle::on_stop_signal(void* data, calldata_t* params)
     self->on_stopped_(static_cast<int>(calldata_int(params, "code")));
 }
 
-// the outputs share one pipeline
-OutputFactories make_libobs_output_factories(const ObsContext& context, const LibobsSettings& settings)
+// nobody changes the pipeline then
+OutputFactories make_libobs_output_factories(ObsContext& context, const LibobsSettings& settings)
 {
-    auto pipeline = std::make_shared<CapturePipeline>(context, settings);
+    return make_libobs_output_factories(std::make_shared<CapturePipeline>(context, settings),
+                                        settings.capture.black_video_files);
+}
+
+// the outputs share the pipeline
+OutputFactories make_libobs_output_factories(std::shared_ptr<CapturePipeline> pipeline, BlackVideoFiles black_video_files)
+{
     OutputFactories factories;
     factories.monitors = std::make_shared<LibobsMonitorCapture>(pipeline);
     factories.audio = std::make_shared<LibobsAudioCapture>(pipeline);
     factories.visible_app = [pipeline] { return platform::visible_app_name(pipeline->sources.monitor()); };
-    if (!pipeline->sources.has_video() && settings.capture.black_video_files == BlackVideoFiles::extract_audio) {
+    if (!pipeline->sources.has_video() && black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }
-    factories.replay = [pipeline, settings](ReplayOutputEvents events) {
-        return std::make_unique<LibobsReplayOutput>(pipeline, settings, std::move(events));
+    factories.replay = [pipeline](ReplayOutputEvents events) {
+        return std::make_unique<LibobsReplayOutput>(pipeline, std::move(events));
     };
     factories.recording = [pipeline](const std::filesystem::path& file, RecordingOutputEvents events) {
         return std::make_unique<LibobsRecordingOutput>(pipeline, file, std::move(events));

@@ -2,7 +2,9 @@
 
 #include "app/clip_sound_listener.hpp"
 #include "app/console_listener.hpp"
+#include "app/settings_applier.hpp"
 #include "config/engine_config.hpp"
+#include "core/applied_settings.hpp"
 #include "core/engine_error.hpp"
 #include "core/event_fan_out.hpp"
 #include "core/save_sound.hpp"
@@ -36,10 +38,14 @@
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <string_view>
@@ -64,6 +70,27 @@ constexpr std::size_t kTokenBytes = 32;
 
 // how long clients get to close politely on shutdown before they are dropped
 constexpr std::chrono::seconds kShutdownGrace{5};
+
+// prints what became of changed settings, one line for each group
+void print_applied(const sentiment::core::AppliedSettings& settings)
+{
+    const auto print = [](const char* what, const std::vector<std::string>& keys) {
+        if (!keys.empty()) {
+            std::string line{what};
+            for (const std::string& key : keys) {
+                line += " " + key;
+            }
+            std::cout << line << std::endl;
+        }
+    };
+    print("settings in use now:", settings.applied);
+    print("settings waiting for the recording to end:", settings.waiting);
+    print("settings that need a restart:", settings.needs_restart);
+    for (const sentiment::core::SettingProblem& problem : settings.problems) {
+        std::cerr << "can't use the changed settings: " << (problem.key.empty() ? "" : problem.key + ": ")
+                  << problem.problem << std::endl;
+    }
+}
 
 } // namespace
 
@@ -102,21 +129,15 @@ int main()
         std::cout << "sentiment-engine " << SENTIMENT_VERSION << "\n"
                   << "config: " << sentiment::ipc::path_text(config_path) << "\n"
                   << "log: " << sentiment::ipc::path_text(log->path()) << std::endl;
-        sentiment::config::EngineConfig config = sentiment::config::load_or_create_config(
-            config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
-
-        // the sound is only played if it can be kept out of the clips
-        if (config.save_sound != sentiment::core::SaveSound::off) {
-            config.libobs.capture.exclude_own_sound = sentiment::obs::desktop_sound_source_available();
-            if (!config.libobs.capture.exclude_own_sound) {
-                std::cerr << "no save sound: this Windows can't keep it out of the clips" << std::endl;
-                config.save_sound = sentiment::core::SaveSound::off;
-            }
-        }
+        const auto load_config = [&config_path] {
+            return sentiment::config::load_or_create_config(
+                config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
+        };
+        const sentiment::config::EngineConfig config = load_config();
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
-        const sentiment::obs::ObsContext obs_context{config.video};
+        sentiment::obs::ObsContext obs_context{config.video};
         std::cout << "video: " << config.video.width << "x" << config.video.height << " at " << config.video.fps
                   << " fps" << std::endl;
         const std::vector<std::string> monitors = sentiment::obs::monitor_names();
@@ -134,12 +155,43 @@ int main()
                       << (captured && i == captured->index ? "  <- captured" : "") << std::endl;
         }
         sentiment::app::ConsoleEngineListener console{std::cout};
+        const auto pipeline = std::make_shared<sentiment::obs::CapturePipeline>(obs_context, config.libobs);
         sentiment::obs::ObsEngineSettings engine_settings;
         engine_settings.recordings_directory = config.recordings_directory;
         engine_settings.clip_directory = config.libobs.clip_directory;
-        sentiment::obs::ObsEngine engine{sentiment::obs::make_libobs_output_factories(obs_context, config.libobs),
+        sentiment::obs::ObsEngine engine{sentiment::obs::make_libobs_output_factories(
+                                             pipeline, config.libobs.capture.black_video_files),
                                          engine_settings};
         engine.set_listener(&console);
+
+        // the sound is only played if it can be kept out of the clips, which begins before it plays and
+        // ends after it. the lock is for a clip that is saved while the sound is changed
+        std::mutex save_sound_mutex;
+        std::optional<sentiment::platform::SoundPlayer> save_sound;
+        const auto set_save_sound = [&pipeline, &save_sound_mutex, &save_sound](sentiment::core::SaveSound sound) {
+            const bool on = sound != sentiment::core::SaveSound::off;
+            if (on && !sentiment::obs::desktop_sound_source_available()) {
+                throw std::runtime_error{"this Windows can't keep the save sound out of the clips"};
+            }
+            if (on) {
+                pipeline->sources.set_exclude_own_sound(true);
+            }
+            {
+                const std::lock_guard sound_lock{save_sound_mutex};
+                save_sound.reset();
+                if (on) {
+                    save_sound.emplace(sentiment::app::make_save_sound(sound));
+                }
+            }
+            if (!on) {
+                pipeline->sources.set_exclude_own_sound(false);
+            }
+        };
+        try {
+            set_save_sound(config.save_sound);
+        } catch (const std::exception& e) {
+            std::cerr << "no save sound: " << e.what() << std::endl;
+        }
         if (config.auto_arm) {
             try {
                 engine.arm_buffer();
@@ -151,17 +203,28 @@ int main()
         }
 
         // declared after the engine, so it is destroyed first: its thread calls the engine
-        std::optional<sentiment::platform::GlobalHotkey> save_clip_hotkey;
+        std::unique_ptr<sentiment::platform::GlobalHotkey> save_clip_hotkey;
+        std::optional<sentiment::platform::Hotkey> save_clip_keys;
+        const auto set_save_clip_hotkey = [&engine, &save_clip_hotkey, &save_clip_keys](const std::string& text) {
+            const sentiment::platform::Hotkey keys = sentiment::platform::parse_hotkey(text);
+            // the same keys written another way are still registered, and Windows refuses them twice
+            if (keys != save_clip_keys) {
+                // the old keys go only once Windows has accepted the new ones
+                auto next = std::make_unique<sentiment::platform::GlobalHotkey>(keys, [&engine] {
+                    try {
+                        engine.save_clip();
+                    } catch (const sentiment::core::EngineError& e) {
+                        // e.g. the replay buffer isn't armed
+                        std::cerr << "can't save a clip: " << e.what() << std::endl;
+                    }
+                });
+                save_clip_hotkey = std::move(next);
+                save_clip_keys = keys;
+            }
+            std::cout << "press " << text << " to save a clip" << std::endl;
+        };
         try {
-            save_clip_hotkey.emplace(sentiment::platform::parse_hotkey(config.save_clip_hotkey), [&engine] {
-                try {
-                    engine.save_clip();
-                } catch (const sentiment::core::EngineError& e) {
-                    // e.g. the replay buffer isn't armed
-                    std::cerr << "can't save a clip: " << e.what() << std::endl;
-                }
-            });
-            std::cout << "press " << config.save_clip_hotkey << " to save a clip" << std::endl;
+            set_save_clip_hotkey(config.save_clip_hotkey);
         } catch (const std::exception& e) {
             // the engine stays up, and the socket still works
             std::cerr << "hotkey " << config.save_clip_hotkey << " isn't active: " << e.what() << std::endl;
@@ -204,6 +267,30 @@ int main()
             listener->broadcast(std::move(message));
         }};
 
+        // brings all of this in line with the settings file when a client asks for it, and when a
+        // recording that settings waited for ends
+        sentiment::app::SettingsTargets targets;
+        targets.set_clip_directory = [&engine](const std::filesystem::path& path) { engine.set_clip_directory(path); };
+        targets.set_recordings_directory = [&engine](const std::filesystem::path& path) {
+            engine.set_recordings_directory(path);
+        };
+        targets.set_video_bitrate = [&pipeline](std::uint32_t kbps) { pipeline->set_video_bitrate(kbps); };
+        targets.set_noise_reduction = [&pipeline](bool on) { pipeline->sources.set_noise_reduction(on); };
+        targets.set_save_sound = set_save_sound;
+        targets.set_save_clip_hotkey = set_save_clip_hotkey;
+        targets.select_monitor = [&engine](const std::string& id) { engine.select_monitor(id); };
+        targets.select_audio_device = [&engine](sentiment::core::AudioKind kind, const std::string& id) {
+            engine.select_audio_device(kind, id);
+        };
+        targets.restart_buffer = [&engine, &pipeline](const sentiment::config::EngineConfig& next) {
+            return engine.reconfigure([&] { pipeline->reconfigure(next.video, next.libobs); });
+        };
+        sentiment::app::SettingsApplier applier{config, load_config, std::move(targets),
+                                                [&publisher](const sentiment::core::AppliedSettings& settings) {
+                                                    print_applied(settings);
+                                                    publisher.on_settings_applied(settings);
+                                                }};
+
         // the shutdown is posted, since the translator asks from its own thread. a monitor chosen
         // while running is also the one captured next time
         sentiment::ipc::Translator translator{engine, [&ioc, &shut_down] { net::post(ioc, shut_down); },
@@ -213,7 +300,11 @@ int main()
                                               [&config_path](sentiment::core::AudioKind kind, const std::string& id) {
                                                   sentiment::config::save_audio_device_id(config_path, kind, id);
                                               },
-                                              &publisher};
+                                              &publisher, [&applier] {
+                                                  const sentiment::core::AppliedSettings settings = applier.apply();
+                                                  print_applied(settings);
+                                                  return settings;
+                                              }};
         const std::string token = sentiment::platform::secure_random_hex(kTokenBytes);
 
         listener = std::make_shared<sentiment::ipc::Listener>(
@@ -223,18 +314,15 @@ int main()
             });
         listener->run();
 
-        std::optional<sentiment::platform::SoundPlayer> save_sound;
-        std::optional<sentiment::app::ClipSoundListener> clip_sound;
-        if (config.save_sound != sentiment::core::SaveSound::off) {
-            save_sound.emplace(sentiment::app::make_save_sound(config.save_sound));
-            clip_sound.emplace(engine, [&save_sound] { save_sound->play(); });
-        }
+        sentiment::app::ClipSoundListener clip_sound{engine, [&save_sound_mutex, &save_sound] {
+                                                         const std::lock_guard sound_lock{save_sound_mutex};
+                                                         if (save_sound) {
+                                                             save_sound->play();
+                                                         }
+                                                     }};
 
-        // the console, every client and the save sound get each engine event
-        std::vector<sentiment::core::EngineListener*> listeners{&console, &publisher};
-        if (clip_sound) {
-            listeners.push_back(&*clip_sound);
-        }
+        // the console, every client, the save sound and settings that wait get each engine event
+        std::vector<sentiment::core::EngineListener*> listeners{&console, &publisher, &clip_sound, &applier};
         sentiment::core::EventFanOut events{std::move(listeners)};
         // taken back before events and publisher go, also when something below throws
         const sentiment::core::ScopedListener events_scope{engine, events, &console};

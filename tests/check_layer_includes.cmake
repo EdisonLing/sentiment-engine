@@ -18,7 +18,7 @@ set(allowed_ipc ipc platform core)
 set(allowed_ctl ctl ipc platform)
 set(allowed_obs obs core platform)
 set(allowed_config config obs core platform)
-set(allowed_app app core)
+set(allowed_app app config core)
 set(allowed_overlay overlay ipc platform core)
 set(allowed_launcher launcher ipc platform core)
 

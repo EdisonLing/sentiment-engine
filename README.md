@@ -12,7 +12,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when clipping starts, on exit, and when the recorded display changes), and an option to show it in clips
 - [sentiment-launcher](docs/launcher.md): tray icon that shows and pauses clipping, switches the recorded display and audio devices, sets the overlay's corner and when its dot shows, opens the clips folder, runs the engine and overlay, restarts them and starts them at login
 - control by apps over [JSON-RPC](docs/protocol.md) on a local websocket, with token authentication; `sentiment-ctl` from the command line
-- settings in one [JSON file](docs/configuration.md), and log files
+- settings in one [JSON file](docs/configuration.md), changed without a restart (`sentiment-ctl apply-settings`), and log files
 
 ## Getting started
 to just use it, download `sentiment-<version>-windows-x64.zip` from the releases page, unzip it anywhere and run `bin\64bit\sentiment-launcher.exe`; nothing else to install. Windows may show a SmartScreen warning, as the programs aren't signed yet.
@@ -35,7 +35,7 @@ the current version is 0.3.0: clipping and recording work, run from the tray. th
 not done yet:
 - [ ] later: per-app audio
 - [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
-- [ ] changing settings without restarting; an output size that follows the monitor
+- [ ] an output size that follows the monitor
 - [ ] benchmarks of capture limits (4K, high frame rates)
 - [ ] Linux and macOS
 
@@ -73,7 +73,7 @@ user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configura
 #### Engine Interface Layer
 `core::Engine` in `src/core/`: the abstract facade the socket and hotkeys call, headers only, no libobs types. primitives: arm/disarm buffer, save clip, start/stop recording, status; events go to an `EngineListener`
 
-stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. listing clips reads the clip folder each time. applying settings is planned
+stops and clip saves are async (they finish in a listener event, as libobs finishes them later), starts may block while encoders start, and save clip never blocks so hotkeys stay instant. listing clips reads the clip folder each time. changed settings are applied by `app::SettingsApplier`, as they reach more than the engine (the hotkey, the save sound)
 
 #### Engine Abstraction Layer
 Implements facade/primitives from EIL (leaving room for different paths). The first implementation is `obs::ObsEngine` on libobs (capture sources, shared encoders with hardware-to-software fallback, replay buffer and recording outputs), described in [the libobs engine](docs/architecture/obs-engine.md). Other recording engines can plug in behind the same interface.

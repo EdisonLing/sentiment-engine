@@ -97,6 +97,10 @@ void ObsEngine::arm_buffer()
         retire(std::move(output), &ObsEngine::on_buffer_output_gone);
         throw EngineError{EngineErrc::start_failed, *failure};
     }
+    // the output was made with the directory the engine started with
+    if (!settings_.clip_directory.empty()) {
+        buffer_.output->set_clip_directory(settings_.clip_directory);
+    }
     // posted, so it stays in order with the events of a stop that follows right away
     events_.post([this] { notify([](core::EngineListener& listener) { listener.on_buffer_armed(); }); });
 }
@@ -133,10 +137,13 @@ void ObsEngine::save_clip()
     buffer_.output->save(app);
 }
 
-// needs no lock: the settings never change
+// the lock isn't held while the files are read
 core::ClipPage ObsEngine::clips(std::size_t limit, std::size_t offset) const
 {
-    return settings_.clip_directory.empty() ? core::ClipPage{} : list_clips(settings_.clip_directory, limit, offset);
+    std::unique_lock lock{mutex_};
+    const std::filesystem::path directory = settings_.clip_directory;
+    lock.unlock();
+    return directory.empty() ? core::ClipPage{} : list_clips(directory, limit, offset);
 }
 
 // the file is named after the time, in the recordings folder, before the output starts
@@ -153,12 +160,13 @@ core::RecordingInfo ObsEngine::start_recording()
         throw EngineError{EngineErrc::already_recording, "a recording is already running"};
     }
     const std::uint64_t generation = recording_.lifecycle.generation();
+    const std::filesystem::path directory = settings_.recordings_directory;
     lock.unlock();
 
     std::filesystem::path path;
     std::optional<std::string> failure;
     try {
-        path = unique_recording_path(settings_.recordings_directory, local_time_now());
+        path = unique_recording_path(directory, local_time_now());
     } catch (const std::exception& error) {
         // anything thrown here must still settle the start, or recording stays reserved for good
         failure = std::string{"can't use the recordings folder: "} + error.what();
@@ -199,6 +207,70 @@ void ObsEngine::stop_recording()
     if (!begin_stop(recording_, &ObsEngine::on_recording_stop_timeout)) {
         throw EngineError{EngineErrc::not_recording, "no recording is active"};
     }
+}
+
+// the save is waited for because a stop cuts off one that libobs hasn't begun to write; it ends within
+// its timeout. the change runs without the lock, and the flag keeps every start out until it is done
+core::BufferRestart ObsEngine::reconfigure(const std::function<void()>& change)
+{
+    core::BufferRestart result;
+    std::unique_lock lock{mutex_};
+    // whether a recording that is starting is in the way shows once it has started or failed
+    changed_.wait(lock, [this] { return !changing_ && !recording_.starting; });
+    if (recording_.lifecycle.state() != core::OutputState::stopped) {
+        result.refused_for_recording = true;
+        return result;
+    }
+    changing_ = true;
+    changed_.wait(lock, [this] { return !buffer_.starting && !save_.saving(); });
+    const bool armed = begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout);
+    changed_.wait(lock, [this] { return buffer_.lifecycle.state() == core::OutputState::stopped; });
+    const bool gone = changed_.wait_until(lock, Clock::now() + settings_.destroy_timeout, [this] {
+        return buffer_.retiring == 0 && recording_.retiring == 0;
+    });
+    lock.unlock();
+
+    try {
+        if (!gone) {
+            throw std::runtime_error{"the previous output is still being closed"};
+        }
+        change();
+    } catch (const std::exception& error) {
+        result.change_problem = error.what();
+    }
+
+    lock.lock();
+    changing_ = false;
+    changed_.notify_all();
+    lock.unlock();
+    if (armed) {
+        try {
+            arm_buffer();
+            result.restarted = true;
+        } catch (const EngineError& error) {
+            // a client that armed it first did the same
+            result.restarted = error.code() == EngineErrc::already_armed;
+            result.arm_problem = result.restarted ? std::string{} : error.what();
+        }
+    }
+    return result;
+}
+
+// an output that is starting gets the directory once it has started
+void ObsEngine::set_clip_directory(const std::filesystem::path& directory)
+{
+    const std::lock_guard lock{mutex_};
+    settings_.clip_directory = directory;
+    if (buffer_.output) {
+        buffer_.output->set_clip_directory(directory);
+    }
+}
+
+// read when a recording starts
+void ObsEngine::set_recordings_directory(const std::filesystem::path& directory)
+{
+    const std::lock_guard lock{mutex_};
+    settings_.recordings_directory = directory;
 }
 
 // a snapshot under the mutex
@@ -274,6 +346,10 @@ OutputLifecycle::StartResult ObsEngine::reserve_start(Slot<OutputT>& slot, std::
     // set once there is an output to wait for, so the stop before it doesn't use up the time
     std::optional<Clock::time_point> give_up;
     for (;;) {
+        if (changing_) {
+            changed_.wait(lock);
+            continue;
+        }
         if (slot.retiring > 0) {
             if (!give_up) {
                 give_up = Clock::now() + settings_.destroy_timeout;
@@ -322,6 +398,7 @@ std::optional<std::string> ObsEngine::settle_start(Slot<OutputT>& slot, std::uni
         failure = std::string{"the "} + name + " stopped while starting";
     } else {
         slot.output = std::move(output);
+        changed_.notify_all();
         return std::nullopt;
     }
     // the caller retires it: until it is gone it still holds the encoders

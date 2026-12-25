@@ -23,6 +23,13 @@ void EventPublisher::hold_from_start()
     hold_from_start_ = true;
 }
 
+// everything waits, starting with the next event
+void EventPublisher::hold()
+{
+    const std::lock_guard lock{mutex_};
+    holding_ = true;
+}
+
 // events reported meanwhile wait for the lock, so they go out behind these
 void EventPublisher::release()
 {
@@ -118,6 +125,12 @@ void EventPublisher::on_recording_stopped(const core::RecordingInfo& recording, 
     publish(notification("recording.stopped", {{"path", path_text(recording.path)},
                                                {"duration_ms", recording.duration.count()},
                                                {"reason", stop_reason_name(reason)}}));
+}
+
+// the same fields as the reply to settings.apply
+void EventPublisher::on_settings_applied(const core::AppliedSettings& settings)
+{
+    publish(notification("settings.applied", applied_settings_json(settings)));
 }
 
 } // namespace sentiment::ipc

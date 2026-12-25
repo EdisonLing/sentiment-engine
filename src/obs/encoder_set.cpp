@@ -108,6 +108,16 @@ void EncoderSet::request_keyframe()
     }
 }
 
+// libobs applies it on the encoder's thread before the next frame, or when the encoder starts
+void EncoderSet::set_video_bitrate(std::uint32_t kbps)
+{
+    settings_.video_bitrate_kbps = kbps;
+    obs_data_t* changed = obs_data_create();
+    obs_data_set_int(changed, "bitrate", kbps);
+    obs_encoder_update(video_.get(), changed);
+    obs_data_release(changed);
+}
+
 // the video encoder, for outputs
 obs_encoder* EncoderSet::video() const
 {
@@ -125,14 +135,14 @@ std::vector<obs_encoder*> EncoderSet::audio() const
     return encoders;
 }
 
-// one constant-bitrate H.264 encoder with a keyframe every 2 seconds, using the settings that
+// one constant-bitrate H.264 encoder with a keyframe every kKeyframeInterval, using the settings that
 // libobs's H.264 encoders share; keys an encoder doesn't know are ignored
 EncoderPtr EncoderSet::create_video_encoder(std::string_view id) const
 {
     obs_data_t* video_settings = obs_data_create();
     obs_data_set_string(video_settings, "rate_control", "CBR");
     obs_data_set_int(video_settings, "bitrate", settings_.video_bitrate_kbps);
-    obs_data_set_int(video_settings, "keyint_sec", 2);
+    obs_data_set_int(video_settings, "keyint_sec", kKeyframeInterval.count());
     EncoderPtr encoder{
         obs_video_encoder_create(std::string{id}.c_str(), "sentiment video encoder", video_settings, nullptr)};
     obs_data_release(video_settings);

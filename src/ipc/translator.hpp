@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "core/applied_settings.hpp"
 #include "core/engine.hpp"
 #include "ipc/event_publisher.hpp"
 #include "ipc/json_rpc.hpp"
@@ -43,13 +44,14 @@ inline constexpr int kUnknownMonitor = 13001;
 inline constexpr int kMonitorNotSwitchable = 13002;
 inline constexpr int kUnknownAudioDevice = 14001;
 inline constexpr int kAudioNotSwitchable = 14002;
+inline constexpr int kSettingsUnusable = 15001;
 
 // how many clips clip.list returns when it isn't told, and at most
 inline constexpr std::int64_t kDefaultClipLimit = 100;
 inline constexpr std::int64_t kMaxClipLimit = 500;
 
 // turns client messages into engine calls and replies. commands that can take long (starting an
-// output, listing clips) run one at a time on a thread of its own and reply when they are done, so handle()
+// output, applying settings, listing clips) run one at a time on a thread of its own and reply when they are done, so handle()
 // always returns quickly and other commands are answered meanwhile
 class Translator {
 public:
@@ -59,11 +61,13 @@ public:
     // remember_monitor keeps a chosen monitor for the next start and throws if it can't; may be
     // left empty, which keeps nothing; remember_audio does the same for a chosen audio device.
     // events, if given, is where the engine's events go out: the reply to a command that starts an
-    // output is then sent ahead of the events the start causes. it must outlive the translator
+    // output is then sent ahead of the events the start causes. it must outlive the translator.
+    // apply_settings reads the settings file again and uses what changed, and throws if the file
+    // can't be used; it may block. left empty there is no settings.apply
     Translator(core::Engine& engine, std::function<void()> request_shutdown,
                std::function<void(const std::string&)> remember_monitor = {},
                std::function<void(core::AudioKind, const std::string&)> remember_audio = {},
-               EventPublisher* events = nullptr);
+               EventPublisher* events = nullptr, std::function<core::AppliedSettings()> apply_settings = {});
 
     // waits for a command that is running on the thread; those still queued are dropped
     ~Translator() = default;
@@ -128,6 +132,10 @@ private:
     // clip.list: the clips in the clip folder, a page at a time
     boost::json::value handle_clip_list(const boost::json::value& params);
 
+    // settings.apply: runs on the thread, as the buffer may start over for it. its reply goes out
+    // ahead of the events it causes, and settings.applied follows it
+    void handle_settings_apply(const Responder& responder);
+
     // recording.start
     boost::json::value handle_recording_start(const boost::json::value& params);
 
@@ -139,6 +147,7 @@ private:
     std::function<void(const std::string&)> remember_monitor_;
     std::function<void(core::AudioKind, const std::string&)> remember_audio_;
     EventPublisher* events_;
+    std::function<core::AppliedSettings()> apply_settings_;
     JsonRpcDispatcher dispatcher_;
 
     // a recording that was asked for and isn't in the engine's status yet

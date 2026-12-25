@@ -4,6 +4,7 @@
 
 #include "obs/encoder_choice.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -16,6 +17,9 @@ namespace sentiment::obs {
 
 class ObsContext;
 
+// the time from one video keyframe to the next. a clip can only begin at one
+inline constexpr std::chrono::seconds kKeyframeInterval{2};
+
 // what the encoders produce
 struct EncoderSettings {
     std::uint32_t video_bitrate_kbps = 8000;
@@ -26,6 +30,8 @@ struct EncoderSettings {
     bool separate_audio_tracks = true;
     // hardware encoders never to use, e.g. when one keeps failing on this PC
     std::vector<EncoderVendor> disabled_vendors;
+
+    bool operator==(const EncoderSettings&) const = default;
 };
 
 // releases a libobs encoder
@@ -62,6 +68,13 @@ public:
     // asks the running video encoder to make its next frame a keyframe, where it can (see
     // makes_keyframe_on_update); returns at once
     void request_keyframe();
+
+    // changes the bitrate of the video encoder, also while outputs use it, and of those that may
+    // replace it; returns at once
+    void set_video_bitrate(std::uint32_t kbps);
+
+    // what the encoders were made with, with the bitrate as it is now
+    const EncoderSettings& settings() const { return settings_; }
 
     // the video encoder, for outputs to use
     obs_encoder* video() const;

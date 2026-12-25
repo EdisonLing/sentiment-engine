@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "core/applied_settings.hpp"
 #include "core/engine_types.hpp"
 
 #include <boost/json/value.hpp>
@@ -32,6 +33,9 @@ std::string_view audio_kind_name(core::AudioKind kind);
 
 // a time as ISO 8601 text in UTC, to the second: "2026-12-23T22:37:40Z"
 std::string time_text(std::chrono::system_clock::time_point time);
+
+// what became of changed settings, as settings.apply and settings.applied tell it
+boost::json::object applied_settings_json(const core::AppliedSettings& settings);
 
 // a JSON-RPC notification with these params, as the text sent to clients
 std::string notification(std::string_view method, boost::json::object params);

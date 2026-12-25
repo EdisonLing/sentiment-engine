@@ -125,6 +125,7 @@ sentiment_add_layer_tests(app
     SOURCES
         clip_sound_listener_test.cpp
         console_listener_test.cpp
+        settings_applier_test.cpp
     LIBRARIES
         sentiment-app
 )

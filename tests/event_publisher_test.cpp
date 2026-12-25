@@ -56,6 +56,30 @@ TEST_F(EventPublisherTest, AHoldKeepsTheStartEventAndWhatFollowsUntilReleased)
     EXPECT_EQ(messages_.size(), 4u);
 }
 
+TEST_F(EventPublisherTest, AFullHoldKeepsEveryEventUntilReleased)
+{
+    publisher_.hold();
+    publisher_.on_buffer_stopped(StopReason::requested);
+    publisher_.on_buffer_armed();
+    EXPECT_TRUE(messages_.empty());
+    publisher_.release();
+    ASSERT_EQ(messages_.size(), 2u);
+    EXPECT_EQ(sent(0).at("method"), "buffer.stopped");
+    EXPECT_EQ(sent(1).at("method"), "buffer.armed");
+    publisher_.on_clip_save_started();
+    EXPECT_EQ(messages_.size(), 3u);
+}
+
+TEST_F(EventPublisherTest, SendsWhatBecameOfChangedSettings)
+{
+    publisher_.on_settings_applied({.applied = {"fps"}, .waiting = {}, .needs_restart = {"missing_video"},
+                                    .problems = {{"save_sound", "no"}, {"", "off"}}, .buffer_restarted = true});
+    EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "settings.applied", "params": {
+        "applied": ["fps"], "waiting": [], "needs_restart": ["missing_video"],
+        "problems": [{"key": "save_sound", "problem": "no"}, {"key": null, "problem": "off"}],
+        "buffer_restarted": true}})"));
+}
+
 TEST_F(EventPublisherTest, AClipOutcomeIsPendingUntilItWasSent)
 {
     EXPECT_FALSE(publisher_.clip_outcome_pending());
