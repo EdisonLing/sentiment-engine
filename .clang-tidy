@@ -27,7 +27,9 @@ Checks: >
   -performance-unnecessary-value-param
 WarningsAsErrors: '*'
 # clang-tidy ignores the /EHsc in cl's command line, and then calls every throw an error
-ExtraArgs: [-EHsc]
+# clang's own intrin.h has no _udiv128, which a libobs header calls, so MSVC's headers are used. a
+# Visual Studio without the Clang compiler has no such copy, and only finds MSVC's anyway
+ExtraArgs: [-EHsc, '/clang:-nobuiltininc']
 CheckOptions:
   # it reads up to the end it is given
   bugprone-suspicious-stringview-data-usage.AllowedCallees: 'std::from_chars'
