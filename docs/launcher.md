@@ -2,8 +2,8 @@
 `sentiment-launcher` runs the engine and the overlay for you, with an icon in the notification area instead of console windows. it is the program to start; the others still run on their own
 
 ```
-build\rundir\Debug\bin\64bit\sentiment-launcher.exe          start
-build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit   close the running one
+build\rundir\Release\bin\64bit\sentiment-launcher.exe          start
+build\rundir\Release\bin\64bit\sentiment-launcher.exe --quit   close the running one
 ```
 
 it starts `sentiment-engine` and `sentiment-overlay` from its own folder, so the three have to stay together. one launcher runs per user
