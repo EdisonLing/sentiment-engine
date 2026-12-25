@@ -13,7 +13,7 @@ enum class SaveSound {
     pop,
     // one note that rings out
     bell,
-    // two quick clicks, like a camera
+    // two quick clicks, the second one higher, like a camera
     shutter,
 };
 
