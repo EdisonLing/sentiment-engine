@@ -3,6 +3,7 @@
 #include "obs/libobs_replay_output.hpp"
 
 #include "obs/clip_name.hpp"
+#include "obs/encoder_set.hpp"
 
 #include <obs.h>
 
@@ -18,7 +19,9 @@ DataPtr make_output_settings(CapturePipeline& pipeline)
     DataPtr data{obs_data_create()};
     obs_data_set_string(data.get(), "directory", to_utf8(pipeline.clip_directory).c_str());
     obs_data_set_string(data.get(), "extension", "mp4");
-    obs_data_set_int(data.get(), "max_time_sec", pipeline.buffer_length().count());
+    // libobs drops footage up to the next keyframe once it has more than this, so without the extra
+    // interval a clip could be that much shorter than the length asked for
+    obs_data_set_int(data.get(), "max_time_sec", (pipeline.buffer_length() + kKeyframeInterval).count());
     // 0 is no size limit: the length bounds the buffer, and libobs's default limit of 500 MB would
     // cut a long buffer short at a high bitrate
     obs_data_set_int(data.get(), "max_size_mb", 0);

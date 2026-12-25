@@ -197,6 +197,32 @@ TEST(ObsEngineLiveTest, SavesARealClipWithSoftwareEncoding)
     record_and_save_a_clip(settings, folder);
 }
 
+// guards against: clips shorter than the length the user chose. libobs only drops footage from one
+// keyframe to the next, so a buffer of exactly that length is often shorter
+// expected: once the buffer is full, every clip is at least as long as asked for
+// how: fill a short buffer, then save clips at different times after a keyframe
+TEST(ObsEngineLiveTest, AFullBufferSavesClipsOfAtLeastTheChosenLength)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
+    settings.buffer_length = 6s;
+    ObsContext context{VideoSettings{}};
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(context, settings)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+    std::this_thread::sleep_for(9s);
+    for (std::size_t saved = 1; saved <= 12; ++saved) {
+        engine.save_clip();
+        ASSERT_TRUE(wait_for([&] { return listener.clips().size() == saved || !listener.save_failures().empty(); }));
+        ASSERT_EQ(listener.clips().size(), saved);
+        const auto length = listener.clips().back().duration;
+        EXPECT_GE(length, settings.buffer_length);
+        std::this_thread::sleep_for(130ms);
+    }
+}
+
 // guards against: a clip that is a valid file but shows nothing (black frames, as when screen
 // capture is refused) or only part of the screen (a monitor larger than the canvas cropped to its
 // corner), and a clip whose size isn't the one asked for

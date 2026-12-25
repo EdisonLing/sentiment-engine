@@ -4,6 +4,7 @@
 
 #include "obs/encoder_choice.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -15,6 +16,9 @@ struct obs_encoder;
 namespace sentiment::obs {
 
 class ObsContext;
+
+// the time from one video keyframe to the next. a clip can only begin at one
+inline constexpr std::chrono::seconds kKeyframeInterval{2};
 
 // what the encoders produce
 struct EncoderSettings {

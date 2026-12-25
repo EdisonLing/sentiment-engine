@@ -20,6 +20,7 @@ what changed for users and client authors in each version. versions are `major.m
 - clips and recordings have desktop audio and microphone as two audio tracks, so each can be turned up, down or off afterwards. many players and sites play only the first track, desktop audio
 
 ### Fixed
+- clips could be up to 2 seconds shorter than `buffer_length_seconds`. once the buffer is full they are now at least that long, and up to about 2 seconds longer
 - clips and recordings of a monitor in HDR were black apart from the mouse cursor. they now look as they do on the screen, whichever monitor it is, and HDR can be turned on or off while clipping
 - a recording started while the replay buffer was armed missed up to its first 2 seconds, and a very short one could have no video. fixed for AMD and NVIDIA encoders; with Intel's and the software one the start can still be missing
 
