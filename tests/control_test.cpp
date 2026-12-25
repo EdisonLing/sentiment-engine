@@ -87,7 +87,8 @@ protected:
     }
 
     sentiment::test::FakeEngine engine_;
-    sentiment::ipc::Translator translator_{engine_, [] {}};
+    sentiment::ipc::Translator translator_{engine_, [] {}, {}, {}, nullptr,
+                                           [] { return sentiment::core::AppliedSettings{.applied = {"fps"}}; }};
     net::io_context server_ioc_;
     std::shared_ptr<sentiment::ipc::Listener> listener_;
     std::jthread server_thread_;
@@ -178,6 +179,10 @@ TEST_F(ControlWithServerTest, EngineCommandsMakeTheirCallAndPrintTheAnswer)
     out_.str("");
     EXPECT_EQ(run("start-recording"), 0);
     EXPECT_EQ(out_.str(), "{\"path\":\"C:\\\\Videos\\\\recording.mp4\"}\n");
+
+    out_.str("");
+    EXPECT_EQ(run("apply-settings"), 0);
+    EXPECT_EQ(out_.str(), "{\"applied\":[\"fps\"],\"waiting\":[],\"needs_restart\":[],\"problems\":[],\"buffer_restarted\":false}\n");
 
     out_.str("");
     engine_.clip_page = {{{"C:\\c.mp4", std::chrono::milliseconds{1500}, {}}}, 1};

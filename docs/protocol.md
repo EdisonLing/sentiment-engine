@@ -44,7 +44,7 @@ handshake must arrive within 30 s and be under 8 KiB
 - replies can arrive in a different order than their requests (a slow command answers after a quick one sent later); match them by `id`
 - a request without `id` is a notification: it runs but never gets a reply, not even an error
 - `params` is optional, and an object or array when present
-- starting an output (`buffer.arm`, `recording.start`) can take a moment, and other commands are answered meanwhile, also ones sent later on the same connection: match replies by `id`, and wait for a start's reply before sending a command that depends on it. starts run one at a time, in the order they arrive
+- starting an output (`buffer.arm`, `recording.start`) and `settings.apply` can take a moment, and other commands are answered meanwhile, also ones sent later on the same connection: match replies by `id`, and wait for a start's reply before sending a command that depends on it. these run one at a time, in the order they arrive
 - batch requests (arrays) are not supported and get an invalid request error
 - methods are named `area.action` (`engine.ping`), events `area.past_tense` (`clip.saved`)
 
@@ -83,7 +83,7 @@ health check; answers without touching capture
 ### `engine.shutdown`
 stops the engine gracefully: the reply is sent first, then every client is closed with code 1001 (going away), the discovery file is removed and the process exits. clients that don't answer the close within 5 s are dropped
 
-a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save` and `recording.start` are refused with `10001`
+a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save`, `recording.start` and `settings.apply` are refused with `10001`
 
 while a recording is starting or running the engine refuses. a client that wants it gone sends `recording.stop` and asks again after `recording.stopped`. asking again sooner is accepted too: the engine closes the file before it exits, but the client is gone before `recording.stopped`
 
@@ -173,6 +173,20 @@ stops the recording, ending with `recording.stopped` once the file is closed
 - result: `null`
 - errors: `12002`
 
+### `settings.apply`
+reads the settings file again and uses what changed, without a restart. write the file first ([configuration](configuration.md)), then send this. several changes are best sent as one, as some make the replay buffer start over
+
+- params: none
+- result: `{"applied": ["fps"], "waiting": [], "needs_restart": [], "problems": [], "buffer_restarted": true}`, where settings go by their keys in the file:
+  - `applied`: in use now
+  - `waiting`: need the replay buffer to start over, and are used once the recording that is running has ended
+  - `needs_restart`: only read when the engine starts. listed every time until then
+  - `problems`: `[{"key": "save_clip_hotkey", "problem": "..."}]`, couldn't be used, with a message safe to show the user; what was in use before stays in use, and it is tried again the next time. `key` is `null` when the settings are in use but the replay buffer couldn't be armed again
+  - `buffer_restarted`: the replay buffer started over, so **the footage it had is gone**. a clip that was being saved is finished first
+- errors: `10001`, `15001` (nothing changed then)
+
+[configuration](configuration.md#changing-settings-while-the-engine-runs) lists which settings are used at once and which make the buffer start over. those that do can take a second, and `buffer.stopped` and `buffer.armed` are sent as if a client had asked for it. a buffer that was off stays off
+
 ### Engine errors
 | Code | Meaning |
 |---|---|
@@ -187,6 +201,7 @@ stops the recording, ending with `recording.stopped` once the file is closed
 | `13002` | what is captured can't be changed, because the engine started with no monitor to capture |
 | `14001` | there is no such audio device |
 | `14002` | what is captured can't be changed, because the engine has no audio capture |
+| `15001` | the settings file can't be used; the message names the file and what is wrong |
 
 `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
@@ -220,8 +235,13 @@ another audio device is captured from now on, after `audio.select`
 
 - params: `{"kind": "microphone", "id": "default"}`
 
+### `settings.applied`
+settings that changed in the settings file were applied: after `settings.apply` from any client, and when a recording that settings waited for has ended. not sent when nothing changed
+
+- params: the same fields as the result of `settings.apply`
+
 ### `buffer.stopped`
-the replay buffer stopped, after `buffer.disarm` or on its own
+the replay buffer stopped, after `buffer.disarm`, for changed settings (`buffer.armed` follows) or on its own
 
 - params: `{"reason": "requested"}`
 

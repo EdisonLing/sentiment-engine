@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "fake_engine.hpp"
+#include "ipc/event_publisher.hpp"
 #include "ipc/json_rpc.hpp"
 #include "ipc/translator.hpp"
 
@@ -9,9 +10,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -390,4 +394,66 @@ TEST(TranslatorAudioTest, SelectsAndRemembersTheDeviceOfAKind)
         EXPECT_EQ(select(params).at("error").at("code"), sentiment::ipc::kInvalidParams) << params;
     }
     EXPECT_EQ(remembered.size(), 1u);
+}
+
+// guards against: events of a restarted buffer overtaking the reply, so a client thinks clipping
+// stopped by itself; other clients not hearing of the change; an unusable file changing anything
+// or losing its message
+// expected: the reply, then what the change caused, then settings.applied with the reply's fields; no
+// event when nothing changed; 15001 with the message for a file that can't be used
+// how: apply through a translator whose function reports a buffer restart, nothing, then a failure
+TEST(TranslatorSettingsTest, AppliesTheSettingsAndTellsEveryClient)
+{
+    std::mutex mutex;
+    std::vector<json::value> sent;
+    const auto note = [&](const std::string& message) {
+        const std::lock_guard lock{mutex};
+        sent.push_back(json::parse(message));
+    };
+    const auto wait_for_messages = [&](std::size_t count) {
+        for (int i = 0; i < 500; ++i) {
+            {
+                const std::lock_guard lock{mutex};
+                if (sent.size() >= count) {
+                    return true;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        return false;
+    };
+    sentiment::test::FakeEngine engine;
+    sentiment::ipc::EventPublisher publisher{note};
+    std::function<sentiment::core::AppliedSettings()> apply = [&publisher] {
+        publisher.on_buffer_stopped(sentiment::core::StopReason::requested);
+        publisher.on_buffer_armed();
+        return sentiment::core::AppliedSettings{.applied = {"fps"}, .buffer_restarted = true};
+    };
+    const sentiment::ipc::Translator translator{engine, [] {}, {}, {}, &publisher, [&apply] { return apply(); }};
+    constexpr std::string_view kApply = R"({"jsonrpc": "2.0", "id": 1, "method": "settings.apply"})";
+
+    translator.handle(kApply, note);
+    ASSERT_TRUE(wait_for_messages(4));
+    EXPECT_EQ(sent[0].at("result"), json::parse(R"({"applied": ["fps"], "waiting": [], "needs_restart": [],
+                                                    "problems": [], "buffer_restarted": true})"));
+    EXPECT_EQ(sent[1].at("method"), "buffer.stopped");
+    EXPECT_EQ(sent[2].at("method"), "buffer.armed");
+    EXPECT_EQ(sent[3].at("method"), "settings.applied");
+    EXPECT_EQ(sent[3].at("params"), sent[0].at("result"));
+
+    apply = [] { return sentiment::core::AppliedSettings{}; };
+    translator.handle(kApply, note);
+    ASSERT_TRUE(wait_for_messages(5));
+    apply = []() -> sentiment::core::AppliedSettings { throw std::runtime_error{"\"fps\": must be a whole number"}; };
+    translator.handle(kApply, note);
+    ASSERT_TRUE(wait_for_messages(6));
+    EXPECT_TRUE(sent[4].as_object().contains("result"));
+    EXPECT_EQ(sent[5].at("error").at("code"), sentiment::ipc::kSettingsUnusable);
+    EXPECT_EQ(sent[5].at("error").at("message"), "\"fps\": must be a whole number");
+}
+
+// a translator without settings to apply says so, rather than reporting that nothing changed
+TEST_F(TranslatorTest, OffersNoSettingsToApplyWithoutAFunctionForIt)
+{
+    EXPECT_EQ(call("settings.apply").at("error").at("code"), sentiment::ipc::kMethodNotFound);
 }

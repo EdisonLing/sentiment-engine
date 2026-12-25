@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "core/applied_settings.hpp"
 #include "core/engine_listener.hpp"
 
 #include <functional>
@@ -23,6 +24,9 @@ public:
     // from: until release(), the next buffer.armed or recording.started and every event behind it
     // wait, so what the start causes never overtakes its reply. events before it still go out
     void hold_from_start();
+
+    // the same for a command that stops outputs too: from now on every event waits until release()
+    void hold();
 
     // the reply was handed over: sends the events that waited, in order
     void release();
@@ -56,6 +60,9 @@ public:
 
     // recording.stopped
     void on_recording_stopped(const core::RecordingInfo& recording, core::StopReason reason) override;
+
+    // settings.applied; not an event of the engine, so whoever applied the settings calls it
+    void on_settings_applied(const core::AppliedSettings& settings);
 
 private:
     // notes whether a save's outcome is still to come

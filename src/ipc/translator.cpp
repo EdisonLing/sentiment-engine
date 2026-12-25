@@ -102,12 +102,13 @@ core::AudioKind audio_kind_param(const boost::json::value& params)
 Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown,
                        std::function<void(const std::string&)> remember_monitor,
                        std::function<void(core::AudioKind, const std::string&)> remember_audio,
-                       EventPublisher* events)
+                       EventPublisher* events, std::function<core::AppliedSettings()> apply_settings)
     : engine_{engine}
     , request_shutdown_{std::move(request_shutdown)}
     , remember_monitor_{std::move(remember_monitor)}
     , remember_audio_{std::move(remember_audio)}
     , events_{events}
+    , apply_settings_{std::move(apply_settings)}
 {
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
@@ -151,6 +152,11 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("recording.stop", [this](const boost::json::value& params) {
         return handle_recording_stop(params);
     });
+    if (apply_settings_) {
+        dispatcher_.add_async("settings.apply", [this](const boost::json::value&, Responder responder) {
+            handle_settings_apply(responder);
+        });
+    }
     // started once everything it uses exists
     thread_ = std::jthread{[this](std::stop_token stop) { run(stop); }};
 }
@@ -399,6 +405,32 @@ boost::json::value Translator::handle_clip_list(const boost::json::value& params
                          {"date", time_text(clip.saved_at)}});
     }
     return {{"clips", std::move(clips)}, {"total", page.total}};
+}
+
+// the outcome is sent to every client, as the settings are everyone's
+void Translator::handle_settings_apply(const Responder& responder)
+{
+    refuse_while_shutting_down();
+    run_later([this, responder](std::stop_token) {
+        core::AppliedSettings settings;
+        if (events_ != nullptr) {
+            events_->hold();
+        }
+        responder.answer([&]() -> boost::json::value {
+            try {
+                settings = apply_settings_();
+            } catch (const std::exception& error) {
+                throw CommandError{kSettingsUnusable, error.what()};
+            }
+            return applied_settings_json(settings);
+        });
+        if (events_ != nullptr) {
+            events_->release();
+            if (!settings.empty()) {
+                events_->on_settings_applied(settings);
+            }
+        }
+    });
 }
 
 // the reply names the file being written

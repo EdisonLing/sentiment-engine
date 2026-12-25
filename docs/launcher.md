@@ -9,7 +9,7 @@ build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit   close the running o
 it starts `sentiment-engine` and `sentiment-overlay` from its own folder, so the three have to stay together. one launcher runs per user
 
 ## the menu
-click the icon (a dot): pause or resume clipping, save clip, start and stop recording, choose the display, desktop audio and microphone to record, open the clips folder, open the settings file, open the logs folder, pick the overlay's corner, show its dot only while recording, pick a start animation, show the overlay in recordings, restart the engine (it reads its settings only when it starts), start at login, and Exit
+click the icon (a dot): pause or resume clipping, save clip, start and stop recording, choose the display, desktop audio and microphone to record, open the clips folder, open the settings file, open the logs folder, pick the overlay's corner, show its dot only while recording, pick a start animation, show the overlay in recordings, restart the engine (it then reads its settings file; [a running one can too](configuration.md#changing-settings-while-the-engine-runs)), start at login, and Exit
 
 Start at login is off until you turn it on. it is a per-user entry (no admin rights) that points at the launcher you turned it on from
 
@@ -19,7 +19,7 @@ pausing stops the replay buffer, which discards what it holds, so nothing from b
 
 **Desktop audio** (the speakers or headphones whose sound is recorded) and **Microphone** each list **Windows default**, your devices and **Off**. a choice applies at once without stopping anything and is saved. **Windows default** follows the device you pick in Windows. if a chosen device isn't connected when the engine starts, the default is recorded and a notification says so. the submenus are missing while there is no engine
 
-**Open clips folder** opens the `clip_directory` of the [settings file](configuration.md), creating it if no clip has been saved yet. the file is read each time, so after an edit it opens the new folder even though the engine saves there only once restarted
+**Open clips folder** opens the `clip_directory` of the [settings file](configuration.md), creating it if no clip has been saved yet. the file is read each time, so after an edit it opens the new folder even though the engine saves there only once the change is applied
 
 **Overlay corner** is where on the recorded monitor the overlay sits (top left unless you change it), and **Show dot only while recording** hides its dot the rest of the time; notices still show ([what the overlay shows](overlay.md#what-it-shows)). both are saved with the start animation in the file named below, and the overlay restarts to apply them
 
