@@ -118,6 +118,7 @@ obs_encoder* EncoderSet::video() const
 std::vector<obs_encoder*> EncoderSet::audio() const
 {
     std::vector<obs_encoder*> encoders;
+    encoders.reserve(audio_.size());
     for (const EncoderPtr& encoder : audio_) {
         encoders.push_back(encoder.get());
     }

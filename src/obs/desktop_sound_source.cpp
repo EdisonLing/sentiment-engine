@@ -111,7 +111,13 @@ ComPtr<IAudioClient> open_capture(HRESULT& result)
     ComPtr<IUnknown> opened;
     ComPtr<IAudioClient> client;
     result = operation->GetActivateResult(&activated, &opened);
-    if (FAILED(result) || FAILED(result = activated) || FAILED(result = opened.As(&client))) {
+    if (SUCCEEDED(result)) {
+        result = activated;
+    }
+    if (SUCCEEDED(result)) {
+        result = opened.As(&client);
+    }
+    if (FAILED(result)) {
         return nullptr;
     }
 
@@ -177,14 +183,21 @@ private:
             return result;
         }
         ComPtr<IAudioCaptureClient> packets;
-        if (FAILED(result = client->SetEventHandle(ready_.get())) ||
-            FAILED(result = client->GetService(IID_PPV_ARGS(&packets))) || FAILED(result = client->Start())) {
+        result = client->SetEventHandle(ready_.get());
+        if (SUCCEEDED(result)) {
+            result = client->GetService(IID_PPV_ARGS(&packets));
+        }
+        if (SUCCEEDED(result)) {
+            result = client->Start();
+        }
+        if (FAILED(result)) {
             return result;
         }
         const HANDLE events[] = {stop_.get(), ready_.get()};
         // the timeout notices a capture that ended without an event
         while (::WaitForMultipleObjects(2, events, FALSE, kRetryMs) != WAIT_OBJECT_0) {
-            if (FAILED(result = pass_on(*packets.Get()))) {
+            result = pass_on(*packets.Get());
+            if (FAILED(result)) {
                 return result;
             }
         }
@@ -205,7 +218,8 @@ private:
             UINT32 frames = 0;
             DWORD flags = 0;
             UINT64 time = 0;
-            if (FAILED(result = packets.GetBuffer(&data, &frames, &flags, nullptr, &time))) {
+            result = packets.GetBuffer(&data, &frames, &flags, nullptr, &time);
+            if (FAILED(result)) {
                 return result;
             }
             // silence needs no packet: libobs fills gaps with it

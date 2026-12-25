@@ -100,7 +100,7 @@ void save_launcher_settings(const std::filesystem::path& file, const LauncherSet
 std::filesystem::path load_clip_directory(const std::filesystem::path& engine_config,
                                           const std::filesystem::path& videos_directory)
 {
-    const std::filesystem::path standard = videos_directory / "Sentiment" / "Clips";
+    std::filesystem::path standard = videos_directory / "Sentiment" / "Clips";
     // the engine writes the file on its first start
     if (!std::filesystem::exists(engine_config)) {
         return standard;

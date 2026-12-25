@@ -196,17 +196,14 @@ MenuItem LauncherController::animation_menu(const std::function<Clock::time_poin
 }
 
 // a choice that can't be saved still holds for this run, so the overlay restarts either way
-std::function<void()> LauncherController::overlay_choice(const std::function<Clock::time_point()>& now,
-                                                         std::function<void()> save)
+void LauncherController::choose_overlay(Clock::time_point now, const std::function<void()>& save)
 {
-    return [this, now, save = std::move(save)] {
-        try {
-            save();
-        } catch (const std::exception& error) {
-            report_(std::string{"can't save the overlay setting: "} + error.what());
-        }
-        restart_overlay(now());
-    };
+    try {
+        save();
+    } catch (const std::exception& error) {
+        report_(std::string{"can't save the overlay setting: "} + error.what());
+    }
+    restart_overlay(now);
 }
 
 // the names are what the setting holds, the labels only for the menu
@@ -215,9 +212,10 @@ MenuItem LauncherController::corner_menu(const std::function<Clock::time_point()
     const std::string chosen = actions_.overlay_corner();
     MenuItem menu{L"Overlay corner"};
     for (const OverlayCorner& corner : kOverlayCorners) {
-        menu.children.push_back({corner.label,
-                                 overlay_choice(now, [this, name = corner.name] { actions_.set_overlay_corner(name); }),
-                                 corner.name == chosen});
+        const auto choose = [this, now, name = corner.name] {
+            choose_overlay(now(), [this, name] { actions_.set_overlay_corner(name); });
+        };
+        menu.children.push_back({corner.label, choose, corner.name == chosen});
     }
     return menu;
 }
@@ -227,7 +225,7 @@ MenuItem LauncherController::quiet_item(const std::function<Clock::time_point()>
 {
     const bool on = actions_.overlay_quiet();
     return MenuItem{L"Show dot only while recording",
-                    overlay_choice(now, [this, on] { actions_.set_overlay_quiet(!on); }), on};
+                    [this, now, on] { choose_overlay(now(), [this, on] { actions_.set_overlay_quiet(!on); }); }, on};
 }
 
 // the overlay is restarted to take the choice
@@ -235,7 +233,7 @@ MenuItem LauncherController::recordings_item(const std::function<Clock::time_poi
 {
     const bool on = actions_.overlay_in_recordings();
     return MenuItem{L"Show overlay in recordings",
-                    overlay_choice(now, [this, on] { actions_.set_overlay_in_recordings(!on); }), on};
+                    [this, now, on] { choose_overlay(now(), [this, on] { actions_.set_overlay_in_recordings(!on); }); }, on};
 }
 
 // built each time the menu opens, so the login mark is current

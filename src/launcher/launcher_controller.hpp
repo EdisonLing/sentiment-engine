@@ -110,8 +110,8 @@ private:
     // marked
     MenuItem audio_menu(core::AudioKind kind, const std::string& chosen) const;
 
-    // what a line that changes an overlay setting does: stores it with save, then restarts the overlay
-    std::function<void()> overlay_choice(const std::function<Clock::time_point()>& now, std::function<void()> save);
+    // stores a chosen overlay setting with save, then restarts the overlay to take it
+    void choose_overlay(Clock::time_point now, const std::function<void()>& save);
 
     // the Overlay corner submenu: a line per corner, the chosen one marked
     MenuItem corner_menu(const std::function<Clock::time_point()>& now);
