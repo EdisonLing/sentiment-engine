@@ -144,6 +144,28 @@ TEST(CaptureSourcesTest, FitsTheMonitorToTheCanvas)
     EXPECT_FLOAT_EQ(position.y, 360.0f);
 }
 
+// guards against: clips of a monitor in HDR being black or washed out
+// expected: the monitor is captured as SDR, also after another one was selected
+// how: read the setting back from libobs, so it is checked without a monitor in HDR. what such a
+// monitor looks like is only seen where one is on, in ObsEngineLiveTest's picture tests
+TEST(CaptureSourcesTest, CapturesAMonitorInHdrAsSdr)
+{
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    const auto forces_sdr = [] {
+        obs_data_t* settings = obs_source_get_settings(obs_sceneitem_get_source(monitor_item_on_video_channel()));
+        const bool forced = obs_data_get_bool(settings, "force_sdr");
+        obs_data_release(settings);
+        return forced;
+    };
+    ASSERT_NE(monitor_item_on_video_channel(), nullptr);
+    EXPECT_TRUE(forces_sdr());
+    for (const std::string& id : sentiment::obs::monitor_ids()) {
+        sources.select_monitor(id);
+        EXPECT_TRUE(forces_sdr()) << id;
+    }
+}
+
 // the monitors libobs lists are the ones monitor_index counts in, each with a name that says what
 // it is
 TEST(CaptureSourcesTest, ListsTheMonitorsWithTheirNames)
