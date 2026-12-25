@@ -10,11 +10,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sentiment::config {
 
-// everything the user can set about the engine, read from the config file at startup. a change
-// takes effect the next time the engine starts
+// everything the user can set about the engine, read from the config file at startup and again when
+// a client asks for it
 struct EngineConfig {
     // the size and rate of the recorded picture; every monitor is scaled to fit it, keeping its
     // aspect ratio
@@ -56,6 +57,9 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults);
 // the config as readable json text with every key, which parse_config reads back to the same
 // config
 std::string config_to_text(const EngineConfig& config);
+
+// the keys of the settings that differ, in the order of the file
+std::vector<std::string> changed_keys(const EngineConfig& before, const EngineConfig& after);
 
 // reads the config file. if there is none, writes the defaults to it (creating its folder) so the
 // user has a file to edit, and returns them. throws ConfigError for a file parse_config rejects,

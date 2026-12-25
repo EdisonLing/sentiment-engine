@@ -147,13 +147,14 @@ target_link_libraries(sentiment-platform PRIVATE advapi32 bcrypt dwmapi ole32 sh
 add_library(sentiment-app STATIC
     src/app/clip_sound_listener.cpp
     src/app/console_listener.cpp
+    src/app/settings_applier.cpp
 )
 
 target_include_directories(sentiment-app PUBLIC src)
 
 target_compile_features(sentiment-app PUBLIC cxx_std_20)
 
-target_link_libraries(sentiment-app PUBLIC sentiment-core)
+target_link_libraries(sentiment-app PUBLIC sentiment-core sentiment-config)
 
 add_library(sentiment-overlay-lib STATIC
     src/overlay/badge_image_windows.cpp

@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -320,6 +321,36 @@ TEST(EngineConfigTest, SavesTheChosenMonitorWithoutLosingOtherEdits)
     std::ofstream{path, std::ios::binary} << broken;
     EXPECT_THROW(sentiment::config::save_monitor_id(path, "other"), ConfigError);
     EXPECT_EQ(read_text(path), broken);
+}
+
+// guards against: a changed setting that is never applied because the comparison doesn't know it
+// expected: no key for equal configs, the changed ones otherwise, and every key of the file is found
+// how: change each value of the json text in turn and compare with the defaults
+TEST(EngineConfigTest, NamesTheKeysThatDiffer)
+{
+    using sentiment::config::changed_keys;
+    EXPECT_TRUE(changed_keys(defaults(), defaults()).empty());
+    const EngineConfig two = parse_config(R"({"fps": 30, "save_sound": "pop"})", defaults());
+    EXPECT_EQ(changed_keys(defaults(), two), (std::vector<std::string>{"fps", "save_sound"}));
+
+    const std::vector<std::pair<std::string, std::string>> other = {
+        {"clip_directory", R"("C:\\Other")"}, {"recordings_directory", R"("C:\\Other")"},
+        {"buffer_length_seconds", "12"},      {"video_bitrate_kbps", "1000"},
+        {"audio_bitrate_kbps", "96"},         {"separate_audio_tracks", "false"},
+        {"output_width", "1280"},             {"output_height", "720"},
+        {"fps", "30"},                        {"monitor_index", "1"},
+        {"monitor_id", R"("m")"},             {"desktop_audio_device_id", R"("d")"},
+        {"microphone_device_id", R"("d")"},   {"microphone_noise_reduction", "true"},
+        {"missing_video", R"("black_video")"}, {"black_video_files", R"("extract_audio")"},
+        {"disabled_encoder_vendors", R"(["amd"])"}, {"auto_arm", "false"},
+        {"save_clip_hotkey", R"("ctrl+f9")"}, {"save_sound", R"("bell")"},
+    };
+    for (const auto& [key, value] : other) {
+        const EngineConfig changed = parse_config("{\"" + key + "\": " + value + "}", defaults());
+        EXPECT_EQ(changed_keys(defaults(), changed), std::vector<std::string>{key});
+    }
+    const std::string text = config_to_text(defaults());
+    EXPECT_EQ(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')), other.size() + 2);
 }
 
 TEST(EngineConfigFileTest, SavesTheAudioDeviceUnderItsKindsKey)
