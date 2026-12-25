@@ -40,6 +40,10 @@ public:
     // opens the process with this pid; nullopt if no such process exists or it can't be opened
     static std::optional<ProcessHandle> open(std::uint32_t pid);
 
+    // the same with no right to end it, for programs that aren't ours: it asks for as little as
+    // possible, as games that guard against cheating look at what opens them
+    static std::optional<ProcessHandle> open_to_wait(std::uint32_t pid);
+
     // starts the program with no console window of its own; throws std::system_error if Windows
     // can't start it
     static ProcessHandle start(const std::filesystem::path& program, const LaunchOptions& options = {});
@@ -68,7 +72,8 @@ public:
     // the executable it runs, or an empty path if Windows won't say
     std::filesystem::path program_path() const;
 
-    // ends the process at once, losing whatever it hadn't saved; does nothing if it has ended
+    // ends the process at once, losing whatever it hadn't saved; does nothing if it has ended, or
+    // was opened with open_to_wait
     void terminate() const;
 
 private:
