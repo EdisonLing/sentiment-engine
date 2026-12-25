@@ -71,8 +71,23 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-build
       - run: cmake --preset analyze
-      # -k 0 goes on after a finding, so one run shows them all
-      - run: cmake --build --preset analyze -- -k 0
+      # -k 0 goes on after a finding, so one run shows them all. each finding is also put on the run's
+      # page, as the log is only shown to people who are signed in. the versions tell why a runner can
+      # find something that a PC doesn't
+      - shell: pwsh
+        run: |
+          $tidy = (Select-String build-analyze\CMakeCache.txt -Pattern '^SENTIMENT_CLANG_TIDY:\w+=(.*)$').Matches[0].Groups[1].Value
+          $version = (& $tidy --version | Select-String 'version').Line.Trim()
+          "::notice title=versions::$version, MSVC $env:VCToolsVersion"
+          cmake --build --preset analyze -- -k 0 | Tee-Object analyze.log
+          $result = $LASTEXITCODE
+          Select-String analyze.log -Pattern '^(.+?)[:(](\d+)[:,)].*?((?:fatal )?error|warning C\d+)\b:? ?(.*)$' |
+            ForEach-Object {
+              $file, $line, $kind, $text = $_.Matches[0].Groups[1..4].Value
+              $file = $file.Replace("$env:GITHUB_WORKSPACE\", '').Replace('\', '/')
+              "::error file=$file,line=$line::$kind $text"
+            } | Sort-Object -Unique
+          exit $result
 
   # on every push, so a file missing from the package is found before a release
   package:
