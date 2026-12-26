@@ -22,8 +22,8 @@ to build it yourself on Windows with Visual Studio 2026, do the one-time setup i
 
 ```
 cmake --preset default
-cmake --build --preset debug
-build\rundir\Debug\bin\64bit\sentiment-launcher.exe
+cmake --build --preset release
+build\rundir\Release\bin\64bit\sentiment-launcher.exe
 ```
 
 the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves the last 30 seconds to `Videos\Sentiment\Clips`

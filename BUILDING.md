@@ -31,20 +31,22 @@ From the repository folder:
 
 ```
 cmake --preset default
-cmake --build --preset debug
+cmake --build --preset release
 ```
 
-The first configure takes a few minutes while vcpkg builds the dependencies; later runs use its cache. The Visual Studio prompt points `VCPKG_ROOT` at the vcpkg that comes with it, so there is nothing else to install. `--preset release` on the build line makes an optimized build, in `build\rundir\Release`.
+The first configure takes a few minutes while vcpkg builds the dependencies; later runs use its cache. The Visual Studio prompt points `VCPKG_ROOT` at the vcpkg that comes with it, so there is nothing else to install.
+
+This is the optimized build, in `build\rundir\Release`: the one to use, and the one clients look for. To work on the engine, `--preset debug` on the build line makes a debug build in `build\rundir\Debug`. It can run beside a release build, because its settings and [discovery file](docs/protocol.md) have names of their own (`engine-config-dev.json`, `engine-dev.json`), so a client that only looks for `engine.json` doesn't find it.
 
 ## Run
 
 ```
-build\rundir\Debug\bin\64bit\sentiment-launcher.exe
+build\rundir\Release\bin\64bit\sentiment-launcher.exe
 ```
 
 That is all it takes. The launcher has no window: it puts a dot in the notification area (by the clock, possibly under `^`) and starts the engine and the on-screen indicator. Clipping starts at once; **Ctrl+Alt+F10** saves the last 30 seconds to `Videos\Sentiment\Clips`. Click the dot to pick the display, record, or Exit. See [docs/launcher.md](docs/launcher.md), and [docs/configuration.md](docs/configuration.md) for settings.
 
-Exit it before building again, or the build can't replace the running programs (`build\rundir\Debug\bin\64bit\sentiment-launcher.exe --quit` does the same).
+Exit it before building again, or the build can't replace the running programs (`build\rundir\Release\bin\64bit\sentiment-launcher.exe --quit` does the same).
 
 ### Running the parts by hand
 
@@ -56,9 +58,14 @@ All the programs are in the same folder, because libobs finds its data and plugi
 
 ## Test
 
+The tests run on the debug build:
+
 ```
+cmake --build --preset debug
 ctest --preset debug
 ```
+
+Add `-LE live` to skip the tests that record the screen and need a GPU.
 
 See [TESTING.md](TESTING.md) for more.
 
