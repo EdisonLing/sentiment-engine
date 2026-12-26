@@ -4,6 +4,7 @@ what changed for users and client authors in each version. versions are `major.m
 ## Unreleased
 
 ### Added
+- `capture.set_target` captures one game or window in place of the monitor, so clips don't show the desktop or other windows. the monitor comes back when the game or window closes, and switching keeps the footage in the buffer. nothing is loaded into the game ([protocol](docs/protocol.md#captureset_target))
 - settings can be changed without restarting the engine: `settings.apply` (`sentiment-ctl apply-settings`) reads the settings file again and uses what changed, and `settings.applied` tells every client. size, frame rate, clip length, audio tracks and encoders make the replay buffer start over, which drops its footage, and wait for a recording to end ([which settings](docs/configuration.md#changing-settings-while-the-engine-runs))
 - `clip.list`, which lists the clips in the clip folder with their path, length and date (`sentiment-ctl clips`)
 - the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it
@@ -23,6 +24,7 @@ what changed for users and client authors in each version. versions are `major.m
 - clips could be up to 2 seconds shorter than `buffer_length_seconds`. once the buffer is full they are now at least that long, and up to about 2 seconds longer
 - clips and recordings of a monitor in HDR were black apart from the mouse cursor. they now look as they do on the screen, whichever monitor it is, and HDR can be turned on or off while clipping
 - a recording started while the replay buffer was armed missed up to its first 2 seconds, and a very short one could have no video. fixed for AMD and NVIDIA encoders; with Intel's and the software one the start can still be missing
+- the clip hotkey did nothing while some games had the focus: a game can turn registered hotkeys off. the engine now also reads the keyboard's raw input; it only looks for the hotkey, and keeps or logs nothing else
 
 ## 0.3.0 - 2026-12-07
 overlay animations, audio device menus and a downloadable zip. protocol version still 1

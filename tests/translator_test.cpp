@@ -52,10 +52,11 @@ protected:
         return reply.get();
     }
 
-    // sends the command with no params and returns the parsed reply
-    json::value call(std::string_view method) const
+    // sends the command, with params if there are any, and returns the parsed reply
+    json::value call(std::string_view method, const std::string& params = {}) const
     {
-        const auto reply = reply_to(R"({"jsonrpc": "2.0", "id": 1, "method": ")" + std::string{method} + R"("})");
+        const auto reply = reply_to(R"({"jsonrpc": "2.0", "id": 1, "method": ")" + std::string{method} + R"(")" +
+                                    (params.empty() ? "" : R"(, "params": )" + params) + "}");
         EXPECT_TRUE(reply);
         return reply ? json::parse(*reply) : json::value{};
     }
@@ -303,6 +304,53 @@ TEST_F(TranslatorTest, ListsTheMonitorsAndNamesTheCapturedOne)
         {"id": "a", "name": "Left", "width": 1920, "height": 1080, "primary": false, "captured": true},
         {"id": "b", "name": "", "width": 3840, "height": 2160, "primary": true, "captured": false}])"));
     EXPECT_EQ(call("engine.status").at("result").at("monitor"), "a");
+}
+
+// guards against: a target read wrongly, which would record something other than was asked for, or
+// one that is half understood
+// expected: a game and a window reach the engine with every field, null and a screen end the window,
+// a refused screen leaves the window alone, and anything incomplete is refused before the engine
+// hears of it
+// how: send each and look at what the fake engine was told
+TEST_F(TranslatorTest, SetsWhatIsCaptured)
+{
+    using sentiment::core::CaptureTarget;
+    const auto set = [this](const std::string& target) {
+        return call("capture.set_target", R"({"target": )" + target + "}");
+    };
+    EXPECT_TRUE(set(R"({"kind": "game", "name": "Elden Ring", "pid": 4294967295, "window": "18446744073709551615", "more": "ignored"})")
+                    .at("result").is_null());
+    EXPECT_EQ(engine_.capture_target,
+              (CaptureTarget{CaptureTarget::Kind::game, "Elden Ring", 4294967295u, 18446744073709551615ull}));
+    set(R"({"kind": "window", "pid": 7, "window": "42"})");
+    EXPECT_EQ(engine_.capture_target, (CaptureTarget{CaptureTarget::Kind::window, "", 7, 42}));
+
+    engine_.failure = EngineError{EngineErrc::unknown_monitor, "no"};
+    EXPECT_EQ(set(R"({"kind": "screen", "monitor": "z"})").at("error").at("code"), sentiment::ipc::kUnknownMonitor);
+    EXPECT_TRUE(engine_.capture_target);
+    engine_.failure = EngineError{EngineErrc::unknown_window, "no"};
+    EXPECT_EQ(set(R"({"kind": "window", "pid": 7, "window": "43"})").at("error").at("code"),
+              sentiment::ipc::kUnknownWindow);
+    engine_.failure.reset();
+
+    set(R"({"kind": "screen", "monitor": "b"})");
+    EXPECT_EQ(engine_.selected_monitor, "b");
+    EXPECT_FALSE(engine_.capture_target);
+    set(R"({"kind": "game", "pid": 7, "window": "42"})");
+    EXPECT_TRUE(set("null").at("result").is_null());
+    EXPECT_FALSE(engine_.capture_target);
+
+    engine_.calls.clear();
+    for (const char* bad : {"3", "{}", R"({"kind": "tab"})", R"({"kind": "screen"})", R"({"kind": "game", "pid": 7})",
+                            R"({"kind": "game", "window": "42"})", R"({"kind": "game", "pid": 0, "window": "42"})",
+                            R"({"kind": "game", "pid": 4294967296, "window": "42"})",
+                            R"({"kind": "game", "pid": 7, "window": 42})", R"({"kind": "game", "pid": 7, "window": "0"})",
+                            R"({"kind": "game", "pid": 7, "window": "42x"})", R"({"kind": "game", "pid": 7, "window": "-1"})",
+                            R"({"kind": "game", "pid": 7, "window": "18446744073709551616"})"}) {
+        EXPECT_EQ(set(bad).at("error").at("code"), sentiment::ipc::kInvalidParams) << bad;
+    }
+    EXPECT_EQ(call("capture.set_target").at("error").at("code"), sentiment::ipc::kInvalidParams);
+    EXPECT_TRUE(engine_.calls.empty());
 }
 
 // guards against: a choice that is lost at the next start, or one that was refused being saved and

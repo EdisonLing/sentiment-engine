@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -75,6 +76,25 @@ struct Monitor {
     bool captured = false;
 
     bool operator==(const Monitor&) const = default;
+};
+
+// a program's window to capture in place of the monitor
+struct CaptureTarget {
+    enum class Kind {
+        // a game: captured until its program ends, also in the windows it opens later
+        game,
+        // any window: captured until it closes
+        window,
+    };
+    Kind kind = Kind::window;
+    // what clips are named after; empty to name them after the program that is seen
+    std::string name;
+    // the program the window belongs to
+    std::uint32_t process_id = 0;
+    // the window's handle (HWND)
+    std::uint64_t window = 0;
+
+    bool operator==(const CaptureTarget&) const = default;
 };
 
 // a replay clip written to disk

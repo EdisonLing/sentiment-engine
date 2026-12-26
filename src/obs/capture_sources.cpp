@@ -69,13 +69,44 @@ void fit_item_to_canvas(obs_sceneitem_t* item)
     obs_sceneitem_set_pos(item, &center);
 }
 
-// puts the source in a new scene that fits it to the video canvas
-ScenePtr scene_fitting_canvas(obs_source* source)
+// adds the source on top of the scene, fitted to the video canvas
+obs_sceneitem_t* add_fitting_canvas(obs_scene* scene, obs_source* source)
 {
-    ScenePtr scene{obs_scene_create_private("sentiment scene")};
-    fit_item_to_canvas(obs_scene_add(scene.get(), source));
-    return scene;
+    obs_sceneitem_t* item = obs_scene_add(scene, source);
+    fit_item_to_canvas(item);
+    return item;
 }
+
+// one part of the name libobs gives a window, whose parts are set apart by colons
+std::string window_name_part(const std::string& text)
+{
+    std::string part;
+    for (const char c : text) {
+        if (c == '#') {
+            part += "#22";
+        } else if (c == ':') {
+            part += "#3A";
+        } else {
+            part += c;
+        }
+    }
+    return part;
+}
+
+// what libobs finds the window by. it takes no handle, so the name is read right before it is used
+std::string window_setting(platform::WindowHandle window)
+{
+    const platform::WindowNames names = platform::window_names(window);
+    return window_name_part(names.title) + ":" + window_name_part(names.class_name) + ":" +
+           window_name_part(names.program);
+}
+
+// the values of libobs's settings "method" and "priority" of a window capture, which it has no names
+// for outside its plugin. Windows's own capture (Windows Graphics Capture) gets the window's picture
+// from Windows, also behind other windows, and loads nothing into the program
+constexpr long long kWindowsGraphicsCapture = 2;
+// the class has to be the same, and the closest title wins: titles change while a program runs
+constexpr long long kMatchClass = 0;
 
 // creates a source with one string setting, and one switched on if named; throws if libobs has no
 // such source type
@@ -175,7 +206,9 @@ CaptureSources::CaptureSources(const ObsContext& /*context*/, const CaptureSetti
         // monitor's own SDR brightness, which libobs reads again whenever HDR is turned on or off.
         // libobs's tone mapping, the default, turns white grey. it changes nothing without HDR
         video_ = create_source("monitor_capture", "sentiment monitor", "monitor_id", monitor_id_, "force_sdr");
-        scene_ = scene_fitting_canvas(video_.get());
+        pointed_monitor_id_ = monitor_id_;
+        scene_ = ScenePtr{obs_scene_create_private("sentiment scene")};
+        monitor_item_ = add_fitting_canvas(scene_.get(), video_.get());
     } else if (settings.missing_video == MissingVideo::fail) {
         throw std::runtime_error{wanted + " can't be captured: libobs found " + std::to_string(monitors.size()) +
                                  " monitor(s)"};
@@ -329,7 +362,7 @@ void CaptureSources::set_exclude_own_sound(bool exclude)
     }
 }
 
-// the scene holds the monitor alone
+// every item fills the canvas as far as its shape allows
 void CaptureSources::fit_to_canvas()
 {
     if (scene_) {
@@ -375,12 +408,80 @@ bool CaptureSources::select_monitor(const std::string& id)
     if (id == monitor_id_) {
         return false;
     }
+    monitor_id_ = id;
+    point_monitor();
+    return true;
+}
+
+// what is added is shown before what goes is hidden, so no frame is left with neither
+void CaptureSources::set_picture(const CapturedPicture& picture)
+{
+    const std::lock_guard lock{monitor_mutex_};
+    if (picture == picture_) {
+        return;
+    }
+    if (!video_) {
+        throw std::logic_error{"there is no monitor capture to put a window in place of"};
+    }
+    const CapturedPicture before = std::exchange(picture_, picture);
+    try {
+        if (picture.window != before.window) {
+            point_window();
+        }
+    } catch (...) {
+        picture_ = before;
+        throw;
+    }
+    point_monitor();
+    if (picture.monitor) {
+        obs_sceneitem_set_visible(monitor_item_, true);
+    }
+    if (window_item_ != nullptr) {
+        obs_sceneitem_set_visible(window_item_, picture.window != 0);
+    }
+    if (!picture.monitor) {
+        // a source that isn't shown lets go of what it captures
+        obs_sceneitem_set_visible(monitor_item_, false);
+    }
+}
+
+// libobs says 0 until the first picture has arrived, and while the window is minimized
+bool CaptureSources::window_has_picture(platform::WindowHandle window) const
+{
+    const std::lock_guard lock{monitor_mutex_};
+    return window != 0 && picture_.window == window && obs_source_get_width(window_.get()) > 0;
+}
+
+// the update takes effect before libobs draws its next frame, so the old monitor is never seen
+void CaptureSources::point_monitor()
+{
+    const std::string& id = picture_.monitor_id.empty() ? monitor_id_ : picture_.monitor_id;
+    if (id == pointed_monitor_id_) {
+        return;
+    }
     obs_data_t* data = obs_data_create();
     obs_data_set_string(data, "monitor_id", id.c_str());
     obs_source_update(video_.get(), data);
     obs_data_release(data);
-    monitor_id_ = id;
-    return true;
+    pointed_monitor_id_ = id;
+}
+
+// without a window the setting is empty, or libobs would look for another window like the last one.
+// a new source is updated too: libobs looks for the window right after an update, but only a second
+// after the source was created
+void CaptureSources::point_window()
+{
+    if (!window_) {
+        SourcePtr window = create_source("window_capture", "sentiment window", "window", "", "force_sdr");
+        window_item_ = add_fitting_canvas(scene_.get(), window.get());
+        window_ = std::move(window);
+    }
+    obs_data_t* data = obs_data_create();
+    obs_data_set_string(data, "window", picture_.window != 0 ? window_setting(picture_.window).c_str() : "");
+    obs_data_set_int(data, "method", kWindowsGraphicsCapture);
+    obs_data_set_int(data, "priority", kMatchClass);
+    obs_source_update(window_.get(), data);
+    obs_data_release(data);
 }
 
 } // namespace sentiment::obs

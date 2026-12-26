@@ -6,6 +6,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 ## Features
 - replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default), named after the game or app
 - normal recordings, alongside the buffer, from one capture and one encode
+- only a game's or program's window instead of the monitor, when an app asks for it, without loading anything into the game
 - one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed, with optional noise reduction), scaled to the output size and frame rate you choose
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
 - an optional sound when a clip is saved, which stays out of the clips (`save_sound`)
@@ -64,7 +65,7 @@ after engine is fully functional, optional plan to add OS-native transfer paths 
 `sentiment-overlay`, a separate process and a client of the engine like any other, draws the indicator ([overlay](docs/overlay.md))
 
 ### Input / Hotkey Component
-user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configuration.md)), registered globally with Windows, calls SaveClip on the engine directly so clipping works without the client
+user-configurable clip hotkey (`save_clip_hotkey` in the [config](docs/configuration.md)), registered globally with Windows and also watched for in the keyboard's raw input (games can turn registered hotkeys off), calls SaveClip on the engine directly so clipping works without the client
 
 ---
 

@@ -4,12 +4,17 @@
 
 #include <gtest/gtest.h>
 
+#include <windows.h>
+
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
+using sentiment::platform::GlobalHotkey;
 using sentiment::platform::Hotkey;
 using sentiment::platform::parse_hotkey;
 
@@ -61,6 +66,74 @@ TEST(ParseHotkeyTest, RefusesWhatItCantMeanAndSaysWhy)
     EXPECT_NE(parse_error("ctrl+")->find("empty part"), std::string::npos);
     EXPECT_NE(parse_error("+a")->find("empty part"), std::string::npos);
     EXPECT_NE(parse_error("ctrl++a")->find("empty part"), std::string::npos);
+}
+
+// this process's raw input registrations
+std::vector<RAWINPUTDEVICE> raw_input_devices()
+{
+    UINT count = 0;
+    ::GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE));
+    std::vector<RAWINPUTDEVICE> devices(count);
+    if (count != 0) {
+        ::GetRegisteredRawInputDevices(devices.data(), &count, sizeof(RAWINPUTDEVICE));
+    }
+    return devices;
+}
+
+// guards against: the raw input registration being refused, which would only show as a hotkey that
+// is dead in some games, or outliving the hotkey, which would keep the keyboard's input coming
+// expected: the keyboard is registered for background input while the hotkey exists, and not after
+// how: ask Windows for this process's registrations; no key is pressed
+TEST(GlobalHotkeyTest, ReadsTheKeyboardInTheBackgroundOnlyWhileItExists)
+{
+    ASSERT_TRUE(raw_input_devices().empty());
+    {
+        const GlobalHotkey hotkey{parse_hotkey("ctrl+alt+shift+f23"), [] {}};
+        // the constructor returns once the hotkey is registered, just before the keyboard is
+        std::vector<RAWINPUTDEVICE> devices;
+        for (int i = 0; i < 300 && devices.empty(); ++i) {
+            ::Sleep(10);
+            devices = raw_input_devices();
+        }
+        ASSERT_EQ(devices.size(), 1u);
+        EXPECT_EQ(devices[0].usUsagePage, 0x01);
+        EXPECT_EQ(devices[0].usUsage, 0x06);
+        EXPECT_NE(devices[0].dwFlags & RIDEV_INPUTSINK, 0u);
+        EXPECT_NE(devices[0].hwndTarget, nullptr);
+    }
+    EXPECT_TRUE(raw_input_devices().empty());
+}
+
+// guards against: the hotkey going dead in some games after its keys are changed, which makes the
+// new hotkey before the old one goes
+// expected: the keyboard stays registered to the new hotkey's window when the old one is destroyed
+// how: overlap two hotkeys and destroy the older; no key is pressed. the keys are this test's own, since
+// a combination can be registered only once on the whole PC and tests run side by side
+TEST(GlobalHotkeyTest, KeepsReadingTheKeyboardWhenAnOlderOneGoes)
+{
+    // the window the keyboard's input goes to, once it isn't the given one
+    const auto next_window = [](HWND before) {
+        for (int i = 0; i < 300; ++i) {
+            const std::vector<RAWINPUTDEVICE> devices = raw_input_devices();
+            if (!devices.empty() && devices[0].hwndTarget != before) {
+                return devices[0].hwndTarget;
+            }
+            ::Sleep(10);
+        }
+        return HWND{nullptr};
+    };
+    std::optional<GlobalHotkey> older{std::in_place, parse_hotkey("ctrl+alt+shift+f21"), [] {}};
+    const HWND older_window = next_window(nullptr);
+    ASSERT_NE(older_window, nullptr);
+    const GlobalHotkey newer{parse_hotkey("ctrl+alt+shift+f22"), [] {}};
+    const HWND newer_window = next_window(older_window);
+    ASSERT_NE(newer_window, nullptr);
+
+    older.reset();
+
+    const std::vector<RAWINPUTDEVICE> devices = raw_input_devices();
+    ASSERT_EQ(devices.size(), 1u);
+    EXPECT_EQ(devices[0].hwndTarget, newer_window);
 }
 
 } // namespace

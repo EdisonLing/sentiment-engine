@@ -99,6 +99,16 @@ std::optional<ProcessHandle> ProcessHandle::open(std::uint32_t pid)
     return ProcessHandle{handle};
 }
 
+// the rights to wait on it and ask about it
+std::optional<ProcessHandle> ProcessHandle::open_to_wait(std::uint32_t pid)
+{
+    HANDLE handle = ::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (handle == nullptr) {
+        return std::nullopt;
+    }
+    return ProcessHandle{handle};
+}
+
 // started suspended when it must end with us, so it is in the job before it can run or start
 // anything itself
 ProcessHandle ProcessHandle::start(const std::filesystem::path& program, const LaunchOptions& options)

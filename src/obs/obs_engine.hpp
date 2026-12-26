@@ -74,6 +74,9 @@ public:
     // switches the capture and reports it; see core::Engine
     void select_monitor(const std::string& id) override;
 
+    // asks the window capture; see core::Engine
+    void set_capture_target(const std::optional<core::CaptureTarget>& target) override;
+
     // asks the audio capture; without one there is nothing to list
     std::vector<core::AudioDevice> audio_devices(core::AudioKind kind) const override;
 

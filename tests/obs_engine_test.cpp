@@ -1119,6 +1119,56 @@ TEST(ObsEngineMonitorTest, SwitchesTheCaptureWithoutTouchingTheOutputs)
     EXPECT_EQ(listener.monitor_changes(), std::vector<std::string>{"b"});
 }
 
+// a window capture that only remembers what it was told, as the engine drives it
+class FakeWindowCapture : public sentiment::obs::WindowCapture {
+public:
+    void capture(const std::optional<sentiment::core::CaptureTarget>& target) override
+    {
+        if (target && target->window == 0) {
+            throw EngineError{EngineErrc::unknown_window, "no"};
+        }
+        captured = target;
+    }
+    std::string name() const override { return captured ? captured->name : std::string{}; }
+
+    std::optional<sentiment::core::CaptureTarget> captured;
+};
+
+// guards against: a switch between a window and the monitor that stops the buffer (losing its
+// footage) or a recording
+// expected: both go on, the capture gets each target and its end, and a refusal reaches the caller
+// how: switch an engine that is armed and records to a window, to one that isn't there, and back
+TEST(ObsEngineWindowTest, SwitchesToAWindowWithoutTouchingTheOutputs)
+{
+    auto factories = make_fake_output_factories(std::make_shared<FakeReplayControl>());
+    const auto windows = std::make_shared<FakeWindowCapture>();
+    factories.windows = windows;
+    ObsEngine engine{std::move(factories)};
+    engine.arm_buffer();
+    const sentiment::core::CaptureTarget target{sentiment::core::CaptureTarget::Kind::game, "Elden Ring", 7, 42};
+    engine.set_capture_target(target);
+    EXPECT_EQ(windows->captured, target);
+    EXPECT_THROW(engine.set_capture_target(sentiment::core::CaptureTarget{}), EngineError);
+    EXPECT_EQ(windows->captured, target);
+    engine.set_capture_target(std::nullopt);
+    EXPECT_FALSE(windows->captured);
+    EXPECT_EQ(engine.status().buffer, OutputState::active);
+}
+
+// guards against: going back to the monitor being an error although no window was captured
+// expected: a window is refused, no window is fine
+TEST(ObsEngineWindowTest, RefusesAWindowWithNothingToPutItInPlaceOf)
+{
+    ObsEngine engine{make_fake_output_factories(std::make_shared<FakeReplayControl>())};
+    EXPECT_NO_THROW(engine.set_capture_target(std::nullopt));
+    try {
+        engine.set_capture_target(sentiment::core::CaptureTarget{.window = 42});
+        FAIL() << "expected a refusal";
+    } catch (const EngineError& error) {
+        EXPECT_EQ(error.code(), EngineErrc::monitor_not_switchable);
+    }
+}
+
 // an audio capture that only remembers what it was told, as the engine drives it
 class FakeAudioCapture : public sentiment::obs::AudioCapture {
 public:

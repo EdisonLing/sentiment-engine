@@ -7,6 +7,7 @@
 #include "core/engine_types.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,11 @@ public:
     // footage and a recording carries on; ends with on_monitor_changed unless it was already the
     // one captured. throws unknown_monitor or monitor_not_switchable
     virtual void select_monitor(const std::string& id) = 0;
+
+    // captures this window from now on in place of the monitor, without stopping any output; empty
+    // for the monitor again, which is also what happens by itself once the target is gone. throws
+    // unknown_window, or monitor_not_switchable
+    virtual void set_capture_target(const std::optional<CaptureTarget>& target) = 0;
 
     // the devices of one kind that can be captured
     virtual std::vector<AudioDevice> audio_devices(AudioKind kind) const = 0;

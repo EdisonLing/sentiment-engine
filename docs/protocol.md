@@ -112,6 +112,26 @@ captures another monitor from now on, without stopping anything: the buffer keep
 
 if the captured monitor is unplugged while the engine runs, the picture is black until it is back. if the chosen one is missing when the engine starts, the primary one is captured instead (see `engine.status`)
 
+### `capture.set_target`
+captures one program's window in place of the monitor, or the monitor again, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show what was captured before and then the target. the window is scaled to fit the output size, with bars where the shapes differ, and is captured even while other windows cover it. the sound doesn't change. every client can set the target, and the last one set counts. it isn't saved for the next start, but it stays when the client that set it disconnects
+
+- params: `{"target": {...}}` or `{"target": null}`, where `target` is one of
+  - `{"kind": "game", "name": "Elden Ring", "pid": 12345, "window": "197846"}`: this window, and the windows its program opens after it, until the program ends
+  - `{"kind": "window", "name": "Notepad", "pid": 12345, "window": "197846"}`: this window until it closes
+  - `{"kind": "screen", "monitor": "\\\\?\\DISPLAY#..."}`: a monitor, as `monitor.select` does, but without saving the choice
+  - `null`: the chosen monitor
+- `pid` is the process id and `window` the window's handle (`HWND`) as a decimal number in a string, since it may not fit a JSON number. `name` is what clips are named after; without it they are named as usual. other fields are ignored
+- result: `null`. setting the same target again changes nothing
+- errors: `13001`, `13002`, `16001`. what was captured before goes on then
+
+when the program ends or the window closes, the chosen monitor is captured again, without an event. `monitor.select` during a target changes the monitor that comes back, not the target
+
+what is seen of the desktop:
+- until the window's first picture arrives, a moment after the command, the monitor is still shown
+- while the window is minimized the picture is black
+- if a window can't be captured, or its picture stays away for 2 seconds although it is open, the monitor is shown until there is one
+- a program in exclusive full screen has its whole monitor captured, as Windows may not give out its window. for a moment after it leaves full screen (up to 0.1 s) the desktop can be seen
+
 ### `audio.list`
 the devices of one kind of audio that can be captured
 
@@ -144,7 +164,7 @@ stops the replay buffer, ending with `buffer.stopped`
 ### `buffer.save`
 saves the buffered footage as a clip, sending `clip.saving` and ending with `clip.saved` or `clip.save_failed`
 
-the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none or the PC is locked. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
+the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none or the PC is locked. while `capture.set_target` captures a game or window, it is the target's name instead. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
 
 - params: none
 - result: `null`
@@ -202,6 +222,7 @@ reads the settings file again and uses what changed, without a restart. write th
 | `14001` | there is no such audio device |
 | `14002` | what is captured can't be changed, because the engine has no audio capture |
 | `15001` | the settings file can't be used; the message names the file and what is wrong |
+| `16001` | the window to capture is closed, or its program has ended |
 
 `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
