@@ -6,7 +6,9 @@
 #include "obs/desktop_sound_source.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/obs_context.hpp"
+#include "obs/process_sound_capture.hpp"
 #include "platform/monitors.hpp"
+#include "platform/process.hpp"
 #include "platform/sound_player.hpp"
 #include "test_tone.hpp"
 
@@ -332,6 +334,52 @@ TEST(CaptureSourcesTest, LeavesOutTheSoundOfTheEngineItself)
     EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
 }
 
+// guards against: a program's track that is silent, or has the sound of others
+// expected: a tone this process plays is in the track of its own program, and not in another's
+// how: play a tone far too quiet and high to be heard, and measure it in what each source captures.
+// skipped where the tone isn't in the desktop audio either, as on a PC without an output device
+TEST(CaptureSourcesTest, CapturesTheSoundOfAChosenProgramAlone)
+{
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    // explorer.exe runs wherever someone is signed in, and doesn't play the tone
+    sources.set_app_sounds({sentiment::platform::executable_path().filename().string(), "explorer.exe"});
+    EXPECT_GT(tone_captured_on_channel(3), sentiment::test::kTestToneLevel / 4);
+    EXPECT_LT(tone_captured_on_channel(4), sentiment::test::kTestToneLevel / 20);
+}
+
+// guards against: a program's sound twice in the mix of everything, or still captured in standby or
+// after its track was taken away
+// expected: each program's source feeds only its own mix, and goes and comes with the other sounds
+// how: read the channels after each change, for programs that don't run
+TEST(CaptureSourcesTest, KeepsEachProgramInAMixOfItsOwn)
+{
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    EXPECT_FALSE(channel_has_source(3));
+    sources.set_app_sounds({"sentiment none a.exe", "sentiment none b.exe"});
+    const auto expect_both = [] {
+        EXPECT_EQ(mixes_of_channel(3), 1u << sentiment::obs::kFirstAppMix);
+        EXPECT_EQ(mixes_of_channel(4), 1u << (sentiment::obs::kFirstAppMix + 1));
+        EXPECT_FALSE(channel_has_source(5));
+    };
+    expect_both();
+    sources.set_sound(false);
+    EXPECT_FALSE(channel_has_source(3));
+    EXPECT_FALSE(channel_has_source(4));
+    sources.set_sound(true);
+    expect_both();
+    sources.set_app_sounds({});
+    EXPECT_FALSE(channel_has_source(3));
+    EXPECT_FALSE(channel_has_source(4));
+}
+
 // guards against: a chosen device being ignored because the capture of all devices stays in place
 // expected: the default uses the source that leaves the engine out, a chosen device libobs's own,
 // and back
@@ -458,6 +506,18 @@ TEST(EncoderSetTest, CreatesAnH264VideoEncoderAndAnEncoderForEachAudioTrack)
     EXPECT_STREQ(obs_encoder_get_codec(encoders.video()), "h264");
     for (obs_encoder_t* encoder : encoders.audio()) {
         EXPECT_STREQ(obs_encoder_get_codec(encoder), "aac");
+    }
+}
+
+TEST(EncoderSetTest, EncodesATrackForEachChosenProgram)
+{
+    const ObsContext context{VideoSettings{}};
+    EncoderSettings settings;
+    settings.app_audio_tracks = {"a.exe", "b.exe", "c.exe"};
+    const EncoderSet encoders{context, settings};
+    ASSERT_EQ(encoders.audio().size(), 5u);
+    for (std::size_t i = 0; i < 3; ++i) {
+        EXPECT_EQ(obs_encoder_get_mixer_index(encoders.audio()[2 + i]), sentiment::obs::kFirstAppMix + i);
     }
 }
 

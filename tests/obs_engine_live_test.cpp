@@ -629,12 +629,14 @@ TEST(ObsEngineLiveTest, ARecordingStartsAtOnceWhileTheBufferIsArmed)
 // in each, and with separate tracks off both have one
 // how: record and save a clip with a real engine and read the files back. what is heard on which
 // track is up to the mixes (CaptureSourcesTest.KeepsDesktopAudioAndMicrophoneInMixesOfTheirOwn)
-void expect_audio_tracks(bool separate, const std::vector<std::string>& titles)
+void expect_audio_tracks(bool separate, const std::vector<std::string>& titles,
+                         const std::vector<std::string>& programs = {})
 {
     ClipFolder folder;
     LibobsSettings settings;
     settings.clip_directory = folder.path() / "clips";
     settings.encoder.separate_audio_tracks = separate;
+    settings.encoder.app_audio_tracks = programs;
     ObsEngineSettings engine_settings;
     engine_settings.recordings_directory = folder.path() / "recordings";
     ObsContext context{VideoSettings{}};
@@ -670,7 +672,16 @@ TEST(ObsEngineLiveTest, WritesDesktopAudioAndMicrophoneAsSeparateTracks)
 
 TEST(ObsEngineLiveTest, WritesOneMixedTrackWhenAskedTo)
 {
-    expect_audio_tracks(false, {"Audio"});
+    expect_audio_tracks(false, {"Audio"}, {"a.exe"});
+}
+
+// guards against: a track that is missing, or in another place, because its program isn't running
+// expected: a silent track for each program, after the other two and in the order of the setting
+// how: name programs no PC has, and look at the files
+TEST(ObsEngineLiveTest, WritesATrackForEachChosenProgram)
+{
+    expect_audio_tracks(true, {"Desktop audio", "Microphone", "sentiment none b", "sentiment none a"},
+                        {"sentiment none b.exe", "sentiment none a.exe"});
 }
 
 // guards against: a recording outliving the engine, leaking past libobs's shutdown, or never being

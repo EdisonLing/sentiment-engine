@@ -17,6 +17,7 @@ the engine reads one json file when it starts, and again when a client asks it t
 | `video_bitrate_kbps` | `8000` | video bitrate. 8000 suits 1080p; for 4K around 25000 to 40000 looks good |
 | `audio_bitrate_kbps` | `160` | audio bitrate, of each track |
 | `separate_audio_tracks` | `true` | `true` records desktop audio and microphone as two tracks (in that order, named `Desktop audio` and `Microphone`), so an editor can change each one. many players and sites play only the first track, so a clip shared as it is may be heard without the microphone. `false` records one track with both mixed |
+| `app_audio_tracks` | `[]` | up to three programs whose sound also gets a track of its own, by the file name of the program: `["Discord.exe"]` ([more](#programs-with-an-audio-track-of-their-own)). not used while `separate_audio_tracks` is `false` |
 | `monitor_index` | `0` | which monitor to capture, counted from 0 in libobs's list; only used while `monitor_id` is empty |
 | `monitor_id` | `""` | the monitor to capture by its Windows device path, which stays the same when others are plugged in or out. the engine writes it when a monitor is chosen. if that monitor isn't there when the engine starts, the primary one is captured instead, the launcher says so, and the setting is kept, so the next start finds the monitor again |
 | `desktop_audio_device_id` | `"default"` | the speakers or headphones whose sound is recorded, by their WASAPI device id, `"default"` for the default ones, `""` for no desktop audio |
@@ -37,10 +38,18 @@ after editing the file, run `sentiment-ctl apply-settings` (or send [`settings.a
 | when it is used | settings |
 |---|---|
 | at once, keeping the footage in the replay buffer | `clip_directory`, `recordings_directory`, `video_bitrate_kbps`, `microphone_noise_reduction`, `save_sound`, `save_clip_hotkey`, `monitor_id`, `desktop_audio_device_id`, `microphone_device_id` |
-| at once, but the replay buffer starts over and **its footage is lost**. while a recording runs these wait until it ends, as they would cut it off | `output_width`, `output_height`, `fps`, `buffer_length_seconds`, `audio_bitrate_kbps`, `separate_audio_tracks`, `disabled_encoder_vendors` |
+| at once, but the replay buffer starts over and **its footage is lost**. while a recording runs these wait until it ends, as they would cut it off | `output_width`, `output_height`, `fps`, `buffer_length_seconds`, `audio_bitrate_kbps`, `separate_audio_tracks`, `app_audio_tracks`, `disabled_encoder_vendors` |
 | the next time the engine starts | `monitor_index` (and an emptied `monitor_id`), `missing_video`, `black_video_files` |
 
 `auto_arm` is about starting, so changing it arms or stops nothing
+
+### Programs with an audio track of their own
+`"app_audio_tracks": ["Discord.exe", "Spotify.exe"]` adds a track with only that program's sound for each, after `Desktop audio` and `Microphone`, in this order and named like the program without `.exe`. so an editor can turn a voice call or music up, down or off
+- the names are those in Task Manager's Details tab, in any case and without a folder. a program's helper processes count as part of it, and of several copies that were started separately the first one found is recorded
+- the track is always there, and silent while the program isn't running. one that starts later is heard within a few seconds
+- the sound **stays in the desktop audio too**, so a clip sounds complete in players that only play the first track. turning the program's own track down therefore doesn't take it out of the desktop audio
+- three is the most, as libobs mixes six tracks and uses three itself
+- it needs Windows 10 version 2004 or later; on an older one the tracks stay silent, and the log says so. nothing is loaded into the program
 
 ### Save sound
 the sound plays on Windows's default output device once the clip is written, and is kept out of clips and recordings:

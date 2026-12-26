@@ -66,6 +66,7 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.video.height, 1080u);
     EXPECT_EQ(config.video.fps, 60u);
     EXPECT_TRUE(config.libobs.encoder.separate_audio_tracks);
+    EXPECT_TRUE(config.libobs.encoder.app_audio_tracks.empty());
     EXPECT_FALSE(config.libobs.capture.microphone_noise_reduction);
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
     EXPECT_TRUE(config.auto_arm);
@@ -82,6 +83,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "video_bitrate_kbps": 12000,
         "audio_bitrate_kbps": 192,
         "separate_audio_tracks": false,
+        "app_audio_tracks": ["Discord.exe", "Spotify.EXE"],
         "output_width": 3840,
         "output_height": 2160,
         "fps": 120,
@@ -105,6 +107,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.encoder.video_bitrate_kbps, 12000u);
     EXPECT_EQ(config.libobs.encoder.audio_bitrate_kbps, 192u);
     EXPECT_FALSE(config.libobs.encoder.separate_audio_tracks);
+    EXPECT_EQ(config.libobs.encoder.app_audio_tracks, (std::vector<std::string>{"Discord.exe", "Spotify.EXE"}));
     EXPECT_EQ(config.video.width, 3840u);
     EXPECT_EQ(config.video.height, 2160u);
     EXPECT_EQ(config.video.fps, 120u);
@@ -145,6 +148,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.encoder.video_bitrate_kbps = 5000;
     config.libobs.encoder.audio_bitrate_kbps = 96;
     config.libobs.encoder.separate_audio_tracks = false;
+    config.libobs.encoder.app_audio_tracks = {"b.exe", "a.exe"};
     config.video = {2560, 1440, 144};
     config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
     config.libobs.capture.monitor_index = 1;
@@ -236,6 +240,16 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"disabled_encoder_vendors": ["apple"]})", "disabled_encoder_vendors"},
         {R"({"auto_arm": "yes"})", "auto_arm"},
         {R"({"separate_audio_tracks": 2})", "separate_audio_tracks"},
+        {R"({"app_audio_tracks": "Discord.exe"})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": [1]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": [""]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": [".exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["Discord"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["C:\\Discord.exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["bin/Discord.exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["*.exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["a.exe", "A.EXE"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["a.exe", "b.exe", "c.exe", "d.exe"]})", "app_audio_tracks"},
         {R"({"save_sound": "loud"})", "save_sound"},
         {R"({"microphone_noise_reduction": 1})", "microphone_noise_reduction"},
         {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
@@ -337,6 +351,7 @@ TEST(EngineConfigTest, NamesTheKeysThatDiffer)
         {"clip_directory", R"("C:\\Other")"}, {"recordings_directory", R"("C:\\Other")"},
         {"buffer_length_seconds", "12"},      {"video_bitrate_kbps", "1000"},
         {"audio_bitrate_kbps", "96"},         {"separate_audio_tracks", "false"},
+        {"app_audio_tracks", R"(["a.exe"])"},
         {"output_width", "1280"},             {"output_height", "720"},
         {"fps", "30"},                        {"monitor_index", "1"},
         {"monitor_id", R"("m")"},             {"desktop_audio_device_id", R"("d")"},

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +29,9 @@ struct EncoderSettings {
     // desktop audio and microphone as two tracks, so each can be changed later; false for one track
     // with both mixed
     bool separate_audio_tracks = true;
+    // the programs whose sound also gets a track of its own, by file name (Discord.exe): at most
+    // kMaxAppTracks, after the other two, and only with separate_audio_tracks
+    std::vector<std::string> app_audio_tracks;
     // hardware encoders never to use, e.g. when one keeps failing on this PC
     std::vector<EncoderVendor> disabled_vendors;
 
@@ -79,8 +83,8 @@ public:
     // the video encoder, for outputs to use
     obs_encoder* video() const;
 
-    // the audio encoders, one for each track of a file and in that order: desktop audio and
-    // microphone, or the one mix of both
+    // the audio encoders, one for each track of a file and in that order: desktop audio,
+    // microphone and the chosen programs, or the one mix of the first two
     std::vector<obs_encoder*> audio() const;
 
 private:

@@ -151,11 +151,12 @@ TEST_F(SettingsApplierTest, UsesWhatItCanWithoutTouchingTheBuffer)
 TEST_F(SettingsApplierTest, StartsTheBufferOverOnceForAllSettingsThatNeedIt)
 {
     file_ = R"({"output_width": 1280, "output_height": 720, "fps": 30, "buffer_length_seconds": 60,
-                "audio_bitrate_kbps": 96, "separate_audio_tracks": false, "disabled_encoder_vendors": ["amd"]})";
+                "audio_bitrate_kbps": 96, "separate_audio_tracks": false, "app_audio_tracks": ["a.exe"],
+                "disabled_encoder_vendors": ["amd"]})";
     const AppliedSettings result = applier_.apply();
     ASSERT_EQ(restarted_with_.size(), 1u);
     EXPECT_EQ(sentiment::config::config_to_text(restarted_with_[0]), sentiment::config::config_to_text(load()));
-    EXPECT_EQ(result.applied.size(), 7u);
+    EXPECT_EQ(result.applied.size(), 8u);
     EXPECT_TRUE(result.buffer_restarted);
     EXPECT_TRUE(taken_.empty());
     EXPECT_TRUE(applier_.apply().empty());
