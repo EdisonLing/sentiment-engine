@@ -44,7 +44,7 @@ handshake must arrive within 30 s and be under 8 KiB
 - replies can arrive in a different order than their requests (a slow command answers after a quick one sent later); match them by `id`
 - a request without `id` is a notification: it runs but never gets a reply, not even an error
 - `params` is optional, and an object or array when present
-- starting an output (`buffer.arm`, `recording.start`) and `settings.apply` can take a moment, and other commands are answered meanwhile, also ones sent later on the same connection: match replies by `id`, and wait for a start's reply before sending a command that depends on it. these run one at a time, in the order they arrive
+- starting an output (`buffer.arm`, `recording.start`), changing what is captured (`monitor.select`, `capture.set_target`) and `settings.apply` can take a moment, and other commands are answered meanwhile, also ones sent later on the same connection: match replies by `id`, and wait for a start's reply before sending a command that depends on it. these run one at a time, in the order they arrive
 - batch requests (arrays) are not supported and get an invalid request error
 - methods are named `area.action` (`engine.ping`), events `area.past_tense` (`clip.saved`)
 
@@ -83,7 +83,7 @@ health check; answers without touching capture
 ### `engine.shutdown`
 stops the engine gracefully: the reply is sent first, then every client is closed with code 1001 (going away), the discovery file is removed and the process exits. clients that don't answer the close within 5 s are dropped
 
-a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save`, `recording.start` and `settings.apply` are refused with `10001`
+a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save`, `recording.start`, `monitor.select`, `capture.set_target` and `settings.apply` are refused with `10001`
 
 while a recording is starting or running the engine refuses. a client that wants it gone sends `recording.stop` and asks again after `recording.stopped`. asking again sooner is accepted too: the engine closes the file before it exits, but the client is gone before `recording.stopped`
 
@@ -95,7 +95,7 @@ while a recording is starting or running the engine refuses. a client that wants
 what the engine is doing right now
 
 - params: none
-- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false, "desktop_audio": "default", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false, "desktop_audio": "default", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected. `target` is what is captured in place of the monitor: a game or window as `{"kind": "game", "name": "Hades II", "pid": 12345, "window": "1311790"}`, `{"kind": "standby"}`, or `null` for the monitor (see `capture.set_target`). `buffer_waiting` is `true` in standby if the replay buffer is armed when that ends
 
 ### `monitor.list`
 the monitors that can be captured
@@ -107,8 +107,8 @@ the monitors that can be captured
 captures another monitor from now on, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show the old monitor and then the new one. the picture follows a frame or two later, scaled to fit the output size. the choice is also saved to the settings file for the next start
 
 - params: `{"id": "\\\\?\\DISPLAY#..."}`
-- result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting the monitor already captured changes nothing and sends no event
-- errors: `13001`, `13002`
+- result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting the monitor already chosen changes nothing and sends no event, except in standby, which any selection ends
+- errors: `10001`, `11003` (after standby, see `capture.set_target`; the choice isn't saved then), `13001`, `13002`
 
 if the captured monitor is unplugged while the engine runs, the picture is black until it is back. if the chosen one is missing when the engine starts, the primary one is captured instead (see `engine.status`)
 
@@ -119,10 +119,11 @@ captures one program's window in place of the monitor, or the monitor again, wit
   - `{"kind": "game", "name": "Elden Ring", "pid": 12345, "window": "197846"}`: this window, and the windows its program opens after it, until the program ends
   - `{"kind": "window", "name": "Notepad", "pid": 12345, "window": "197846"}`: this window until it closes
   - `{"kind": "screen", "monitor": "\\\\?\\DISPLAY#..."}`: a monitor, as `monitor.select` does, but without saving the choice
+  - `{"kind": "standby"}`: nothing is recorded until there is something to capture, see below
   - `null`: the chosen monitor
 - `pid` is the process id and `window` the window's handle (`HWND`) as a decimal number in a string, since it may not fit a JSON number. `name` is what clips are named after; without it they are named as usual. other fields are ignored
 - result: `null`. setting the same target again changes nothing
-- errors: `13001`, `13002`, `16001`. what was captured before goes on then
+- errors: `10001`, `13001`, `13002`, `16001`: what was captured before goes on then. `11003`: the target is captured, but the buffer that standby stopped couldn't be armed again
 
 when the program ends or the window closes, the chosen monitor is captured again, without an event. `monitor.select` during a target changes the monitor that comes back, not the target
 
@@ -131,6 +132,12 @@ what is seen of the desktop:
 - while the window is minimized the picture is black
 - if a window can't be captured, or its picture stays away for 2 seconds although it is open, the monitor is shown until there is one
 - a program in exclusive full screen has its whole monitor captured, as Windows may not give out its window. for a moment after it leaves full screen (up to 0.1 s) the desktop can be seen
+
+in standby:
+- no picture, desktop audio or microphone is captured, and the devices are let go. the replay buffer is stopped and its footage dropped, once a clip being saved is finished. a recording is stopped and its file kept. the reply comes when both have stopped
+- any other target ends it, `null` too, and so does `monitor.select`. the buffer is then armed again if it was before, so don't send `buffer.arm`. a target that is refused leaves the engine in standby
+- `buffer.save` and `recording.start` are refused with `16003`. `buffer.arm` and `buffer.disarm` succeed and only decide whether the buffer is armed afterwards (`buffer_waiting` in `engine.status`), without an event
+- `capture.target_changed` tells that it began, with `buffer.stopped` and `recording.stopped` (reason `requested`) if they ran. when it ends come `capture.target_changed` and then `buffer.armed`
 
 ### `audio.list`
 the devices of one kind of audio that can be captured
@@ -168,7 +175,7 @@ the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-
 
 - params: none
 - result: `null`
-- errors: `10001`, `11002`, `11004`
+- errors: `10001`, `11002`, `11004`, `16003`
 
 ### `clip.list`
 the clips in the clip folder, newest first. it lists the `.mp4` and `.m4a` files that are there now, whoever put them there, but not those in subfolders or recordings
@@ -184,7 +191,7 @@ starts a recording. the reply comes once the encoders have started, which can ta
 
 - params: none
 - result: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
-- errors: `10001`, `12001`, `12003`
+- errors: `10001`, `12001`, `12003`, `16003`
 
 ### `recording.stop`
 stops the recording, ending with `recording.stopped` once the file is closed
@@ -223,6 +230,7 @@ reads the settings file again and uses what changed, without a restart. write th
 | `14002` | what is captured can't be changed, because the engine has no audio capture |
 | `15001` | the settings file can't be used; the message names the file and what is wrong |
 | `16001` | the window to capture is closed, or its program has ended |
+| `16003` | the engine is in standby, so there is nothing to save or record |
 
 `11003` and `12003` carry a message safe to show the user (e.g. the encoder isn't available)
 
@@ -247,9 +255,14 @@ a recording started, after `recording.start` succeeded and its reply was sent
 - params: `{"path": "C:\\Videos\\recording.mp4"}`, the file being written
 
 ### `monitor.changed`
-another monitor is captured from now on, after `monitor.select`
+another monitor is captured from now on, after `monitor.select`. the id is the same as before when that ended standby
 
 - params: `{"id": "\\\\?\\DISPLAY#..."}`
+
+### `capture.target_changed`
+standby began or ended. other changes of the target aren't told, as when a game closes
+
+- params: `{"target": {"kind": "standby"}}`, or the target that ended it, as in `engine.status`
 
 ### `audio.changed`
 another audio device is captured from now on, after `audio.select`

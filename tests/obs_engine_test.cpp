@@ -27,6 +27,7 @@ namespace {
 
 namespace core = sentiment::core;
 using namespace std::chrono_literals;
+using sentiment::core::CaptureTarget;
 using sentiment::core::EngineErrc;
 using sentiment::core::EngineError;
 using sentiment::core::EngineListener;
@@ -1124,11 +1125,12 @@ class FakeWindowCapture : public sentiment::obs::WindowCapture {
 public:
     void capture(const std::optional<sentiment::core::CaptureTarget>& target) override
     {
-        if (target && target->window == 0) {
+        if (target && target->kind != sentiment::core::CaptureTarget::Kind::standby && target->window == 0) {
             throw EngineError{EngineErrc::unknown_window, "no"};
         }
         captured = target;
     }
+    std::optional<sentiment::core::CaptureTarget> target() const override { return captured; }
     std::string name() const override { return captured ? captured->name : std::string{}; }
 
     std::optional<sentiment::core::CaptureTarget> captured;
@@ -1167,6 +1169,146 @@ TEST(ObsEngineWindowTest, RefusesAWindowWithNothingToPutItInPlaceOf)
     } catch (const EngineError& error) {
         EXPECT_EQ(error.code(), EngineErrc::monitor_not_switchable);
     }
+}
+
+// an engine with something to capture and both outputs
+class ObsEngineStandbyTest : public ::testing::Test {
+protected:
+    ObsEngineStandbyTest()
+    {
+        auto factories = make_fake_output_factories(buffer_, recording_);
+        factories.monitors = std::make_shared<FakeMonitorCapture>();
+        factories.windows = std::make_shared<FakeWindowCapture>();
+        ObsEngineSettings settings;
+        settings.recordings_directory = folder_.path();
+        engine_ = std::make_unique<ObsEngine>(std::move(factories), settings);
+        engine_->set_listener(&listener_);
+    }
+
+    sentiment::test::TempDirectory folder_;
+    std::shared_ptr<FakeReplayControl> buffer_ = std::make_shared<FakeReplayControl>();
+    std::shared_ptr<FakeRecordingControl> recording_ = std::make_shared<FakeRecordingControl>();
+    RecordingListener listener_;
+    std::unique_ptr<ObsEngine> engine_;
+    const CaptureTarget standby_{.kind = CaptureTarget::Kind::standby};
+    const CaptureTarget game_{.kind = CaptureTarget::Kind::game, .name = "Game", .process_id = 5, .window = 42};
+};
+
+// guards against: anything still being recorded in standby, and a buffer that stays off once a game
+// is there
+// expected: both outputs have stopped when the call returns, saves and recordings are refused, and
+// the next target arms the buffer again; one that is gone leaves the engine in standby
+// how: go to standby with both outputs running, twice, try each command, then name a game
+TEST_F(ObsEngineStandbyTest, StopsEverythingUntilThereIsATarget)
+{
+    engine_->arm_buffer();
+    engine_->start_recording();
+    engine_->set_capture_target(standby_);
+    engine_->set_capture_target(standby_);
+    auto status = engine_->status();
+    EXPECT_EQ(status.target, standby_);
+    EXPECT_EQ(status.buffer, OutputState::stopped);
+    EXPECT_EQ(status.recording, OutputState::stopped);
+    EXPECT_TRUE(status.buffer_waiting);
+    for (const auto& command : {std::function<void()>{[&] { engine_->save_clip(); }},
+                                std::function<void()>{[&] { engine_->start_recording(); }}}) {
+        try {
+            command();
+            ADD_FAILURE() << "it was accepted";
+        } catch (const EngineError& error) {
+            EXPECT_EQ(error.code(), EngineErrc::in_standby);
+        }
+    }
+    EXPECT_THROW(engine_->set_capture_target(CaptureTarget{.kind = CaptureTarget::Kind::game}), EngineError);
+    EXPECT_EQ(engine_->status().target, standby_);
+    EXPECT_EQ(buffer_->created, 1);
+
+    engine_->set_capture_target(game_);
+    status = engine_->status();
+    EXPECT_EQ(status.target, game_);
+    EXPECT_EQ(status.buffer, OutputState::active);
+    EXPECT_EQ(status.recording, OutputState::stopped);
+    EXPECT_FALSE(status.buffer_waiting);
+    ASSERT_TRUE(wait_for([&] { return listener_.buffers_armed() == 2; }));
+    EXPECT_EQ(listener_.target_changes(), (std::vector<std::optional<CaptureTarget>>{standby_, game_}));
+}
+
+// guards against: a buffer that was off being armed by a game, and a choice made in standby being lost
+// expected: the buffer is armed after standby exactly if it was last asked for
+// how: arm and disarm in standby, and end it with a game or a monitor
+TEST_F(ObsEngineStandbyTest, RemembersWhetherTheBufferIsWanted)
+{
+    engine_->set_capture_target(standby_);
+    EXPECT_FALSE(engine_->status().buffer_waiting);
+    engine_->set_capture_target(game_);
+    EXPECT_EQ(engine_->status().buffer, OutputState::stopped);
+
+    engine_->set_capture_target(standby_);
+    engine_->arm_buffer();
+    engine_->arm_buffer();
+    EXPECT_TRUE(engine_->status().buffer_waiting);
+    EXPECT_EQ(buffer_->created, 0);
+    engine_->select_monitor("a");
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+
+    engine_->set_capture_target(standby_);
+    engine_->disarm_buffer();
+    engine_->set_capture_target(game_);
+    EXPECT_EQ(engine_->status().buffer, OutputState::stopped);
+}
+
+// guards against: losing the clip a person saved just before the game closed
+// expected: the buffer isn't stopped before the save has ended, and the clip is reported
+// how: go to standby on another thread while the save is held back
+TEST_F(ObsEngineStandbyTest, FinishesAClipFirst)
+{
+    buffer_->answer_save = false;
+    engine_->arm_buffer();
+    engine_->save_clip();
+    std::thread entering{[&] { engine_->set_capture_target(standby_); }};
+    ASSERT_TRUE(wait_for([&] { return engine_->status().target == standby_; }));
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(buffer_->stops, 0);
+    buffer_->report_saved("clip.mp4");
+    entering.join();
+    EXPECT_EQ(buffer_->stops, 1);
+    ASSERT_TRUE(wait_for([&] { return listener_.clips().size() == 1; }));
+}
+
+// guards against: settings changed in standby arming the buffer
+// expected: the change is made, and the buffer waits as before
+// how: reconfigure in standby
+TEST_F(ObsEngineStandbyTest, StaysInStandbyWhenReconfigured)
+{
+    engine_->arm_buffer();
+    engine_->set_capture_target(standby_);
+    int changes = 0;
+    EXPECT_FALSE(engine_->reconfigure([&] { ++changes; }).restarted);
+    EXPECT_EQ(changes, 1);
+    EXPECT_EQ(engine_->status().buffer, OutputState::stopped);
+    EXPECT_TRUE(engine_->status().buffer_waiting);
+}
+
+// guards against: standby that can't be left by choosing the monitor that was captured before it, or a
+// client not hearing that it is captured again
+// expected: the monitor ends standby and is told, also when it was the chosen one; so does no target
+// how: go to standby and choose the same monitor, then again and end it with no target
+TEST_F(ObsEngineStandbyTest, EndsWithTheMonitor)
+{
+    engine_->set_capture_target(standby_);
+    EXPECT_THROW(engine_->select_monitor("z"), EngineError);
+    EXPECT_EQ(engine_->status().target, standby_);
+    engine_->select_monitor("a");
+    EXPECT_EQ(engine_->status().target, std::nullopt);
+    engine_->set_capture_target(standby_);
+    engine_->set_capture_target(std::nullopt);
+    EXPECT_EQ(engine_->status().target, std::nullopt);
+    engine_->set_capture_target(game_);
+    engine_->set_capture_target(std::nullopt);
+    ASSERT_TRUE(wait_for([&] { return listener_.target_changes().size() == 4; }));
+    EXPECT_EQ(listener_.target_changes(),
+              (std::vector<std::optional<CaptureTarget>>{standby_, std::nullopt, standby_, std::nullopt}));
+    EXPECT_EQ(listener_.monitor_changes(), std::vector<std::string>{"a"});
 }
 
 // an audio capture that only remembers what it was told, as the engine drives it

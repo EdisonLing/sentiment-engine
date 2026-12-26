@@ -47,10 +47,18 @@ void TargetCapture::capture(const std::optional<core::CaptureTarget>& target)
 {
     const std::lock_guard lock{mutex_};
     if (!target) {
-        if (std::exchange(watched_, std::nullopt)) {
+        if (watched_ || standby_) {
+            // the sound first, as it may fail and then standby goes on
+            pipeline_->sources.set_sound(true);
+            standby_ = false;
+            watched_.reset();
             pipeline_->sources.set_picture({});
             blog(LOG_INFO, "capturing the monitor again");
         }
+        return;
+    }
+    if (target->kind == core::CaptureTarget::Kind::standby) {
+        enter_standby();
         return;
     }
     if (watched_ && watched_->target == *target) {
@@ -71,8 +79,35 @@ void TargetCapture::capture(const std::optional<core::CaptureTarget>& target)
     if (!look(next)) {
         throw core::EngineError{core::EngineErrc::unknown_window, "there is no such window to capture"};
     }
+    try {
+        pipeline_->sources.set_sound(true);
+    } catch (...) {
+        // only standby turns it off, so this goes on
+        enter_standby();
+        throw;
+    }
+    standby_ = false;
     watched_ = std::move(next);
     changed_.notify_all();
+}
+
+// what isn't shown or on a channel is let go by libobs
+void TargetCapture::enter_standby()
+{
+    watched_.reset();
+    standby_ = true;
+    pipeline_->sources.set_sound(false);
+    pipeline_->sources.set_picture({.monitor = false});
+}
+
+// a copy, so the caller holds no lock
+std::optional<core::CaptureTarget> TargetCapture::target() const
+{
+    const std::lock_guard lock{mutex_};
+    if (standby_) {
+        return core::CaptureTarget{.kind = core::CaptureTarget::Kind::standby};
+    }
+    return watched_ ? std::optional{watched_->target} : std::nullopt;
 }
 
 // a copy, so the caller holds no lock

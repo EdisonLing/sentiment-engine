@@ -5,6 +5,7 @@
 #include "core/engine_listener.hpp"
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,6 +43,20 @@ public:
     {
         const std::lock_guard lock{mutex_};
         return monitor_changes_;
+    }
+
+    // keeps the target
+    void on_capture_target_changed(const std::optional<core::CaptureTarget>& target) override
+    {
+        const std::lock_guard lock{mutex_};
+        target_changes_.push_back(target);
+    }
+
+    // the targets reported so far
+    std::vector<std::optional<core::CaptureTarget>> target_changes() const
+    {
+        const std::lock_guard lock{mutex_};
+        return target_changes_;
     }
 
     // keeps the device
@@ -150,6 +165,7 @@ private:
     std::vector<std::string> order_;
     int buffers_armed_ = 0;
     std::vector<std::string> monitor_changes_;
+    std::vector<std::optional<core::CaptureTarget>> target_changes_;
     std::vector<std::pair<core::AudioKind, std::string>> audio_changes_;
     std::vector<core::RecordingInfo> recordings_started_;
     mutable std::mutex mutex_;

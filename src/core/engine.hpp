@@ -62,12 +62,17 @@ public:
 
     // captures this monitor from now on, without stopping any output, so the buffer keeps its
     // footage and a recording carries on; ends with on_monitor_changed unless it was already the
-    // one captured. throws unknown_monitor or monitor_not_switchable
+    // one captured. it ends standby like set_capture_target does. throws unknown_monitor or
+    // monitor_not_switchable
     virtual void select_monitor(const std::string& id) = 0;
 
     // captures this window from now on in place of the monitor, without stopping any output; empty
     // for the monitor again, which is also what happens by itself once the target is gone. throws
-    // unknown_window, or monitor_not_switchable
+    // unknown_window, or monitor_not_switchable.
+    // standby also stops both outputs, once a clip being saved is finished, and blocks until they
+    // stopped. anything else ends it and arms the buffer again if it was armed; if that fails the
+    // target is captured all the same and this throws start_failed. on_capture_target_changed tells
+    // of both
     virtual void set_capture_target(const std::optional<CaptureTarget>& target) = 0;
 
     // the devices of one kind that can be captured

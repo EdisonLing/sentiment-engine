@@ -192,7 +192,7 @@ TEST_F(ControlWithServerTest, EngineCommandsMakeTheirCallAndPrintTheAnswer)
     out_.str("");
     engine_.engine_status = {sentiment::core::OutputState::active, sentiment::core::OutputState::stopped, false};
     EXPECT_EQ(run("status"), 0);
-    EXPECT_EQ(out_.str(), "{\"buffer\":\"active\",\"recording\":\"stopped\",\"saving_clip\":false,\"monitor\":null,\"monitor_stand_in\":false,\"desktop_audio\":\"\",\"microphone\":\"\",\"desktop_audio_stand_in\":false,\"microphone_stand_in\":false}\n");
+    EXPECT_EQ(out_.str(), "{\"buffer\":\"active\",\"recording\":\"stopped\",\"saving_clip\":false,\"monitor\":null,\"monitor_stand_in\":false,\"desktop_audio\":\"\",\"microphone\":\"\",\"desktop_audio_stand_in\":false,\"microphone_stand_in\":false,\"target\":null,\"buffer_waiting\":false}\n");
 }
 
 // guards against: an engine refusal looking like success, or hiding why it was refused

@@ -70,6 +70,21 @@ std::string_view audio_kind_name(core::AudioKind kind)
     return kind == core::AudioKind::desktop ? "desktop" : "microphone";
 }
 
+// the fields capture.set_target takes, with the handle as text again
+boost::json::value capture_target_json(const std::optional<core::CaptureTarget>& target)
+{
+    if (!target) {
+        return nullptr;
+    }
+    if (target->kind == core::CaptureTarget::Kind::standby) {
+        return {{"kind", "standby"}};
+    }
+    return {{"kind", target->kind == core::CaptureTarget::Kind::game ? "game" : "window"},
+            {"name", target->name},
+            {"pid", target->process_id},
+            {"window", std::to_string(target->window)}};
+}
+
 // whole seconds, so no fraction is printed
 std::string time_text(std::chrono::system_clock::time_point time)
 {

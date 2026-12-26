@@ -20,6 +20,10 @@ using core::EngineError;
 
 namespace {
 
+// why nothing can be saved or recorded in standby
+constexpr const char* kInStandby =
+    "nothing is being recorded: the engine is waiting for a game or something else to capture";
+
 // the local time now, for naming a recording
 std::tm local_time_now()
 {
@@ -63,12 +67,20 @@ ObsEngine::~ObsEngine()
 }
 
 // the lifecycle reserves the output while libobs starts it without the mutex, so a second arm
-// can't begin meanwhile
+// can't begin meanwhile. in standby it only notes that the buffer is wanted
 void ObsEngine::arm_buffer()
 {
     std::unique_lock lock{mutex_};
-    if (reserve_start(buffer_, lock) == OutputLifecycle::StartResult::already_running) {
-        throw EngineError{EngineErrc::already_armed, "the replay buffer is already armed"};
+    try {
+        if (reserve_start(buffer_, lock) == OutputLifecycle::StartResult::already_running) {
+            throw EngineError{EngineErrc::already_armed, "the replay buffer is already armed"};
+        }
+    } catch (const EngineError& error) {
+        if (error.code() != EngineErrc::in_standby) {
+            throw;
+        }
+        buffer_waiting_ = true;
+        return;
     }
     const std::uint64_t generation = buffer_.lifecycle.generation();
     lock.unlock();
@@ -105,11 +117,16 @@ void ObsEngine::arm_buffer()
     events_.post([this] { notify([](core::EngineListener& listener) { listener.on_buffer_armed(); }); });
 }
 
-// libobs is called with the mutex held: stop and save only queue the request
+// libobs is called with the mutex held: stop and save only queue the request. in standby the buffer
+// is off already, and stays off when that ends
 void ObsEngine::disarm_buffer()
 {
     std::lock_guard lock{mutex_};
     if (!begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout)) {
+        if (standby_) {
+            buffer_waiting_ = false;
+            return;
+        }
         throw EngineError{EngineErrc::not_armed, "the replay buffer isn't armed"};
     }
 }
@@ -125,6 +142,9 @@ void ObsEngine::save_clip()
         // saved as a clip of no app
     }
     std::lock_guard lock{mutex_};
+    if (standby_) {
+        throw EngineError{EngineErrc::in_standby, kInStandby};
+    }
     if (buffer_.lifecycle.state() != core::OutputState::active) {
         throw EngineError{EngineErrc::not_armed, "the replay buffer isn't armed"};
     }
@@ -288,7 +308,11 @@ core::EngineStatus ObsEngine::status() const
         status.desktop_audio_stand_in = factories_.audio->standing_in(core::AudioKind::desktop);
         status.microphone_stand_in = factories_.audio->standing_in(core::AudioKind::microphone);
     }
+    if (factories_.windows) {
+        status.target = factories_.windows->target();
+    }
     std::lock_guard lock{mutex_};
+    status.buffer_waiting = buffer_waiting_;
     status.buffer = buffer_.lifecycle.state();
     status.recording = recording_.lifecycle.state();
     status.saving_clip = save_.saving();
@@ -320,25 +344,108 @@ std::vector<core::Monitor> ObsEngine::monitors() const
     return factories_.monitors ? factories_.monitors->monitors() : std::vector<core::Monitor>{};
 }
 
-// the outputs aren't touched: they record whatever the capture shows
+// the outputs aren't touched: they record whatever the capture shows. in standby it is told even if it
+// was the chosen one already, as only now it is captured
 void ObsEngine::select_monitor(const std::string& id)
 {
     if (!factories_.monitors) {
         throw EngineError{EngineErrc::monitor_not_switchable, "the engine has no screen to choose"};
     }
-    if (factories_.monitors->select(id)) {
+    const std::lock_guard target_lock{target_mutex_};
+    const bool changed = factories_.monitors->select(id);
+    const bool standby = in_standby();
+    if (standby) {
+        factories_.windows->capture(std::nullopt);
+    }
+    if (changed || standby) {
         events_.post([this, id] { notify([&](core::EngineListener& listener) { listener.on_monitor_changed(id); }); });
+    }
+    if (standby) {
+        end_standby();
     }
 }
 
-// the outputs aren't touched here either
+// the outputs aren't touched here either, except for standby. a target that is refused leaves the
+// engine in standby
 void ObsEngine::set_capture_target(const std::optional<core::CaptureTarget>& target)
 {
-    if (factories_.windows) {
-        factories_.windows->capture(target);
-    } else if (target) {
-        throw EngineError{EngineErrc::monitor_not_switchable, "the engine started with no monitor to capture"};
+    if (!factories_.windows) {
+        if (target) {
+            throw EngineError{EngineErrc::monitor_not_switchable, "the engine started with no monitor to capture"};
+        }
+        return;
     }
+    const std::lock_guard target_lock{target_mutex_};
+    if (target && target->kind == core::CaptureTarget::Kind::standby) {
+        enter_standby();
+        return;
+    }
+    factories_.windows->capture(target);
+    if (in_standby()) {
+        end_standby();
+    }
+}
+
+// only changed with the target lock held
+bool ObsEngine::in_standby() const
+{
+    const std::lock_guard lock{mutex_};
+    return standby_;
+}
+
+// the capture goes first, so nothing is captured while the outputs stop. a buffer that is starting, or
+// stopped for a change (see reconfigure), counts as armed. the save is waited for because a stop cuts
+// off one that libobs hasn't begun to write
+void ObsEngine::enter_standby()
+{
+    if (in_standby()) {
+        return;
+    }
+    factories_.windows->capture(core::CaptureTarget{.kind = core::CaptureTarget::Kind::standby});
+    report_target();
+    std::unique_lock lock{mutex_};
+    standby_ = true;
+    // a start that waits for something is refused now
+    changed_.notify_all();
+    changed_.wait(lock, [this] { return !recording_.starting; });
+    begin_stop(recording_, &ObsEngine::on_recording_stop_timeout);
+    changed_.wait(lock, [this] { return !buffer_.starting && !save_.saving(); });
+    if (begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout)) {
+        buffer_waiting_ = true;
+    }
+    changed_.wait(lock, [this] {
+        return buffer_.lifecycle.state() == core::OutputState::stopped &&
+               recording_.lifecycle.state() == core::OutputState::stopped;
+    });
+}
+
+// the buffer is armed without the lock, as arming takes it
+void ObsEngine::end_standby()
+{
+    report_target();
+    std::unique_lock lock{mutex_};
+    standby_ = false;
+    const bool arm = std::exchange(buffer_waiting_, false);
+    lock.unlock();
+    if (!arm) {
+        return;
+    }
+    try {
+        arm_buffer();
+    } catch (const EngineError& error) {
+        // someone else armed it first
+        if (error.code() != EngineErrc::already_armed) {
+            throw;
+        }
+    }
+}
+
+// read now, so a target that is gone by then is still told as it was
+void ObsEngine::report_target()
+{
+    events_.post([this, target = factories_.windows->target()] {
+        notify([&](core::EngineListener& listener) { listener.on_capture_target_changed(target); });
+    });
 }
 
 // takes the listener lock, so it waits for a callback that is running
@@ -356,6 +463,9 @@ OutputLifecycle::StartResult ObsEngine::reserve_start(Slot<OutputT>& slot, std::
     // set once there is an output to wait for, so the stop before it doesn't use up the time
     std::optional<Clock::time_point> give_up;
     for (;;) {
+        if (standby_) {
+            throw EngineError{EngineErrc::in_standby, kInStandby};
+        }
         if (changing_) {
             changed_.wait(lock);
             continue;

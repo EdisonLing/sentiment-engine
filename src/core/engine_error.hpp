@@ -23,6 +23,8 @@ enum class EngineErrc {
     monitor_not_switchable,
     // the window to capture is closed, or its program has ended
     unknown_window,
+    // the engine is in standby, where nothing is recorded
+    in_standby,
     // no audio device of that kind has that id
     unknown_audio_device,
     // the engine has no audio capture to change

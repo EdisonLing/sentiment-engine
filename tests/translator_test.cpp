@@ -260,11 +260,11 @@ TEST_F(TranslatorTest, StatusNamesEachState)
 {
     engine_.engine_status = {OutputState::active, OutputState::stopping, true};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false})"));
+              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false})"));
 
     engine_.engine_status = {};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false})"));
+              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false})"));
 }
 
 // guards against: a refusal reaching the client under the wrong code, so it can't tell "already
@@ -353,6 +353,29 @@ TEST_F(TranslatorTest, SetsWhatIsCaptured)
     EXPECT_TRUE(engine_.calls.empty());
 }
 
+// guards against: standby that a client can't ask for or see, and a save or recording in it that looks
+// like a fault of the buffer
+// expected: it reaches the engine, the status shows it, what it refuses has its own code, and a buffer
+// that can't start again after it has the buffer's
+TEST_F(TranslatorTest, TellsThatTheEngineIsInStandby)
+{
+    using sentiment::core::CaptureTarget;
+    const CaptureTarget standby{.kind = CaptureTarget::Kind::standby};
+    EXPECT_TRUE(call("capture.set_target", R"({"target": {"kind": "standby"}})").at("result").is_null());
+    EXPECT_EQ(engine_.capture_target, standby);
+    engine_.engine_status.target = standby;
+    engine_.engine_status.buffer_waiting = true;
+    const json::value status = call("engine.status").at("result");
+    EXPECT_EQ(status.at("target"), json::parse(R"({"kind": "standby"})"));
+    EXPECT_TRUE(status.at("buffer_waiting").as_bool());
+    engine_.failure = EngineError{EngineErrc::in_standby, "waiting"};
+    EXPECT_EQ(call("buffer.save").at("error").at("code"), 16003);
+    EXPECT_EQ(call("recording.start").at("error").at("code"), 16003);
+    engine_.failure = EngineError{EngineErrc::start_failed, "no encoder"};
+    EXPECT_EQ(call("capture.set_target", R"({"target": null})").at("error").at("code"), 11003);
+    EXPECT_EQ(call("monitor.select", R"({"id": "a"})").at("error").at("code"), 11003);
+}
+
 // guards against: a choice that is lost at the next start, or one that was refused being saved and
 // stopping the engine from starting
 // expected: a switch is remembered; a failure to remember is reported while the switch stands; a
@@ -370,10 +393,14 @@ TEST(TranslatorMonitorTest, RemembersOnlyASwitchThatHappened)
                                                     remembered.push_back(id);
                                                 }};
     const auto select = [&translator](const std::string& params) {
-        std::string reply;
+        // answered from the translator's own thread
+        const auto reply = std::make_shared<std::promise<std::string>>();
+        std::future<std::string> sent = reply->get_future();
         translator.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "monitor.select", "params": )" + params + "}",
-                          [&reply](std::string sent) { reply = std::move(sent); });
-        return json::parse(reply);
+                          [reply](std::string text) { reply->set_value(std::move(text)); });
+        const bool answered = sent.wait_for(std::chrono::seconds{5}) == std::future_status::ready;
+        EXPECT_TRUE(answered) << params;
+        return answered ? json::parse(sent.get()) : json::value{};
     };
 
     EXPECT_EQ(select(R"({"id": "b"})").at("result"), json::parse(R"({"saved": true})"));

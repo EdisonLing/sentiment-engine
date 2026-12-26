@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -29,13 +30,18 @@ TEST(ConsoleEngineListenerTest, PrintsOneLinePerEvent)
     listener.on_clip_save_failed(SaveFailure::timed_out);
     listener.on_buffer_stopped(StopReason::encoder_failed);
     listener.on_recording_stopped(RecordingInfo{"C:\\Rec\\b.mp4", 125400ms}, StopReason::requested);
+    listener.on_capture_target_changed(
+        sentiment::core::CaptureTarget{.kind = sentiment::core::CaptureTarget::Kind::standby});
+    listener.on_capture_target_changed(std::nullopt);
 
     EXPECT_EQ(out.str(),
               "clip saved: C:\\Clips\\a.mp4 (30.5 s)\n"
               "clip not saved: the clip couldn't be written\n"
               "clip not saved: the save took too long\n"
               "replay buffer stopped: the encoder failed\n"
-              "recording stopped: C:\\Rec\\b.mp4 (125.4 s), stopped as asked\n");
+              "recording stopped: C:\\Rec\\b.mp4 (125.4 s), stopped as asked\n"
+              "in standby: waiting for something to capture\n"
+              "standby ended\n");
 }
 
 TEST(ConsoleEngineListenerTest, SaysSomethingForEveryStopReason)

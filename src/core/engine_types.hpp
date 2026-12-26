@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,28 @@ enum class OutputState {
     active,
     // a stop was requested and the output is writing its last frames
     stopping,
+};
+
+// what to capture in place of the monitor: a program's window, or nothing at all
+struct CaptureTarget {
+    enum class Kind {
+        // a game: captured until its program ends, also in the windows it opens later
+        game,
+        // any window: captured until it closes
+        window,
+        // waiting for something to capture: no picture, no sound at all, not even the microphone's,
+        // and no output runs. the other fields are unused
+        standby,
+    };
+    Kind kind = Kind::window;
+    // what clips are named after; empty to name them after the program that is seen
+    std::string name;
+    // the program the window belongs to
+    std::uint32_t process_id = 0;
+    // the window's handle (HWND)
+    std::uint64_t window = 0;
+
+    bool operator==(const CaptureTarget&) const = default;
 };
 
 // snapshot of what the engine is doing
@@ -35,6 +58,10 @@ struct EngineStatus {
     // Windows's default device stands in for a chosen one that wasn't there
     bool desktop_audio_stand_in = false;
     bool microphone_stand_in = false;
+    // what is captured in place of the monitor; empty for the monitor
+    std::optional<CaptureTarget> target{};
+    // in standby: the replay buffer is armed once that ends
+    bool buffer_waiting = false;
 };
 
 // the two sources of sound in a recording
@@ -76,25 +103,6 @@ struct Monitor {
     bool captured = false;
 
     bool operator==(const Monitor&) const = default;
-};
-
-// a program's window to capture in place of the monitor
-struct CaptureTarget {
-    enum class Kind {
-        // a game: captured until its program ends, also in the windows it opens later
-        game,
-        // any window: captured until it closes
-        window,
-    };
-    Kind kind = Kind::window;
-    // what clips are named after; empty to name them after the program that is seen
-    std::string name;
-    // the program the window belongs to
-    std::uint32_t process_id = 0;
-    // the window's handle (HWND)
-    std::uint64_t window = 0;
-
-    bool operator==(const CaptureTarget&) const = default;
 };
 
 // a replay clip written to disk

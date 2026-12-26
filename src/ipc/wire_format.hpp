@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -30,6 +31,9 @@ std::string_view output_state_name(core::OutputState state);
 
 // the name of a kind of audio: "desktop" or "microphone"
 std::string_view audio_kind_name(core::AudioKind kind);
+
+// what is captured in place of the monitor, null for the monitor itself
+boost::json::value capture_target_json(const std::optional<core::CaptureTarget>& target);
 
 // a time as ISO 8601 text in UTC, to the second: "2026-12-23T22:37:40Z"
 std::string time_text(std::chrono::system_clock::time_point time);

@@ -34,8 +34,11 @@ public:
     TargetCapture(const TargetCapture&) = delete;
     TargetCapture& operator=(const TargetCapture&) = delete;
 
-    // captures this target from now on, or the chosen monitor again
+    // captures this target from now on, or the chosen monitor again, or nothing in standby
     void capture(const std::optional<core::CaptureTarget>& target) override;
+
+    // the target as it was given, also when a game has another window by now
+    std::optional<core::CaptureTarget> target() const override;
 
     // the name the target came with, empty when none is captured
     std::string name() const override;
@@ -55,6 +58,9 @@ private:
         std::optional<View> shown;
     };
 
+    // captures nothing; the lock must be held
+    void enter_standby();
+
     // the thread's loop: looks at the target while there is one
     void run(std::stop_token stop);
 
@@ -69,6 +75,8 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     std::optional<Watched> watched_;
+    // nothing is captured, and there is no target to watch
+    bool standby_ = false;
     // last, so it ends before what it uses goes
     std::jthread thread_;
 };

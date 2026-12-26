@@ -46,14 +46,16 @@ inline constexpr int kUnknownAudioDevice = 14001;
 inline constexpr int kAudioNotSwitchable = 14002;
 inline constexpr int kSettingsUnusable = 15001;
 inline constexpr int kUnknownWindow = 16001;
+inline constexpr int kInStandby = 16003;
 
 // how many clips clip.list returns when it isn't told, and at most
 inline constexpr std::int64_t kDefaultClipLimit = 100;
 inline constexpr std::int64_t kMaxClipLimit = 500;
 
 // turns client messages into engine calls and replies. commands that can take long (starting an
-// output, applying settings, listing clips) run one at a time on a thread of its own and reply when they are done, so handle()
-// always returns quickly and other commands are answered meanwhile
+// output, changing what is captured, applying settings, listing clips) run one at a time on a thread
+// of its own and reply when they are done, so handle() always returns quickly and other commands are
+// answered meanwhile
 class Translator {
 public:
     // registers every engine command with the dispatcher; the engine must outlive the translator.
@@ -86,6 +88,11 @@ private:
     // ahead of the events it causes. starting, if given, counts the calls accepted and not done
     void add_start(std::string method, CommandHandler handler, std::atomic<int>* starting = nullptr);
 
+    // registers a command that changes what is captured. it runs on the thread, as ending standby
+    // starts the buffer, and in turn with the others, so the last one asked for wins. its reply goes
+    // out ahead of the events it causes
+    void add_switch(std::string method, CommandHandler handler);
+
     // queues work for the thread; its stop token says when to give up
     void run_later(std::function<void(std::stop_token)> work);
 
@@ -115,7 +122,7 @@ private:
     // monitor.select: captures another monitor and remembers it
     boost::json::value handle_monitor_select(const boost::json::value& params);
 
-    // capture.set_target: captures a window, or a monitor, until something else is set
+    // capture.set_target: captures a window, a monitor or nothing (standby), until something else is set
     boost::json::value handle_capture_set_target(const boost::json::value& params);
 
     // audio.list: the devices of one kind

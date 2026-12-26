@@ -62,6 +62,13 @@ void ConsoleEngineListener::on_monitor_changed(const std::string& id)
     print("capturing monitor " + id);
 }
 
+// only standby is told, so any other target is its end
+void ConsoleEngineListener::on_capture_target_changed(const std::optional<core::CaptureTarget>& target)
+{
+    const bool standby = target && target->kind == core::CaptureTarget::Kind::standby;
+    print(standby ? "in standby: waiting for something to capture" : "standby ended");
+}
+
 // none is said as such, since its id is empty
 void ConsoleEngineListener::on_audio_device_changed(core::AudioKind kind, const std::string& id)
 {
