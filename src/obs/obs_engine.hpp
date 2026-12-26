@@ -4,6 +4,7 @@
 
 #include "core/engine.hpp"
 #include "obs/clip_save_lifecycle.hpp"
+#include "obs/encoder_load.hpp"
 #include "obs/event_thread.hpp"
 #include "obs/file_finisher.hpp"
 #include "obs/output.hpp"
@@ -35,6 +36,8 @@ struct ObsEngineSettings {
     std::filesystem::path recordings_directory;
     // where the replay output writes clips, for listing them; none are listed while it is empty
     std::filesystem::path clip_directory;
+    // how often the video encoder's frame counts are checked while an output runs (see EncoderLoad)
+    std::chrono::milliseconds encoder_check_interval{1000};
 };
 
 // the engine interface on libobs: the rules for the replay buffer, clip saves and recordings (see
@@ -198,6 +201,13 @@ private:
     template <typename OutputT>
     bool other_output_idle(const Slot<OutputT>& slot) const;
 
+    // under the lock: starts checking the encoder's frame counts, unless that is being done already
+    void watch_encoder();
+
+    // checks the counts, reports a change and sets the next check while an output runs, on the event
+    // thread
+    void on_encoder_check();
+
     // the stopped event of the replay output of that run, on the event thread
     void on_buffer_output_stopped(std::uint64_t generation, int code);
 
@@ -247,6 +257,9 @@ private:
     bool buffer_waiting_ = false;
     ClipSaveLifecycle save_;
     std::optional<EventThread::TimerId> save_timer_;
+    EncoderLoad encoder_load_;
+    // whether a check of the encoder is set
+    bool watching_encoder_ = false;
     // the file and start time of the recording that is running or stopping
     std::filesystem::path recording_path_;
     Clock::time_point recording_started_;

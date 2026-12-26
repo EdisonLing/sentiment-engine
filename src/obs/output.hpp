@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/engine_types.hpp"
+#include "obs/encoder_load.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -159,6 +160,9 @@ struct OutputFactories {
     // the name of the app that is being recorded, which clips are named after; empty text if there
     // is none. must be quick, as a save waits for it. the function is empty if apps can't be told
     std::function<std::string()> visible_app;
+    // the frame counts of the video encoder now. called only while an output runs, with the engine's
+    // lock held, so it must not block. empty if there is no video to count
+    std::function<FrameCounts()> frame_counts;
 };
 
 } // namespace sentiment::obs

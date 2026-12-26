@@ -271,6 +271,7 @@ add_library(sentiment-obs STATIC
     src/obs/clip_save_lifecycle.cpp
     src/obs/desktop_sound_source.cpp
     src/obs/encoder_choice.cpp
+    src/obs/encoder_load.cpp
     src/obs/monitor_choice.cpp
     src/obs/monitor_size.cpp
     src/obs/encoder_set.cpp
