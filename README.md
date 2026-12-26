@@ -37,7 +37,7 @@ not done yet:
 - [ ] later: per-app audio
 - [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
 - [ ] an output size that follows the monitor
-- [ ] benchmarks of capture limits (4K, high frame rates)
+- [ ] benchmarks of capture limits (4K, high frame rates): [the tool](docs/development/performance.md#4k-and-high-frame-rates) is there, the numbers aren't
 - [ ] Linux and macOS
 
 ## Architecture

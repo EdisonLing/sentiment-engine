@@ -322,6 +322,11 @@ target_link_libraries(sentiment-ctl PRIVATE sentiment-control)
 
 sentiment_use_obs_runtime(sentiment-ctl)
 
+# a tool of this repository, which the analysis checks too
+if(SENTIMENT_BUILD_TESTS OR SENTIMENT_ANALYZE)
+    add_subdirectory(benchmarks)
+endif()
+
 if(SENTIMENT_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
