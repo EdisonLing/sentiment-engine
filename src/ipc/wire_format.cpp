@@ -46,6 +46,8 @@ std::string_view save_failure_name(core::SaveFailure failure)
         return "write_failed";
     case core::SaveFailure::timed_out:
         return "timed_out";
+    case core::SaveFailure::encoder_behind:
+        return "encoder_behind";
     }
     return "write_failed";
 }

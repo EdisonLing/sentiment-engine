@@ -62,6 +62,8 @@ struct EngineStatus {
     std::optional<CaptureTarget> target{};
     // in standby: the replay buffer is armed once that ends
     bool buffer_waiting = false;
+    // the video encoder has been too slow for the size and frame rate for a while
+    bool encoder_behind = false;
 };
 
 // the two sources of sound in a recording
@@ -170,6 +172,8 @@ enum class SaveFailure {
     write_failed,
     // the save didn't finish in time and was abandoned
     timed_out,
+    // the same, because the video encoder is too slow for the size and frame rate
+    encoder_behind,
 };
 
 } // namespace sentiment::core
