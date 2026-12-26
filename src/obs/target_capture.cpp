@@ -130,9 +130,10 @@ void TargetCapture::run(std::stop_token stop)
         if (stop.stop_requested() || !watched_) {
             continue;
         }
+        Watched& watched = *watched_;
         try {
-            if (!look(*watched_)) {
-                blog(LOG_INFO, "%s has closed: capturing the monitor again", watched_->target.name.c_str());
+            if (!look(watched)) {
+                blog(LOG_INFO, "%s has closed: capturing the monitor again", watched.target.name.c_str());
                 watched_.reset();
                 pipeline_->sources.set_picture({});
             }
