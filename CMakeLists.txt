@@ -150,6 +150,7 @@ add_library(sentiment-app STATIC
     src/app/clip_sound_listener.cpp
     src/app/console_listener.cpp
     src/app/settings_applier.cpp
+    src/app/size_change_watch.cpp
 )
 
 target_include_directories(sentiment-app PUBLIC src)
@@ -271,6 +272,7 @@ add_library(sentiment-obs STATIC
     src/obs/desktop_sound_source.cpp
     src/obs/encoder_choice.cpp
     src/obs/monitor_choice.cpp
+    src/obs/monitor_size.cpp
     src/obs/encoder_set.cpp
     src/obs/file_finisher.cpp
     src/obs/event_thread.cpp
