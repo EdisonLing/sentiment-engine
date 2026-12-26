@@ -15,7 +15,7 @@ cmake --build --preset release
 build\rundir\Release\bin\64bit\sentiment-capture-benchmark.exe
 ```
 
-- exit Sentiment first: it does nothing while an engine runs (exit code 3), and no engine can start until it ends. the PC must be unlocked
+- exit Sentiment first: it does nothing while an engine runs (exit code 3), and no engine can start until it ends. the PC must be unlocked and its screen on: with the screen off everything captured is black, so it stops
 - it covers the main monitor with slowly moving stripes, as a screen where nothing moves is hardly captured, and every run then captures the same. `--screen-as-is` leaves them out, to measure with a game. clicks on them do nothing
 - `--pictures 1920x1080@60,3840x2160@120` and `--buffer-seconds 30` choose what is measured. the default takes about 6 minutes: up to 4K at 240 frames a second, with a 30 second buffer. hold Esc to stop
 - it captures and plays no sound, reads no settings, and keeps its clips in a temporary folder it deletes

@@ -13,6 +13,8 @@
 
 #include <windows.h>
 
+#include <powrprof.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -25,6 +27,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -100,6 +103,41 @@ bool desktop_is_unlocked()
     ::CloseDesktop(desktop);
     return true;
 }
+
+// keeps the state of the screens that Windows reports, as it was turned to last
+ULONG CALLBACK on_display_state(void* context, ULONG event, void* setting)
+{
+    if (event == PBT_POWERSETTINGCHANGE) {
+        const auto* change = static_cast<const POWERBROADCAST_SETTING*>(setting);
+        auto& off = *static_cast<std::atomic<bool>*>(context);
+        off = change->DataLength > 0 && change->Data[0] == PowerMonitorOff;
+    }
+    return ERROR_SUCCESS;
+}
+
+// notices when Windows turns the screens off to save power. a capture is black then, and the numbers
+// look better than they are
+class DisplayWatch {
+public:
+    // Windows reports the state of now right after this
+    DisplayWatch()
+    {
+        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS parameters{&on_display_state, &off_};
+        ::PowerSettingRegisterNotification(&GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_CALLBACK, &parameters, &handle_);
+        std::this_thread::sleep_for(200ms);
+    }
+
+    ~DisplayWatch() { ::PowerSettingUnregisterNotification(handle_); }
+
+    DisplayWatch(const DisplayWatch&) = delete;
+    DisplayWatch& operator=(const DisplayWatch&) = delete;
+
+    bool off() const { return off_; }
+
+private:
+    std::atomic<bool> off_ = false;
+    HPOWERNOTIFY handle_ = nullptr;
+};
 
 // the main monitor, if there is one
 std::optional<MonitorInfo> primary_monitor()
@@ -200,6 +238,11 @@ int run_benchmark(const Options& options)
         std::cerr << "the PC is locked, so there is nothing to capture (nothing was measured)" << std::endl;
         return 1;
     }
+    const DisplayWatch display;
+    if (display.off()) {
+        std::cerr << "the screen is off, so there is nothing to capture (nothing was measured)" << std::endl;
+        return 1;
+    }
     const std::optional<MonitorInfo> monitor = primary_monitor();
     if (!monitor) {
         std::cerr << "there is no monitor to capture (nothing was measured)" << std::endl;
@@ -223,6 +266,10 @@ int run_benchmark(const Options& options)
             const std::optional<Measurement> measured = measure_in_own_process(picture, options, *monitor, folder);
             if (!measured) {
                 std::cout << "stopped" << std::endl;
+                break;
+            }
+            if (display.off()) {
+                std::cout << "stopped: the screen went off, so this one doesn't count" << std::endl;
                 break;
             }
             measurements.push_back(*measured);

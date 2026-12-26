@@ -20,7 +20,7 @@ add_executable(sentiment-capture-benchmark
 )
 
 target_link_libraries(sentiment-capture-benchmark PRIVATE
-    sentiment-benchmark sentiment-obs sentiment-platform OBS::libobs d3d11 dxgi pdh user32)
+    sentiment-benchmark sentiment-obs sentiment-platform OBS::libobs d3d11 dxgi pdh powrprof user32)
 
 target_compile_definitions(sentiment-capture-benchmark PRIVATE
     UNICODE WIN32_LEAN_AND_MEAN NOMINMAX $<$<CONFIG:Debug>:SENTIMENT_DEV_BUILD>)
