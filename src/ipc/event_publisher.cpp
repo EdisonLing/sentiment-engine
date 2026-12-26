@@ -86,6 +86,12 @@ void EventPublisher::on_monitor_changed(const std::string& id)
     publish(notification("monitor.changed", {{"id", id}}));
 }
 
+// the target as engine.status shows it
+void EventPublisher::on_capture_target_changed(const std::optional<core::CaptureTarget>& target)
+{
+    publish(notification("capture.target_changed", {{"target", capture_target_json(target)}}));
+}
+
 // the kind by name and the id now captured
 void EventPublisher::on_audio_device_changed(core::AudioKind kind, const std::string& id)
 {

@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,9 @@ public:
 
     // monitor.changed
     void on_monitor_changed(const std::string& id) override;
+
+    // capture.target_changed
+    void on_capture_target_changed(const std::optional<core::CaptureTarget>& target) override;
 
     // audio.changed
     void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;

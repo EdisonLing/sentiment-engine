@@ -29,9 +29,11 @@ TEST(EventFanOutTest, PassesEveryEventToEveryListener)
     RecordingListener first;
     RecordingListener second;
     EventFanOut fan_out{{&first, &second}};
+    const sentiment::core::CaptureTarget standby{.kind = sentiment::core::CaptureTarget::Kind::standby};
 
     fan_out.on_buffer_armed();
     fan_out.on_recording_started({"r.mp4", 0ms});
+    fan_out.on_capture_target_changed(standby);
     fan_out.on_audio_device_changed(sentiment::core::AudioKind::microphone, "mic");
     fan_out.on_clip_save_started();
     fan_out.on_clip_saved({"clip.mp4", 5000ms});
@@ -52,6 +54,8 @@ TEST(EventFanOutTest, PassesEveryEventToEveryListener)
         EXPECT_EQ(listener->recordings()[0].first.path, "r.mp4");
         EXPECT_EQ(listener->recordings()[0].second, StopReason::unknown);
         EXPECT_NE(std::ranges::count(listener->order(), "clip.saving"), 0);
+        ASSERT_EQ(listener->target_changes().size(), 1u);
+        EXPECT_EQ(listener->target_changes()[0], standby);
         ASSERT_EQ(listener->audio_changes().size(), 1u);
         EXPECT_EQ(listener->audio_changes()[0].second, "mic");
     }

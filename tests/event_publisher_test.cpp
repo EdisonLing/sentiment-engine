@@ -166,3 +166,17 @@ TEST_F(EventPublisherTest, SendsTheMonitorThatIsNowCaptured)
     publisher_.on_monitor_changed("a");
     EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "monitor.changed", "params": {"id": "a"}})"));
 }
+
+TEST_F(EventPublisherTest, SendsThatStandbyBeganAndWhatEndedIt)
+{
+    using sentiment::core::CaptureTarget;
+    publisher_.on_capture_target_changed(CaptureTarget{.kind = CaptureTarget::Kind::standby});
+    EXPECT_EQ(sent(0).at("method"), "capture.target_changed");
+    EXPECT_EQ(sent(0).at("params"), json::parse(R"({"target": {"kind": "standby"}})"));
+    publisher_.on_capture_target_changed(
+        CaptureTarget{CaptureTarget::Kind::game, "Hades II", 4000000000u, 18446744073709551615ull});
+    EXPECT_EQ(sent(1).at("params"), json::parse(R"({"target": {"kind": "game", "name": "Hades II", "pid": 4000000000,
+        "window": "18446744073709551615"}})"));
+    publisher_.on_capture_target_changed(std::nullopt);
+    EXPECT_EQ(sent(2).at("params"), json::parse(R"({"target": null})"));
+}

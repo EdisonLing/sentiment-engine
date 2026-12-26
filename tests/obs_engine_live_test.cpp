@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -745,4 +746,44 @@ TEST(ObsEngineLiveTest, ExtractsTheAudioWhenTheMonitorIsMissing)
         EXPECT_FALSE(std::filesystem::exists(media.replace_extension(".mp4")));
     }
     EXPECT_GT(listener.clips()[0].duration, 2s);
+}
+
+// guards against: standby that leaves the real buffer running, a buffer that doesn't come back after it,
+// and a clip that still has footage from before it
+// expected: the buffer is stopped in standby and a save is refused; capturing the monitor again arms
+// it, and a clip saved then is no longer than the time since
+// how: record for longer than the clip may be, go to standby and back, and save after 3 s
+TEST(ObsEngineLiveTest, RecordsNothingInStandbyAndStartsAfresh)
+{
+    using sentiment::core::CaptureTarget;
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
+    ObsContext context{VideoSettings{1280, 720, 30}};
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(context, settings)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+    std::this_thread::sleep_for(6s);
+
+    engine.set_capture_target(CaptureTarget{.kind = CaptureTarget::Kind::standby});
+    EXPECT_EQ(engine.status().buffer, OutputState::stopped);
+    EXPECT_TRUE(engine.status().buffer_waiting);
+    try {
+        engine.save_clip();
+        ADD_FAILURE() << "the save was accepted";
+    } catch (const sentiment::core::EngineError& error) {
+        EXPECT_EQ(error.code(), sentiment::core::EngineErrc::in_standby);
+    }
+
+    engine.set_capture_target(std::nullopt);
+    EXPECT_EQ(engine.status().buffer, OutputState::active);
+    EXPECT_FALSE(engine.status().buffer_waiting);
+    std::this_thread::sleep_for(3s);
+    engine.save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener.clips().empty() || !listener.save_failures().empty(); }));
+    ASSERT_EQ(listener.clips().size(), 1u);
+    EXPECT_TRUE(looks_like_mp4(listener.clips()[0].path));
+    EXPECT_GT(listener.clips()[0].duration, 1s);
+    EXPECT_LT(listener.clips()[0].duration, 6s);
 }

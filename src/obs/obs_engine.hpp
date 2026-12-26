@@ -102,6 +102,19 @@ public:
     void set_listener(core::EngineListener* listener) override;
 
 private:
+    // whether nothing may be recorded. takes the lock
+    bool in_standby() const;
+
+    // captures nothing and stops both outputs; the target lock must be held
+    void enter_standby();
+
+    // allows outputs again and arms the buffer if it is wanted, once the capture shows something; the
+    // target lock must be held
+    void end_standby();
+
+    // reports what is captured in place of the monitor now, from the event thread
+    void report_target();
+
     // one output and the bookkeeping around it. the lifecycle reports a start in progress as
     // stopped, so the engine keeps its own flag for it
     template <typename OutputT>
@@ -217,6 +230,9 @@ private:
     OutputFactories factories_;
     ObsEngineSettings settings_;
 
+    // held while what is captured is changed, so standby begins and ends as a whole. taken before mutex_
+    std::mutex target_mutex_;
+
     // guards the settings, the slots, the save lifecycle and the timers; libobs is never called with it held
     // when the call may block (starting), and signals never take it (they post to the event thread)
     mutable std::mutex mutex_;
@@ -226,6 +242,9 @@ private:
     Slot<RecordingOutput> recording_;
     // a change is being made that no output may run during; starting waits for it
     bool changing_ = false;
+    // nothing may start, and whether the buffer is armed when that ends
+    bool standby_ = false;
+    bool buffer_waiting_ = false;
     ClipSaveLifecycle save_;
     std::optional<EventThread::TimerId> save_timer_;
     // the file and start time of the recording that is running or stopping

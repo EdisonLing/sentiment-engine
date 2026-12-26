@@ -199,6 +199,49 @@ TEST(TargetCaptureLiveTest, FollowsAGameFromItsFirstWindowToItsEnd)
     EXPECT_TRUE(Picture::wait_for([&] { return !capture.picture.is_only(sentiment::test::kNextWindowLuma); }));
 }
 
+// guards against: a picture or sound that is still captured in standby, a refused window that ends it,
+// and a capture that doesn't come back
+// expected: black everywhere and no source on either sound's channel, also after a window that is gone
+// was asked for; then the window alone with both sounds, and after standby again the monitor
+// how: go to standby from a window and back, and look at the frames and at libobs's channels
+TEST(TargetCaptureLiveTest, CapturesNothingInStandby)
+{
+    SKIP_WITHOUT_INTERACTIVE_DESKTOP();
+    const auto has_sound = [](std::uint32_t channel) {
+        obs_source_t* source = obs_get_output_source(channel);
+        obs_source_release(source);
+        return source != nullptr;
+    };
+    const CaptureTarget standby{.kind = CaptureTarget::Kind::standby};
+    Capture capture;
+    auto& windows = *capture.factories.windows;
+    const WindowProgram program;
+    windows.capture(program.target(CaptureTarget::Kind::game));
+    ASSERT_TRUE(capture.picture.shows_only(sentiment::test::kFirstWindowLuma));
+
+    windows.capture(standby);
+    EXPECT_EQ(windows.target(), standby);
+    EXPECT_TRUE(capture.picture.shows_only(kBlack));
+    EXPECT_FALSE(has_sound(1));
+    EXPECT_FALSE(has_sound(2));
+    EXPECT_THROW(windows.capture(CaptureTarget{.kind = CaptureTarget::Kind::game, .window = 1}), EngineError);
+    EXPECT_EQ(windows.target(), standby);
+    EXPECT_TRUE(capture.picture.stays_black_at_the_edge(500ms));
+    EXPECT_FALSE(has_sound(2));
+
+    windows.capture(program.target(CaptureTarget::Kind::game));
+    EXPECT_TRUE(capture.picture.shows_only(sentiment::test::kFirstWindowLuma));
+    EXPECT_TRUE(has_sound(1));
+    EXPECT_TRUE(has_sound(2));
+
+    windows.capture(standby);
+    ASSERT_TRUE(capture.picture.shows_only(kBlack));
+    windows.capture(std::nullopt);
+    EXPECT_EQ(windows.target(), std::nullopt);
+    EXPECT_TRUE(Picture::wait_for([&] { return !capture.picture.is_only(kBlack); }));
+    EXPECT_TRUE(has_sound(1));
+}
+
 // a window target is that one window: another of the same program isn't what was asked for
 TEST(TargetCaptureLiveTest, LetsGoOfAWindowWhenItCloses)
 {

@@ -5,6 +5,7 @@ what changed for users and client authors in each version. versions are `major.m
 
 ### Added
 - `capture.set_target` captures one game or window in place of the monitor, so clips don't show the desktop or other windows. the monitor comes back when the game or window closes, and switching keeps the footage in the buffer. nothing is loaded into the game ([protocol](docs/protocol.md#captureset_target))
+- standby: the engine records nothing and lets go of the screen, sound and microphone until there is something to capture, then arms the replay buffer again (`capture.set_target` with `{"kind": "standby"}`, `capture.target_changed`, `target` and `buffer_waiting` in `engine.status`)
 - settings can be changed without restarting the engine: `settings.apply` (`sentiment-ctl apply-settings`) reads the settings file again and uses what changed, and `settings.applied` tells every client. size, frame rate, clip length, audio tracks and encoders make the replay buffer start over, which drops its footage, and wait for a recording to end ([which settings](docs/configuration.md#changing-settings-while-the-engine-runs))
 - `clip.list`, which lists the clips in the clip folder with their path, length and date (`sentiment-ctl clips`)
 - the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it

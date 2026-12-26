@@ -110,9 +110,13 @@ class WindowCapture {
 public:
     virtual ~WindowCapture() = default;
 
-    // captures this target from now on, until it is gone; empty for the monitor again. throws
-    // core::EngineError with unknown_window
+    // captures this target from now on, until it is gone; empty for the monitor again. standby lets
+    // go of the picture and of both sounds. throws core::EngineError with unknown_window, and then
+    // nothing changes
     virtual void capture(const std::optional<core::CaptureTarget>& target) = 0;
+
+    // what is captured in place of the monitor; empty when it is the monitor
+    virtual std::optional<core::CaptureTarget> target() const = 0;
 
     // the name the captured target came with; empty when there is none
     virtual std::string name() const = 0;

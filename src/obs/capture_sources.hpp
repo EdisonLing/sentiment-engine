@@ -61,8 +61,8 @@ struct CaptureSettings {
     bool exclude_own_sound = false;
 };
 
-// what the picture shows: a window, a monitor, or the window over the monitor. the chosen monitor
-// alone if nothing is set
+// what the picture shows: a window, a monitor, the window over the monitor, or neither, which is
+// black. the chosen monitor alone if nothing is set
 struct CapturedPicture {
     // the window to capture, 0 for none
     platform::WindowHandle window = 0;
@@ -146,6 +146,11 @@ public:
     // the choice. the id must be one that is there, "default" or empty
     bool select_audio_device(core::AudioKind kind, const std::string& id);
 
+    // lets go of both sounds, or captures the chosen devices again, while libobs keeps running. the
+    // devices stay the choice, and can be changed meanwhile. throws std::runtime_error if libobs
+    // can't create a source, and then nothing is captured
+    void set_sound(bool on);
+
     // turns the microphone's noise reduction on or off while libobs keeps running. throws
     // std::runtime_error if libobs can't create the filter
     void set_noise_reduction(bool on);
@@ -210,6 +215,8 @@ private:
     Audio microphone_;
     bool microphone_noise_reduction_ = false;
     bool exclude_own_sound_ = false;
+    // neither sound is captured while this is off, whatever is chosen
+    bool sound_on_ = true;
 };
 
 } // namespace sentiment::obs

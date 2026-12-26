@@ -6,6 +6,7 @@
 
 #include <iosfwd>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace sentiment::app {
@@ -19,6 +20,9 @@ public:
 
     // "capturing monitor <id>"
     void on_monitor_changed(const std::string& id) override;
+
+    // "in standby: waiting for something to capture" or "standby ended"
+    void on_capture_target_changed(const std::optional<core::CaptureTarget>& target) override;
 
     // "capturing <kind> from <device>", or "<kind> off"
     void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;

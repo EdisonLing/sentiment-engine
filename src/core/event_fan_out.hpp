@@ -4,6 +4,7 @@
 
 #include "core/engine_listener.hpp"
 
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -41,6 +42,14 @@ public:
     {
         for (EngineListener* listener : listeners_) {
             listener->on_monitor_changed(id);
+        }
+    }
+
+    // passes the target on
+    void on_capture_target_changed(const std::optional<CaptureTarget>& target) override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_capture_target_changed(target);
         }
     }
 

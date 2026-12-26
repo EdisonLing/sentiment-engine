@@ -4,6 +4,7 @@
 
 #include "core/engine_types.hpp"
 
+#include <optional>
 #include <string>
 
 namespace sentiment::core {
@@ -25,6 +26,10 @@ public:
 
     // another monitor is captured from now on
     virtual void on_monitor_changed(const std::string& /*id*/) {}
+
+    // standby began, or ended with this target (empty for the monitor). other changes of the target
+    // aren't told
+    virtual void on_capture_target_changed(const std::optional<CaptureTarget>& /*target*/) {}
 
     // another audio device (or the default, or none) is captured from now on
     virtual void on_audio_device_changed(AudioKind /*kind*/, const std::string& /*id*/) {}

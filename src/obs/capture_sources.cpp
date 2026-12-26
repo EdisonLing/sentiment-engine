@@ -287,7 +287,7 @@ void CaptureSources::point_audio(core::AudioKind kind, const std::string& id)
     const bool desktop = kind == core::AudioKind::desktop;
     const std::uint32_t channel = desktop ? kDesktopAudioChannel : kMicrophoneChannel;
     Audio& state = audio(kind);
-    if (id == core::kNoAudioDevice) {
+    if (id == core::kNoAudioDevice || !sound_on_) {
         obs_set_output_source(channel, nullptr);
         state.source.reset();
     } else if (state.source && std::string_view{obs_source_get_id(state.source.get())} == audio_source_type(kind, id)) {
@@ -326,6 +326,28 @@ bool CaptureSources::select_audio_device(core::AudioKind kind, const std::string
     }
     point_audio(kind, id);
     return true;
+}
+
+// pointing at the same id creates the source, or lets it go
+void CaptureSources::set_sound(bool on)
+{
+    const std::lock_guard lock{audio_mutex_};
+    if (on == sound_on_) {
+        return;
+    }
+    const auto point_both = [this] {
+        for (const core::AudioKind kind : {core::AudioKind::desktop, core::AudioKind::microphone}) {
+            point_audio(kind, audio(kind).device_id);
+        }
+    };
+    sound_on_ = on;
+    try {
+        point_both();
+    } catch (...) {
+        sound_on_ = false;
+        point_both();
+        throw;
+    }
 }
 
 // a microphone that is off gets the filter when it is turned on

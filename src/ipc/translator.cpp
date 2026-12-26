@@ -59,6 +59,9 @@ boost::json::value run_engine_call(int start_failed_code, Call&& call)
         case core::EngineErrc::unknown_window:
             code = kUnknownWindow;
             break;
+        case core::EngineErrc::in_standby:
+            code = kInStandby;
+            break;
         case core::EngineErrc::unknown_audio_device:
             code = kUnknownAudioDevice;
             break;
@@ -153,10 +156,10 @@ Translator::Translator(core::Engine& engine, std::function<void()> request_shutd
     dispatcher_.add("monitor.list", [this](const boost::json::value& params) {
         return handle_monitor_list(params);
     });
-    dispatcher_.add("monitor.select", [this](const boost::json::value& params) {
+    add_switch("monitor.select", [this](const boost::json::value& params) {
         return handle_monitor_select(params);
     });
-    dispatcher_.add("capture.set_target", [this](const boost::json::value& params) {
+    add_switch("capture.set_target", [this](const boost::json::value& params) {
         return handle_capture_set_target(params);
     });
     dispatcher_.add("audio.list", [this](const boost::json::value& params) {
@@ -218,6 +221,24 @@ void Translator::add_start(std::string method, CommandHandler handler, std::atom
                                                     }};
                 return handler(params);
             });
+            if (events_ != nullptr) {
+                events_->release();
+            }
+        });
+    });
+}
+
+// every event waits, as standby stops outputs too
+void Translator::add_switch(std::string method, CommandHandler handler)
+{
+    dispatcher_.add_async(std::move(method), [this, handler = std::move(handler)](const boost::json::value& params,
+                                                                                  Responder responder) {
+        refuse_while_shutting_down();
+        run_later([this, handler, params, responder](std::stop_token) {
+            if (events_ != nullptr) {
+                events_->hold();
+            }
+            responder.answer([&] { return handler(params); });
             if (events_ != nullptr) {
                 events_->release();
             }
@@ -315,7 +336,9 @@ boost::json::value Translator::handle_status(const boost::json::value& /*params*
                                {"desktop_audio", status.desktop_audio},
                                {"microphone", status.microphone},
                                {"desktop_audio_stand_in", status.desktop_audio_stand_in},
-                               {"microphone_stand_in", status.microphone_stand_in}};
+                               {"microphone_stand_in", status.microphone_stand_in},
+                               {"target", capture_target_json(status.target)},
+                               {"buffer_waiting", status.buffer_waiting}};
     if (!status.monitor.empty()) {
         result["monitor"] = status.monitor;
     }
@@ -346,8 +369,7 @@ boost::json::value Translator::handle_monitor_select(const boost::json::value& p
         throw CommandError{kInvalidParams, "params must be {\"id\": \"<monitor id>\"}"};
     }
     const std::string chosen{id->get_string()};
-    // no output starts here, so the start_failed code is never used
-    run_engine_call(kInternalError, [&] {
+    run_engine_call(kBufferStartFailed, [&] {
         engine_.select_monitor(chosen);
         return boost::json::value{nullptr};
     });
@@ -384,12 +406,14 @@ boost::json::value Translator::handle_capture_set_target(const boost::json::valu
             if (monitor.empty()) {
                 throw CommandError{kInvalidParams, "a screen needs its \"monitor\" id"};
             }
+        } else if (kind == "standby") {
+            window = core::CaptureTarget{.kind = core::CaptureTarget::Kind::standby};
         } else {
-            throw CommandError{kInvalidParams, "\"kind\" must be \"game\", \"window\" or \"screen\""};
+            throw CommandError{kInvalidParams,
+                               "\"kind\" must be \"game\", \"window\", \"screen\" or \"standby\""};
         }
     }
-    // no output starts here, so the start_failed code is never used
-    return run_engine_call(kInternalError, [&] {
+    return run_engine_call(kBufferStartFailed, [&] {
         if (!monitor.empty()) {
             engine_.select_monitor(monitor);
         }
