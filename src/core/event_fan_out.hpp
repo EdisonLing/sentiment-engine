@@ -61,6 +61,14 @@ public:
         }
     }
 
+    // passes the change on
+    void on_encoder_behind_changed(bool behind) override
+    {
+        for (EngineListener* listener : listeners_) {
+            listener->on_encoder_behind_changed(behind);
+        }
+    }
+
     // passes the save on
     void on_clip_save_started() override
     {

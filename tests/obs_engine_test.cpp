@@ -69,6 +69,7 @@ protected:
         settings.save_timeout = 200ms;
         settings.destroy_timeout = 1s;
         settings.recordings_directory = directory_.path();
+        settings.encoder_check_interval = 5ms;
         auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_, recording_), settings);
         engine->set_listener(&listener_);
         return engine;
@@ -439,6 +440,83 @@ TEST_F(ObsEngineTest, GivesUpOnASaveThatNeverFinishes)
     EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::timed_out});
     EXPECT_FALSE(engine_->status().saving_clip);
     EXPECT_TRUE(listener_.clips().empty());
+}
+
+TEST_F(ObsEngineTest, SaysASaveFailedBecauseTheEncoderIsTooSlow)
+{
+    control_->stall = true;
+    control_->skip_frames = true;
+    engine_->arm_buffer();
+    engine_->save_clip();
+
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
+}
+
+// guards against: an overload nobody hears about, one reported over and over, or one that is still
+// reported when the encoder keeps up again
+// expected: one event when it falls behind and one when it recovers, with the status saying the same
+// how: let the stand-in skip frames for far longer than it takes to tell, then stop skipping
+TEST_F(ObsEngineTest, ReportsOnceThatTheEncoderFellBehindAndOnceThatItRecovered)
+{
+    engine_->arm_buffer();
+    control_->skip_frames = true;
+    ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+    EXPECT_TRUE(engine_->status().encoder_behind);
+    const int reads = control_->count_reads;
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
+
+    control_->skip_frames = false;
+    ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_FALSE(engine_->status().encoder_behind);
+}
+
+// guards against: a second output starting checks of its own, so that a spike half as long would count
+// expected: the counts are read once when the first output starts, and not again for the second
+// how: arm and record with an hour between checks, and count the reads
+TEST_F(ObsEngineTest, ASecondOutputSharesTheEncoderChecks)
+{
+    ObsEngineSettings settings;
+    settings.recordings_directory = directory_.path();
+    settings.encoder_check_interval = 1h;
+    auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_, recording_), settings);
+    engine->arm_buffer();
+    engine->start_recording();
+    EXPECT_EQ(control_->count_reads, 1);
+}
+
+// guards against: checking the encoder for nothing while the engine is idle, or an overload that
+// outlives the output it was about
+// expected: no reads without an output; the overload ends with the last output, not with the first of
+// two; a new start checks again
+// how: arm and record with an encoder that skips, stop one after the other, and count the reads
+TEST_F(ObsEngineTest, ChecksTheEncoderOnlyWhileAnOutputRuns)
+{
+    std::this_thread::sleep_for(50ms);
+    EXPECT_EQ(control_->count_reads, 0);
+
+    control_->skip_frames = true;
+    engine_->arm_buffer();
+    engine_->start_recording();
+    ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+    engine_->disarm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
+    const int reads = control_->count_reads;
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 5; }));
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
+
+    engine_->stop_recording();
+    ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_FALSE(engine_->status().encoder_behind);
+    const int reads_after = control_->count_reads;
+    std::this_thread::sleep_for(50ms);
+    EXPECT_EQ(control_->count_reads, reads_after);
+
+    engine_->arm_buffer();
+    EXPECT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 2; }));
 }
 
 // guards against: the engine going away with an armed buffer or a clip still being written, which

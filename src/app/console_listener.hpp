@@ -27,6 +27,9 @@ public:
     // "capturing <kind> from <device>", or "<kind> off"
     void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;
 
+    // "the encoder is too slow for this size and frame rate, ..." or "the encoder keeps up again"
+    void on_encoder_behind_changed(bool behind) override;
+
     // "clip saved: <path> (<seconds> s)"
     void on_clip_saved(const core::ClipInfo& clip) override;
 

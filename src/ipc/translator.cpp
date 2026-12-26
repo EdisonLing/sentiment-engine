@@ -338,7 +338,8 @@ boost::json::value Translator::handle_status(const boost::json::value& /*params*
                                {"desktop_audio_stand_in", status.desktop_audio_stand_in},
                                {"microphone_stand_in", status.microphone_stand_in},
                                {"target", capture_target_json(status.target)},
-                               {"buffer_waiting", status.buffer_waiting}};
+                               {"buffer_waiting", status.buffer_waiting},
+                               {"encoder_behind", status.encoder_behind}};
     if (!status.monitor.empty()) {
         result["monitor"] = status.monitor;
     }
