@@ -2,7 +2,7 @@
 how the tests are built and why. for running and adding tests see [TESTING.md](../../TESTING.md)
 
 ### Layout
-one GoogleTest executable per layer, `sentiment-<layer>-tests`, linking only that layer's library and what its tests call directly, so each layer is proven to build without the layers above it. CTest discovers every test (`gtest_discover_tests`), labels it with its layer for `ctest -L`, and gives it a 30 s timeout so a hang fails instead of blocking
+one GoogleTest executable per layer, `sentiment-<layer>-tests`, linking only that layer's library and what its tests call directly, so each layer is proven to build without the layers above it. CTest discovers every test (`gtest_discover_tests`), labels it with its layer for `ctest -L`, and gives it a 30 s timeout so a hang fails instead of blocking. it asks the programs for their tests when it runs (`DISCOVERY_MODE PRE_TEST`), not right after linking: on a machine busy building, a program can take longer to start than the time CMake gives it, which would fail the build
 
 ```
 tests/
@@ -34,7 +34,7 @@ tests mirror the engine's layers, lowest first:
 
 labels name only the test's own layer, not the layers it builds on: those are listed by hand when running (`-L "ipc|ctl"`), since nothing derives them from the build graph
 
-tests that start libobs are also labeled `live`: they need a GPU, a display and capture devices, so machines without them (CI runners) skip them with `-LE live`. they live in their own executable, built into the libobs runtime folder (`build/rundir/<config>/bin/64bit`, see [BUILDING.md](../../BUILDING.md#dependencies)) since Windows looks for DLLs next to the exe. CTest lists their tests when it runs (`DISCOVERY_MODE PRE_TEST`) instead of right after linking, so a build never depends on loading libobs. they run one at a time (`RUN_SERIAL`): libobs is one per process, and parallel tests would compete for the GPU's encoder sessions. each takes a second or two, mostly libobs starting, and a few seconds more when it records. libobs can be started only once per process (a second start is refused, see `ObsContext`), and CTest runs every test in its own process, so to run one by hand give `--gtest_filter` a single test, never the whole executable
+tests that start libobs are also labeled `live`: they need a GPU, a display and capture devices, so machines without them (CI runners) skip them with `-LE live`. they live in their own executable, built into the libobs runtime folder (`build/rundir/<config>/bin/64bit`, see [BUILDING.md](../../BUILDING.md#dependencies)) since Windows looks for DLLs next to the exe. their tests are listed when CTest runs too, so a build never depends on loading libobs. they run one at a time (`RUN_SERIAL`): libobs is one per process, and parallel tests would compete for the GPU's encoder sessions. each takes a second or two, mostly libobs starting, and a few seconds more when it records. libobs can be started only once per process (a second start is refused, see `ObsContext`), and CTest runs every test in its own process, so to run one by hand give `--gtest_filter` a single test, never the whole executable
 
 ### No dialogs
 `sentiment_add_layer_tests` links every test program with the same `main` (`tests/test_main.cpp`), so a new one needs nothing extra. it turns off the boxes Windows and the C runtime show for a crash, `abort()`, `assert` or a debug runtime check: the test fails at once with the message on stderr instead of waiting for a click until its timeout

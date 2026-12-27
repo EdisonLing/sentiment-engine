@@ -15,8 +15,9 @@ target_compile_definitions(sentiment-test-main PRIVATE WIN32_LEAN_AND_MEAN NOMIN
 #               layer split over several executables
 #   LABELS      labels added to the layer's, e.g. live for tests that need real capture hardware
 #   PROPERTIES  test properties as key value pairs, overriding the defaults (TIMEOUT 30)
-#   OBS_RUNTIME builds into the libobs runtime folder; tests are listed when ctest runs instead
-#               of after linking, since listing them loads libobs
+#   OBS_RUNTIME builds into the libobs runtime folder
+# tests are listed when ctest runs instead of after linking: a machine that is busy building can take
+# long to start a program, and a build shouldn't depend on loading libobs
 function(sentiment_add_layer_tests layer)
     cmake_parse_arguments(PARSE_ARGV 1 arg "OBS_RUNTIME" "NAME" "SOURCES;LIBRARIES;LABELS;PROPERTIES")
     if(arg_UNPARSED_ARGUMENTS)
@@ -34,17 +35,16 @@ function(sentiment_add_layer_tests layer)
 
     target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-    set(discovery_mode POST_BUILD)
     if(arg_OBS_RUNTIME)
         sentiment_use_obs_runtime(${target})
-        set(discovery_mode PRE_TEST)
     endif()
 
     # a list inside PROPERTIES would split into separate key value pairs, so escape it
     set(labels ${layer} ${arg_LABELS})
     string(REPLACE ";" "\;" labels "${labels}")
     gtest_discover_tests(${target}
-        DISCOVERY_MODE ${discovery_mode}
+        DISCOVERY_MODE PRE_TEST
+        DISCOVERY_TIMEOUT 60
         PROPERTIES TIMEOUT 30 LABELS "${labels}" ${arg_PROPERTIES}
     )
 endfunction()
