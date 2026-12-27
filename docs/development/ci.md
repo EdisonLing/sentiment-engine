@@ -6,7 +6,7 @@ what GitHub Actions runs and how a runner gets libobs. for running the same thin
 
 | Job | What it does | Fails when |
 |---|---|---|
-| `libobs` | builds libobs if the cache doesn't have it | the script fails |
+| `libobs` | builds libobs and vcpkg's packages if the cache doesn't have them | the script or a download fails |
 | `test` | Debug build, `ctest --preset debug -LE live` | a test fails |
 | `memory checks` | the same tests in an AddressSanitizer build (`asan` preset) | a test fails or touches memory it shouldn't |
 | `code analysis` | builds the engine with MSVC's `/analyze` and clang-tidy (`analyze` preset) | either finds something |
@@ -24,6 +24,7 @@ a newer push to the same branch cancels the run of the older one
 - libobs takes 30 to 60 minutes to build, so its install folder is cached. the cache's key is the content of `scripts/build-libobs.ps1`: a new OBS release, or any other change to that script, builds it again. GitHub drops a cache nobody used for 7 days, and then the next run builds it again too
 - a branch can use the caches of `main` but not those of another branch, so `main` should have a finished run first
 - it is built in `C:\dev\obs-studio`, the script's default folder
-- the vcpkg cache is saved per runner image, since vcpkg rebuilds its packages when the compiler changes
+- the vcpkg cache is saved per runner image, since vcpkg rebuilds its packages when the compiler changes. the `libobs` job fills it before the other jobs start, so they don't each download and build the packages
+- GitHub never replaces a saved cache: to drop a bad one, delete it on the repository's Actions > Caches page, or change its key
 
 actions are pinned to a commit, with the version in a comment, so a moved tag can't change what runs. only GitHub's own actions are used
