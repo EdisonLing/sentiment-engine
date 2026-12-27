@@ -24,6 +24,7 @@
 #include "obs/obs_engine.hpp"
 #include "platform/filesystem.hpp"
 #include "platform/hotkey.hpp"
+#include "platform/engine_locks.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/monitors.hpp"
 #include "platform/process.hpp"
@@ -59,10 +60,10 @@ namespace {
 
 // dev and release builds use separate names, so a dev engine never collides with an installed one
 #ifdef SENTIMENT_DEV_BUILD
-constexpr std::string_view kInstanceLockName = "Sentiment.Engine.Dev";
+constexpr std::string_view kInstanceLockName = sentiment::platform::kDevEngineLockName;
 constexpr const char* kLogName = "engine-dev";
 #else
-constexpr std::string_view kInstanceLockName = "Sentiment.Engine";
+constexpr std::string_view kInstanceLockName = sentiment::platform::kEngineLockName;
 constexpr const char* kLogName = "engine";
 #endif
 

@@ -36,7 +36,6 @@ the current version is 0.3.0: clipping and recording work, run from the tray. th
 not done yet:
 - [ ] later: per-app audio
 - [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
-- [ ] benchmarks of capture limits (4K, high frame rates)
 - [ ] Linux and macOS
 
 ## Architecture

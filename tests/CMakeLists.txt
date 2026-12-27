@@ -68,6 +68,7 @@ sentiment_add_layer_tests(core
 sentiment_add_layer_tests(platform
     SOURCES
         child_process_test.cpp
+        engine_locks_test.cpp
         filesystem_test.cpp
         hotkey_test.cpp
         hotkey_tracker_test.cpp
@@ -190,6 +191,14 @@ sentiment_add_layer_tests(config
     LIBRARIES
         sentiment-config
         sentiment-platform
+)
+
+# the parts of the benchmark (benchmarks/) that measure nothing
+sentiment_add_layer_tests(benchmark
+    SOURCES
+        capture_measurement_test.cpp
+    LIBRARIES
+        sentiment-benchmark
 )
 
 # fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
