@@ -11,18 +11,22 @@ void EncoderLoad::restart(const FrameCounts& now)
     last_ = now;
 }
 
-// only a full row of checks against the current answer changes it
+// only a full row of checks against the current answer changes it. a late frame may be skipped just
+// after the check that counted it as late, but at most a few are on their way to the encoder, so that
+// can't make a full row
 bool EncoderLoad::update(const FrameCounts& now)
 {
-    if (now.total < last_.total || now.skipped < last_.skipped) {
+    if (now.total < last_.total || now.skipped < last_.skipped || now.late < last_.late) {
         const bool was_behind = behind_;
         restart(now);
         return was_behind;
     }
     const double frames = now.total - last_.total;
-    const double skipped = now.skipped - last_.skipped;
+    const std::uint32_t skipped = now.skipped - last_.skipped;
+    const std::uint32_t late = now.late - last_.late;
+    const std::uint32_t too_slow_for = skipped > late ? skipped - late : 0;
     last_ = now;
-    skipping_ = skipped > 0 && skipped >= frames * kSkippedShare;
+    skipping_ = too_slow_for > 0 && too_slow_for >= frames * kSkippedShare;
     against_ = skipping_ == behind_ ? 0 : against_ + 1;
     if (against_ < kChecksToTell) {
         return false;

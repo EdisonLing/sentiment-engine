@@ -272,7 +272,7 @@ another audio device is captured from now on, after `audio.select`
 ### `encoder.behind`
 the video encoder is too slow for the size and frame rate, or no longer is. clips and recordings are uneven meanwhile, and a clip may fail to save (`encoder_behind` in `clip.save_failed`). a smaller size or a lower frame rate helps
 
-sent once when it begins, after at least 2% of the frames were skipped in each of about 10 seconds in a row, so not for a short spike. sent once more when it ends, after as long without, or when the replay buffer and the recording have stopped
+sent once when it begins, after at least 2% of the frames were skipped in each of about 10 seconds in a row, so not for a short spike. frames that were only drawn late, as when other programs keep the processor busy, don't count. sent once more when it ends, after as long without, or when the replay buffer and the recording have stopped
 
 - params: `{"behind": true}`
 
