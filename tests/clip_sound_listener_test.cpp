@@ -3,7 +3,6 @@
 #include "app/clip_sound_listener.hpp"
 
 #include "core/engine_error.hpp"
-#include "fake_engine.hpp"
 
 #include <gtest/gtest.h>
 
@@ -29,27 +28,12 @@ Number read(const std::vector<std::byte>& wav, std::size_t offset)
     return value;
 }
 
-// how often the sound plays for a clip saved while this desktop audio is captured, with the device
-// "speakers" as Windows's default and "headset" next to it
-int plays_while_capturing(const std::string& desktop_audio)
-{
-    sentiment::test::FakeEngine engine;
-    engine.engine_status.desktop_audio = desktop_audio;
-    engine.audio_list = {{"speakers", "Speakers", true, false}, {"headset", "Headset", false, false}};
-    int plays = 0;
-    ClipSoundListener listener{engine, [&plays] { ++plays; }};
-    listener.on_clip_saved({});
-    return plays;
-}
-
 } // namespace
 
 TEST(ClipSoundListenerTest, PlaysOncePerSavedClipAndForNothingElse)
 {
-    sentiment::test::FakeEngine engine;
-    engine.engine_status.desktop_audio = "default";
     int plays = 0;
-    ClipSoundListener listener{engine, [&plays] { ++plays; }};
+    ClipSoundListener listener{[] { return true; }, [&plays] { ++plays; }};
     listener.on_clip_save_started();
     listener.on_clip_save_failed(sentiment::core::SaveFailure::write_failed);
     listener.on_recording_stopped({}, sentiment::core::StopReason::requested);
@@ -61,15 +45,18 @@ TEST(ClipSoundListenerTest, PlaysOncePerSavedClipAndForNothingElse)
 }
 
 // guards against: the sound being recorded into the next clip
-// expected: it plays when nothing or the default is captured (the capture then leaves it out) and
-// when another device than the one it plays on is, and not when that very device was chosen
-// how: save a clip with each of them captured
+// expected: it is asked whether the sound stays out before each one, and only then does it play
+// how: save a clip while it doesn't, and one while it does
 TEST(ClipSoundListenerTest, StaysSilentWhenTheSoundWouldBeRecorded)
 {
-    EXPECT_EQ(plays_while_capturing("default"), 1);
-    EXPECT_EQ(plays_while_capturing(""), 1);
-    EXPECT_EQ(plays_while_capturing("headset"), 1);
-    EXPECT_EQ(plays_while_capturing("speakers"), 0);
+    bool stays_out = false;
+    int plays = 0;
+    ClipSoundListener listener{[&stays_out] { return stays_out; }, [&plays] { ++plays; }};
+    listener.on_clip_saved({});
+    EXPECT_EQ(plays, 0);
+    stays_out = true;
+    listener.on_clip_saved({});
+    EXPECT_EQ(plays, 1);
 }
 
 // guards against: a file Windows can't play, or a sound that is too loud, too long or cut off

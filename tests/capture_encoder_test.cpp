@@ -6,6 +6,7 @@
 #include "obs/desktop_sound_source.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/obs_context.hpp"
+#include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 #include "platform/sound_player.hpp"
 #include "test_tone.hpp"
@@ -332,6 +333,64 @@ TEST(CaptureSourcesTest, LeavesOutTheSoundOfTheEngineItself)
     EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
 }
 
+// guards against: no save sound, or one in the next clip, when the device it plays on was chosen
+// by its id
+// expected: that device is captured without the engine's own sound, keeps its id as the choice, and
+// another device is captured as it is. the source is only swapped when that changes something
+// how: choose Windows's default output by its id and measure the tone. skipped without one
+TEST(CaptureSourcesTest, LeavesItsOwnSoundOutOfAChosenDeviceItPlaysOn)
+{
+    using sentiment::core::AudioKind;
+    if (!sentiment::obs::desktop_sound_source_available()) {
+        GTEST_SKIP() << "this Windows can't leave a program's sound out";
+    }
+    std::string speakers;
+    for (const auto& device : sentiment::platform::list_audio_devices(sentiment::platform::AudioDirection::output)) {
+        if (device.is_default) {
+            speakers = device.id;
+        }
+    }
+    if (speakers.empty()) {
+        GTEST_SKIP() << "no output device";
+    }
+    const auto source_on_channel = [] {
+        obs_source_t* source = obs_get_output_source(1);
+        obs_source_release(source);
+        return source;
+    };
+    const auto type_on_channel = [&source_on_channel] { return std::string{obs_source_get_id(source_on_channel())}; };
+    const ObsContext context{VideoSettings{}};
+    CaptureSettings settings;
+    settings.desktop_audio_device_id = speakers;
+    CaptureSources sources{context, settings};
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    EXPECT_FALSE(sources.keeps_own_sound_out());
+    const bool tone_is_captured = tone_captured_on_channel(1) >= sentiment::test::kTestToneLevel / 4;
+
+    sources.set_exclude_own_sound(true);
+    EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
+    EXPECT_EQ(sources.audio_device(AudioKind::desktop), speakers);
+    const obs_source_t* const source = source_on_channel();
+    EXPECT_TRUE(sources.keeps_own_sound_out());
+    EXPECT_EQ(source_on_channel(), source);
+    if (tone_is_captured) {
+        EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
+    }
+
+    sources.select_audio_device(AudioKind::desktop, "a device");
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    EXPECT_TRUE(sources.keeps_own_sound_out());
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    sources.select_audio_device(AudioKind::desktop, speakers);
+    EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
+    sources.set_exclude_own_sound(false);
+    EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    sources.select_audio_device(AudioKind::desktop, "");
+    sources.set_exclude_own_sound(true);
+    EXPECT_TRUE(sources.keeps_own_sound_out());
+    EXPECT_FALSE(channel_has_source(1));
+}
+
 // guards against: a chosen device being ignored because the capture of all devices stays in place
 // expected: the default uses the source that leaves the engine out, a chosen device libobs's own,
 // and back
@@ -355,7 +414,7 @@ TEST(CaptureSourcesTest, CapturesAChosenDeviceItselfWhileLeavingItsOwnSoundOut)
     sources.select_audio_device(AudioKind::desktop, "default");
     EXPECT_EQ(type_on_channel(), sentiment::obs::kDesktopSoundSourceId);
 
-    // and while capturing: only the default device depends on it
+    // and while capturing: only the device this process plays on depends on it
     sources.set_exclude_own_sound(false);
     EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
     sources.set_exclude_own_sound(true);

@@ -13,6 +13,7 @@
 
 #include <obs.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -28,6 +29,14 @@ namespace {
 constexpr std::uint32_t kVideoChannel = 0;
 constexpr std::uint32_t kDesktopAudioChannel = 1;
 constexpr std::uint32_t kMicrophoneChannel = 2;
+
+// whether Windows plays the sound of programs that don't choose a device on this one
+bool is_default_output(const std::string& id)
+{
+    const std::vector<platform::AudioDeviceInfo> devices = platform::list_audio_devices(platform::AudioDirection::output);
+    return std::any_of(devices.begin(), devices.end(),
+                       [&id](const platform::AudioDeviceInfo& device) { return device.is_default && device.id == id; });
+}
 
 // what libobs lists for the monitors that can be captured, in its order
 struct MonitorEntry {
@@ -258,12 +267,14 @@ const CaptureSources::Audio& CaptureSources::audio(core::AudioKind kind) const
 }
 
 // only the sound of all devices can leave this process out, so a chosen device is captured as it is
+// unless it is the one Windows plays this process's sound on
 const char* CaptureSources::audio_source_type(core::AudioKind kind, const std::string& id) const
 {
     if (kind == core::AudioKind::microphone) {
         return "wasapi_input_capture";
     }
-    return exclude_own_sound_ && id == core::kDefaultAudioDevice ? kDesktopSoundSourceId : "wasapi_output_capture";
+    return exclude_own_sound_ && (id == core::kDefaultAudioDevice || is_default_output(id)) ? kDesktopSoundSourceId
+                                                                                             : "wasapi_output_capture";
 }
 
 // the noise filter goes with the source, so a new microphone source gets its own
@@ -368,19 +379,39 @@ void CaptureSources::set_noise_reduction(bool on)
     microphone_noise_reduction_ = on;
 }
 
-// only the default device's source depends on it, and pointing at the same id swaps that source
+// only the source of the device this process plays on depends on it
 void CaptureSources::set_exclude_own_sound(bool exclude)
 {
     const std::lock_guard lock{audio_mutex_};
     const bool before = std::exchange(exclude_own_sound_, exclude);
-    if (exclude == before || desktop_audio_.device_id != core::kDefaultAudioDevice) {
-        return;
-    }
     try {
-        point_audio(core::AudioKind::desktop, desktop_audio_.device_id);
+        refresh_desktop_source();
     } catch (...) {
         exclude_own_sound_ = before;
         throw;
+    }
+}
+
+// a source that is right already is left alone, so nothing is missing from the sound
+bool CaptureSources::keeps_own_sound_out()
+{
+    const std::lock_guard lock{audio_mutex_};
+    try {
+        refresh_desktop_source();
+    } catch (const std::exception& e) {
+        blog(LOG_WARNING, "the engine's own sound can't be left out: %s", e.what());
+        return false;
+    }
+    return exclude_own_sound_;
+}
+
+// pointing at the same id swaps the source
+void CaptureSources::refresh_desktop_source()
+{
+    const std::string id = desktop_audio_.device_id;
+    if (desktop_audio_.source && std::string_view{obs_source_get_id(desktop_audio_.source.get())} !=
+                                     audio_source_type(core::AudioKind::desktop, id)) {
+        point_audio(core::AudioKind::desktop, id);
     }
 }
 

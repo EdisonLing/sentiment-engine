@@ -334,7 +334,8 @@ int main()
             });
         listener->run();
 
-        sentiment::app::ClipSoundListener clip_sound{engine, [&save_sound_mutex, &save_sound] {
+        sentiment::app::ClipSoundListener clip_sound{[&pipeline] { return pipeline->sources.keeps_own_sound_out(); },
+                                                     [&save_sound_mutex, &save_sound] {
                                                          const std::lock_guard sound_lock{save_sound_mutex};
                                                          if (save_sound) {
                                                              save_sound->play();

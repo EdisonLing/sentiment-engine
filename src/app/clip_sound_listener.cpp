@@ -107,8 +107,8 @@ std::vector<std::byte> make_save_sound(core::SaveSound sound)
     return wav;
 }
 
-ClipSoundListener::ClipSoundListener(const core::Engine& engine, std::function<void()> play)
-    : engine_{engine}
+ClipSoundListener::ClipSoundListener(std::function<bool()> stays_out, std::function<void()> play)
+    : stays_out_{std::move(stays_out)}
     , play_{std::move(play)}
 {
 }
@@ -116,22 +116,9 @@ ClipSoundListener::ClipSoundListener(const core::Engine& engine, std::function<v
 // the clip is already written, so only later ones could hold the sound
 void ClipSoundListener::on_clip_saved(const core::ClipInfo& /*clip*/)
 {
-    if (stays_out_of_clips()) {
+    if (stays_out_()) {
         play_();
     }
-}
-
-// Windows plays the sound on its default device
-bool ClipSoundListener::stays_out_of_clips() const
-{
-    const std::string captured = engine_.status().desktop_audio;
-    if (captured == core::kNoAudioDevice || captured == core::kDefaultAudioDevice) {
-        return true;
-    }
-    const std::vector<core::AudioDevice> devices = engine_.audio_devices(core::AudioKind::desktop);
-    return std::none_of(devices.begin(), devices.end(), [&captured](const core::AudioDevice& device) {
-        return device.is_default && device.id == captured;
-    });
 }
 
 } // namespace sentiment::app

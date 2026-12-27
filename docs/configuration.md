@@ -55,7 +55,7 @@ with `output_size_follows_monitor` on, clips and recordings have the size of the
 ### Save sound
 the sound plays on Windows's default output device once the clip is written, and is kept out of clips and recordings:
 - with `desktop_audio_device_id` on `"default"`, the engine records everything the PC plays except its own sound. this takes in **every output device**, not only the default one, so sound sent to a second device is in the clip too. with `save_sound` off, only the default device is recorded
-- with a device chosen by its id, only that device is recorded, and the sound isn't played while that device is also Windows's default, as it would be in the next clip
+- with a device chosen by its id, the same goes while that device is also Windows's default. while it isn't, only that device is recorded, as the sound plays on another one. the engine looks at which device is the default when a clip has been saved, so after a change every output device can still be recorded until then
 - it needs Windows 10 version 2004 or later. on an older one the engine says so and plays no sound
 - a microphone can still pick the sound up from speakers
 

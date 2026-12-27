@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "core/engine.hpp"
 #include "core/engine_listener.hpp"
 #include "core/save_sound.hpp"
 
@@ -16,22 +15,18 @@ namespace sentiment::app {
 // recording to license. not for off, which has no sound: throws std::invalid_argument
 std::vector<std::byte> make_save_sound(core::SaveSound sound);
 
-// plays a sound when a clip was saved, unless the sound would be recorded: the capture leaves the
-// engine's own sound out while it follows Windows's default device, but not when the device the
-// sound plays on was chosen by its id
+// plays a sound when a clip was saved, unless the sound would be recorded
 class ClipSoundListener final : public core::EngineListener {
 public:
-    // play must return at once; the engine must outlive this
-    ClipSoundListener(const core::Engine& engine, std::function<void()> play);
+    // stays_out has the capture leave the engine's own sound out and says whether it does. play must
+    // return at once
+    ClipSoundListener(std::function<bool()> stays_out, std::function<void()> play);
 
     // plays the sound, if it stays out of the next clips
     void on_clip_saved(const core::ClipInfo& clip) override;
 
 private:
-    // whether what is captured now leaves the sound out
-    bool stays_out_of_clips() const;
-
-    const core::Engine& engine_;
+    std::function<bool()> stays_out_;
     std::function<void()> play_;
 };
 

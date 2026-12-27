@@ -55,8 +55,9 @@ struct CaptureSettings {
     std::string microphone_device_id = "default";
     // takes steady noise (fans, hiss, keyboard) out of the microphone's sound before it is recorded
     bool microphone_noise_reduction = false;
-    // leaves out what this process plays while desktop audio follows the default device. Windows
-    // can only do that for the sound of every output device together, not just the default one.
+    // leaves out what this process plays, which Windows plays on its default device: while desktop
+    // audio follows that device, or while the chosen device is that one. Windows can only do that
+    // for the sound of every output device together, not just the default one.
     // needs desktop_sound_source_available()
     bool exclude_own_sound = false;
 };
@@ -160,6 +161,11 @@ public:
     // create the source for it, and then nothing changes
     void set_exclude_own_sound(bool exclude);
 
+    // whether what this process plays now stays out of the desktop audio, with exclude_own_sound
+    // on. Windows's default device may have changed since the source was made, so it is swapped
+    // for the right one first if need be. false if libobs can't create that
+    bool keeps_own_sound_out();
+
     // scales the monitor and the window to fit the video canvas again, after ObsContext::reset_video changed it
     void fit_to_canvas();
 
@@ -180,6 +186,9 @@ private:
 
     // the libobs type of the source that captures the id
     const char* audio_source_type(core::AudioKind kind, const std::string& id) const;
+
+    // swaps the desktop audio's source if one of another type is right now; needs the lock
+    void refresh_desktop_source();
 
     // creates the source of the kind, on its mixes and with the filters its settings ask for
     SourcePtr create_audio_source(core::AudioKind kind, const std::string& id) const;
