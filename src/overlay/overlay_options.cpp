@@ -55,7 +55,7 @@ std::string overlay_usage()
            "  --corner   where on the monitor the indicator sits (default top-left)\n"
            "  --monitor  which monitor, counted from 0 (default: the one being recorded)\n"
            "  --quiet    show the indicator only while recording and for notices\n"
-           "  --start-animation  border draws lines around the screen when clipping starts (default off)\n"
+           "  --start-animation  border draws lines around the screen when the engine starts (default off)\n"
            "  --capturable  show the overlay in clips, recordings and screenshots (default: hidden from them)\n";
 }
 

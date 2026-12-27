@@ -167,13 +167,13 @@ int main(int argc, char* argv[])
                 if (message.message == WM_TIMER && message.hwnd == nullptr) {
                     overlay::Badge badge;
                     std::string captured;
-                    bool clipping_started = false;
+                    bool engine_reached = false;
                     bool engine_left = false;
                     {
                         const std::lock_guard guard{mutex};
                         badge = state.badge(overlay::Clock::now());
                         captured = state.captured_monitor();
-                        clipping_started = state.take_clipping_started();
+                        engine_reached = state.take_engine_reached();
                         engine_left = state.take_engine_left();
                     }
                     // kept where it was while there is no engine, so a restart doesn't make it jump
@@ -198,7 +198,7 @@ int main(int argc, char* argv[])
                     }
                     window.show(badge);
                     if (!closing && options.border_animation) {
-                        start_waiting = start_waiting || clipping_started;
+                        start_waiting = start_waiting || engine_reached;
                         if (engine_left) {
                             play(overlay::kExitBorder);
                         } else if (start_waiting && !border.playing()) {

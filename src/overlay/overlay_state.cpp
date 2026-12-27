@@ -74,7 +74,7 @@ void OverlayState::on_connected(const json::value& status)
 {
     connected_ = true;
     buffer_armed_ = text_of(status, "buffer") == "active";
-    clipping_started_ = buffer_armed_;
+    engine_reached_ = true;
     recording_ = text_of(status, "recording") == "active";
     const json::value* saving = status.is_object() ? status.as_object().if_contains("saving_clip") : nullptr;
     saving_ = saving != nullptr && saving->is_bool() && saving->as_bool();
@@ -91,7 +91,7 @@ void OverlayState::on_disconnected()
     buffer_armed_ = false;
     recording_ = false;
     saving_ = false;
-    clipping_started_ = false;
+    engine_reached_ = false;
     monitor_.clear();
     notice_.reset();
 }
@@ -107,7 +107,6 @@ void OverlayState::on_event(const json::value& notification, Clock::time_point n
     if (method == "monitor.changed") {
         monitor_ = std::string{text_of(values, "id")};
     } else if (method == "buffer.armed") {
-        clipping_started_ = clipping_started_ || !buffer_armed_;
         buffer_armed_ = true;
     } else if (method == "buffer.stopped") {
         buffer_armed_ = false;
@@ -139,16 +138,16 @@ void OverlayState::on_event(const json::value& notification, Clock::time_point n
     }
 }
 
+// read once, so one start plays one animation
+bool OverlayState::take_engine_reached()
+{
+    return std::exchange(engine_reached_, false);
+}
+
 // read once, like the start
 bool OverlayState::take_engine_left()
 {
     return std::exchange(engine_left_, false);
-}
-
-// read once, so one start plays one animation
-bool OverlayState::take_clipping_started()
-{
-    return std::exchange(clipping_started_, false);
 }
 
 // nothing at all while the engine is away; a notice until its time is up, the saving one until the

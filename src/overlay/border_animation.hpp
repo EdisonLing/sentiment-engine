@@ -35,7 +35,7 @@ inline constexpr double kBorderShadeWidth = 1;
 inline constexpr unsigned kBorderLineColour = 0xFFFFFF;
 inline constexpr unsigned kBorderShadeColour = 0x28282C;
 
-// when clipping starts
+// when the engine is reached
 inline constexpr BorderPlan kStartBorder{std::chrono::milliseconds{800}, std::chrono::milliseconds{500}, false};
 
 // when the engine goes away, or the overlay is closed: short, and the other way round
