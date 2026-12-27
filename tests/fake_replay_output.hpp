@@ -37,6 +37,9 @@ struct FakeOutputControl {
     std::atomic<int> starts = 0;
     std::atomic<int> step_downs = 0;
     std::atomic<int> stops = 0;
+    // whether the video encoder skips a quarter of its frames, and how often its counts were read
+    std::atomic<bool> skip_frames = false;
+    std::atomic<int> count_reads = 0;
 
     // reports a stop as libobs would, from the calling thread. libobs can't report from an output
     // that is gone, so that fails the test
@@ -80,7 +83,8 @@ struct FakeRecordingControl : FakeOutputControl {
     void report_stopped(int code) override;
 };
 
-// the factories the engine starts outputs with; a null control leaves that output unavailable
+// the factories the engine starts outputs with; a null control leaves that output unavailable.
+// the first control given also scripts the encoder's frame counts, which go on at each read
 sentiment::obs::OutputFactories make_fake_output_factories(std::shared_ptr<FakeReplayControl> replay,
                                                            std::shared_ptr<FakeRecordingControl> recording = nullptr);
 

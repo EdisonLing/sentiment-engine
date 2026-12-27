@@ -206,6 +206,7 @@ sentiment_add_layer_tests(obs
         clip_folder_test.cpp
         clip_name_test.cpp
         clip_save_lifecycle_test.cpp
+        encoder_load_test.cpp
         encoder_choice_test.cpp
         monitor_choice_test.cpp
         event_thread_test.cpp

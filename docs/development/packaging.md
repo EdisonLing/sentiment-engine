@@ -37,7 +37,7 @@ the package is GPL-3.0-or-later as a whole, because the FFmpeg in libobs's runti
 - `packaging\SOURCE.txt` in the package says where all of this is
 
 ## to release
-1. set the version, update the changelog and README, commit, tag (see AGENTS.md)
+1. set the version, update the changelog and README, commit, tag
 2. push the tag. GitHub checks that it matches the version in `CMakeLists.txt` and the changelog, runs the tests, makes and checks the three zips and puts them on a draft release ([ci.md](ci.md#a-version-tag)). to make them on a PC instead, run `scripts\make-package.ps1`, then `scripts\make-sources.ps1 -Tag vX.Y.Z`
 3. try the draft's zip as a user would: on a PC or in Windows Sandbox that has none of the build tools, unzip it into a folder with a space in its name, run the launcher, and check that clipping works
 4. write the release notes on the draft and publish it
