@@ -273,26 +273,41 @@ TEST(OverlayStateTest, ShowsASaveThatWasRunningWhenItConnected)
     EXPECT_FALSE(state.badge(kStart).notice);
 }
 
-// guards against: the start animation replaying on every refresh or event, or never playing
-// expected: once when an engine that clips is reached and once each time the buffer arms
-// how: take the cue after each step
-TEST(OverlayStateTest, SaysOnceThatClippingStarted)
+// guards against: the start animation replaying on every refresh, or when clipping is paused and
+// resumed, or not playing for an engine that starts paused
+// expected: once each time an engine is reached, whatever the buffer does before or after
+// how: take the cue after each step, for an engine that is clipping and for one that is paused
+TEST(OverlayStateTest, SaysOnceThatTheEngineWasReached)
+{
+    for (const char* buffer : {"active", "stopped"}) {
+        SCOPED_TRACE(buffer);
+        OverlayState state;
+        EXPECT_FALSE(state.take_engine_reached());
+        state.on_connected(status(buffer, "stopped"));
+        EXPECT_TRUE(state.take_engine_reached());
+        EXPECT_FALSE(state.take_engine_reached());
+
+        state.on_event(event("buffer.armed"), kStart);
+        EXPECT_FALSE(state.take_engine_reached());
+        state.on_event(event("buffer.stopped", R"({"reason": "requested"})"), kStart);
+        EXPECT_FALSE(state.take_engine_reached());
+        state.on_event(event("buffer.armed"), kStart);
+        EXPECT_FALSE(state.take_engine_reached());
+
+        state.on_disconnected();
+        EXPECT_FALSE(state.take_engine_reached());
+        state.on_connected(status(buffer, "stopped"));
+        EXPECT_TRUE(state.take_engine_reached());
+    }
+}
+
+// guards against: a start animation for an engine that has already gone again
+TEST(OverlayStateTest, ForgetsThatAnEngineWasReachedOnceItIsGone)
 {
     OverlayState state;
-    EXPECT_FALSE(state.take_clipping_started());
     state.on_connected(status("active", "stopped"));
-    EXPECT_TRUE(state.take_clipping_started());
-    EXPECT_FALSE(state.take_clipping_started());
-
-    state.on_event(event("buffer.armed"), kStart);
-    EXPECT_FALSE(state.take_clipping_started());
-    state.on_event(event("buffer.stopped", R"({"reason": "requested"})"), kStart);
-    EXPECT_FALSE(state.take_clipping_started());
-    state.on_event(event("buffer.armed"), kStart);
-    EXPECT_TRUE(state.take_clipping_started());
-
-    state.on_connected(status("stopped", "stopped"));
-    EXPECT_FALSE(state.take_clipping_started());
+    state.on_disconnected();
+    EXPECT_FALSE(state.take_engine_reached());
 }
 
 // guards against: an exit animation for an engine that was never reached, or one that repeats

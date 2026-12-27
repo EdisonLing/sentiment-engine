@@ -27,7 +27,7 @@ inline constexpr std::array<OverlayCorner, 4> kOverlayCorners{{
 
 // what the user chose in the launcher's menu that the launcher itself has to remember
 struct LauncherSettings {
-    // the overlay draws lines around the screen when clipping starts
+    // the overlay draws lines around the screen when the engine starts and closes
     bool border_animation = false;
     // the overlay shows in clips and recordings
     bool overlay_in_recordings = false;
