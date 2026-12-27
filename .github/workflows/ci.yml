@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
-  # first and alone, so a new libobs is built once and not by every job below
+  # first and alone, so a new libobs and vcpkg's packages are built once and not by every job below
   libobs:
     # a pull request from a branch of this repository was already built by its push
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
@@ -31,6 +31,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-build
+        id: setup
+      # configuring makes vcpkg build its packages. the cache is saved when this job ends, and an empty
+      # one would make every job download and build them again without anything failing
+      - if: steps.setup.outputs.packages-cached != 'true'
+        shell: pwsh
+        run: |
+          cmake --preset default
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $packages = @(Get-ChildItem $env:VCPKG_DEFAULT_BINARY_CACHE -Recurse -Filter *.zip)
+          if (-not $packages) { throw "vcpkg left no packages in $env:VCPKG_DEFAULT_BINARY_CACHE" }
+          "$($packages.Count) packages to cache"
 
   test:
     needs: libobs

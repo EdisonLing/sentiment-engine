@@ -5,6 +5,11 @@
 name: Set up the build
 description: Visual Studio environment, libobs and the vcpkg cache
 
+outputs:
+  packages-cached:
+    description: "'true' when the vcpkg cache was made on this runner image"
+    value: ${{ steps.packages.outputs.cache-hit }}
+
 runs:
   using: composite
   steps:
@@ -43,10 +48,12 @@ runs:
         powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-libobs.ps1
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    # vcpkg rebuilds a package when the compiler changes, so each runner image saves its own copy
+    # vcpkg rebuilds a package when the compiler changes, so each runner image saves its own copy. a
+    # copy is never replaced, so the first job of a run has to fill the folder (see ci.yml)
     - name: vcpkg packages from the cache
+      id: packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: C:\dev\vcpkg-cache
-        key: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ steps.environment.outputs.image }}
-        restore-keys: vcpkg-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-
+        key: vcpkg-packages-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-${{ steps.environment.outputs.image }}
+        restore-keys: vcpkg-packages-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}-
