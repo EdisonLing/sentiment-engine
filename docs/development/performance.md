@@ -76,6 +76,25 @@ so a play costs about 200 to 240 ms of CPU once (about 10% of one core for 2 s),
 
 so it costs about 3% of one core while the engine runs, next to about 11% for capture and encoding, and nothing when off. the hiss alone came out 16 dB quieter. the filter handles both channels of libobs's stereo sound, also for a mono microphone, so half of the cost could go if libobs filtered mono as mono. it stays off by default: it changes the sound for good, and a quiet room doesn't need it
 
+## 4K and high frame rates (2026-12-27)
+`sentiment-capture-benchmark` with its stripes on the 4K monitor at 160 Hz, and nothing else heavy running. the rows with two runs were measured again right after, and show both
+
+| picture | frames drawn too late | frames the encoder skipped | encoder load | CPU (of one core) | memory | saving a clip | clip size |
+|---|---|---|---|---|---|---|---|
+| 1920x1080@60 | none | none | 56% | 11% | 259 MB | 188 ms | 29 MB |
+| 1920x1080@120 (two runs) | none | none | 51%, 50% | 19%, 18% | 253 MB | 223, 215 ms | 29 MB |
+| 1920x1080@240 | none | none | 82% | 42% | 258 MB | 269 ms | 29 MB |
+| 2560x1440@120 | none | none | 69% | 20% | 335 MB | 233 ms | 52 MB |
+| 3840x2160@60 | none | none | 71% | 13% | 565 MB | 260 ms | 118 MB |
+| 3840x2160@120 (two runs) | none | none | 70%, 71% | 24%, 15% | 579 MB | 271, 273 ms | 118 MB |
+| 3840x2160@160 | none | none | 88% | 20% | 592 MB | 297 ms | 118 MB |
+| 3840x2160@240 (two runs) | none | 98.6% | 99.6% | 118%, 126% | 747 MB | failed | |
+
+- all of them used the graphics card's encoder (`h264_texture_amf`)
+- 4K at 240 frames a second is more than this encoder can do, and no clip could be saved. 4K at 160 works with little to spare
+- the load doesn't grow evenly with the frame rate, so it can't be used to work out the limit of another picture
+- a game, or other programs that use the graphics card or the processor, weren't part of this and leave less room. `--screen-as-is` measures with a game
+
 ## not measured yet
 - from the clip hotkey to the file being written, which the benchmark above measures without the hotkey. saving writes already encoded video, so it should grow with the buffer's length
-- 4K and high frame rate capture, for which the benchmark is there
+- 4K and high frame rates while a game runs
