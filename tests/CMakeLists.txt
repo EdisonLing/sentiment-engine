@@ -58,6 +58,7 @@ sentiment_add_layer_tests(core
     SOURCES
         engine_interface_test.cpp
         event_fan_out_test.cpp
+        picture_size_test.cpp
         scoped_listener_test.cpp
         test_main_test.cpp
     LIBRARIES
@@ -129,6 +130,7 @@ sentiment_add_layer_tests(app
         clip_sound_listener_test.cpp
         console_listener_test.cpp
         settings_applier_test.cpp
+        size_change_watch_test.cpp
     LIBRARIES
         sentiment-app
 )
@@ -200,6 +202,7 @@ sentiment_add_layer_tests(obs
         encoder_load_test.cpp
         encoder_choice_test.cpp
         monitor_choice_test.cpp
+        monitor_size_test.cpp
         event_thread_test.cpp
         file_finisher_test.cpp
         output_reaper_test.cpp

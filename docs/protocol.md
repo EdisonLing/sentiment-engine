@@ -104,7 +104,7 @@ the monitors that can be captured
 - result: `[{"id": "\\\\?\\DISPLAY#...", "name": "DELL G2723H", "width": 1920, "height": 1080, "primary": false, "captured": true}]`. `id` is the monitor's Windows device interface path, which stays the same when others are plugged in or out; `name` may be empty; the size is in real pixels
 
 ### `monitor.select`
-captures another monitor from now on, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show the old monitor and then the new one. the picture follows a frame or two later, scaled to fit the output size. the choice is also saved to the settings file for the next start
+captures another monitor from now on, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show the old monitor and then the new one. the picture follows a frame or two later, scaled to fit the output size. only if the output size follows the monitor ([configuration](configuration.md#output-size-that-follows-the-monitor)) and the new one has another size does the buffer start over right after, with `buffer.stopped`, `buffer.armed` and `settings.applied`. the choice is also saved to the settings file for the next start
 
 - params: `{"id": "\\\\?\\DISPLAY#..."}`
 - result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting the monitor already chosen changes nothing and sends no event, except in standby, which any selection ends
@@ -277,7 +277,7 @@ sent once when it begins, after at least 2% of the frames were skipped in each o
 - params: `{"behind": true}`
 
 ### `settings.applied`
-settings that changed in the settings file were applied: after `settings.apply` from any client, and when a recording that settings waited for has ended. not sent when nothing changed
+settings that changed in the settings file were applied: after `settings.apply` from any client, when a recording that settings waited for has ended, and when the output size followed the monitor to another size (`applied` is then `["output_size_follows_monitor"]`). not sent when nothing changed
 
 - params: the same fields as the result of `settings.apply`
 

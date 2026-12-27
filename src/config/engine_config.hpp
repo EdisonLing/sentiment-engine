@@ -20,6 +20,9 @@ struct EngineConfig {
     // the size and rate of the recorded picture; every monitor is scaled to fit it, keeping its
     // aspect ratio
     obs::VideoSettings video;
+    // record at the size of the captured monitor instead, as far as encoders can (see
+    // core::fit_picture_size); the size above is then only used while there is no monitor
+    bool output_size_follows_monitor = false;
     // what libobs captures and encodes, and where replay clips go and how long the buffer is
     obs::LibobsSettings libobs;
     // where recordings are written; created when the first one starts
