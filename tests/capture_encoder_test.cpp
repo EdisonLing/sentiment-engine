@@ -19,6 +19,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -75,8 +76,8 @@ std::vector<std::string> filters_of_channel(std::uint32_t channel)
     return ids;
 }
 
-// how loud the test tone is in what the source on the channel captures while this process plays it
-double tone_captured_on_channel(std::uint32_t channel)
+// how loud the test tone is in what the source on the channel captures for a moment
+double tone_heard_on_channel(std::uint32_t channel)
 {
     struct Captured {
         std::mutex mutex;
@@ -89,16 +90,22 @@ double tone_captured_on_channel(std::uint32_t channel)
         into.samples.insert(into.samples.end(), samples, samples + audio->frames);
     };
     obs_source_t* source = obs_get_output_source(channel);
-    // a capture takes a moment to open
-    Sleep(500);
-    sentiment::platform::SoundPlayer player{sentiment::test::make_test_tone(1500ms)};
-    player.play();
-    Sleep(400);
     obs_source_add_audio_capture_callback(source, collect, &captured);
     Sleep(800);
     obs_source_remove_audio_capture_callback(source, collect, &captured);
     obs_source_release(source);
     return sentiment::test::test_tone_level(captured.samples);
+}
+
+// the same while this process plays it
+double tone_captured_on_channel(std::uint32_t channel)
+{
+    // a capture takes a moment to open
+    Sleep(500);
+    sentiment::platform::SoundPlayer player{sentiment::test::make_test_tone(1500ms)};
+    player.play();
+    Sleep(400);
+    return tone_heard_on_channel(channel);
 }
 
 // the scene item on the video channel that holds the monitor, or nullptr; the caller releases
@@ -348,10 +355,42 @@ TEST(CaptureSourcesTest, CapturesTheSoundOfAChosenProgramAlone)
     if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
         GTEST_SKIP() << "the tone can't be captured on this machine";
     }
-    // explorer.exe runs wherever someone is signed in, and doesn't play the tone
-    sources.set_app_sounds({sentiment::platform::executable_path().filename().string(), "explorer.exe"});
+    // dwm.exe runs wherever someone is signed in, and started nothing that plays the tone
+    sources.set_app_sounds({sentiment::platform::executable_path().filename().string(), "dwm.exe"});
     EXPECT_GT(tone_captured_on_channel(3), sentiment::test::kTestToneLevel / 4);
     EXPECT_LT(tone_captured_on_channel(4), sentiment::test::kTestToneLevel / 20);
+}
+
+// guards against: a silent track for a program whose sound comes from a helper of a helper, which
+// Windows doesn't count to the program, and the sound of a nearer one twice
+// expected: the tone is in the track once, whichever helper plays it
+// how: a program that plays the quiet tone itself, from a helper, and from one two and three steps away
+TEST(CaptureSourcesTest, CapturesTheSoundOfEveryHelperOfAProgram)
+{
+    using sentiment::platform::ProcessHandle;
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    const std::filesystem::path program{SENTIMENT_TEST_PROGRAM};
+    for (const std::wstring helpers : {L"0", L"1", L"2", L"3"}) {
+        SCOPED_TRACE(testing::Message() << "helpers: " << helpers);
+        ProcessHandle player = ProcessHandle::start(program, {.arguments = {L"tone", helpers}, .end_with_parent = true});
+        // every copy has started by then, so the first look finds them
+        Sleep(1000);
+        sources.set_app_sounds({program.filename().string()});
+        Sleep(700);
+        const double level = tone_heard_on_channel(3);
+        EXPECT_GT(level, sentiment::test::kTestToneLevel / 4);
+        EXPECT_LT(level, sentiment::test::kTestToneLevel * 1.5);
+        sources.set_app_sounds({});
+        player.terminate();
+        player.wait_for_exit(5s);
+    }
 }
 
 // guards against: a program's sound twice in the mix of everything, or still captured in standby or

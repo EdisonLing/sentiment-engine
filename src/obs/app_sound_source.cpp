@@ -9,9 +9,9 @@
 #include <obs.h>
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace sentiment::obs {
 
@@ -29,8 +29,8 @@ void register_app_sound_source()
             std::string what = "the sound of " + program;
             return new ProcessSoundCapture{
                 source, std::move(what), ProcessSound::only,
-                [program = std::move(program)](std::optional<std::uint32_t> current) {
-                    return choose_app_process(platform::list_processes(), program, current);
+                [program = std::move(program)](const std::vector<std::uint32_t>& current) {
+                    return choose_app_processes(platform::list_processes(), program, current);
                 }};
         } catch (...) {
             return nullptr;

@@ -55,7 +55,7 @@ with `output_size_follows_monitor` on, clips and recordings have the size of the
 
 ### Programs with an audio track of their own
 `"app_audio_tracks": ["Discord.exe", "Spotify.exe"]` adds a track with only that program's sound for each, after `Desktop audio` and `Microphone`, in this order and named like the program without `.exe`. so an editor can turn a voice call or music up, down or off
-- the names are those in Task Manager's Details tab, in any case and without a folder. the processes a program starts itself count as part of it, but not those that these start in turn: a program that shows its window with WebView2 plays its sound from one of those, so its track stays silent. of several copies that were started separately the first one found is recorded
+- the names are those in Task Manager's Details tab, in any case and without a folder. the processes a program starts count as part of it, and those that these start in turn, as in a program that shows its window with WebView2. so a launcher's track has the games it starts too. of several copies that were started separately the first one found is recorded
 - the track is always there, and silent while the program isn't running. one that starts later is heard within a few seconds
 - the sound **stays in the desktop audio too**, so a clip sounds complete in players that only play the first track. turning the program's own track down therefore doesn't take it out of the desktop audio
 - three is the most, as libobs mixes six tracks and uses three itself

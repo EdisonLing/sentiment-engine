@@ -222,6 +222,7 @@ sentiment_add_layer_tests(obs
         obs_engine_test.cpp
         output_lifecycle_test.cpp
         recording_path_test.cpp
+        sound_mixer_test.cpp
         stop_reason_test.cpp
         target_view_test.cpp
     LIBRARIES

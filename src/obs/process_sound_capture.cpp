@@ -2,6 +2,8 @@
 
 #include "obs/process_sound_capture.hpp"
 
+#include "obs/sound_mixer.hpp"
+
 #include <obs.h>
 
 #include <windows.h>
@@ -12,6 +14,8 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <new>
 #include <thread>
@@ -31,7 +35,7 @@ constexpr WORD kChannels = 2;
 constexpr DWORD kActivateTimeoutMs = 3000;
 constexpr DWORD kRetryMs = 1000;
 
-// how often to look whether there is another process to capture
+// how often to look whether there are other processes to capture
 constexpr ULONGLONG kLookMs = 2000;
 
 // keeps COM running from the first call until the process ends, for every thread. a thread that set it
@@ -145,11 +149,12 @@ ComPtr<IAudioClient> open_capture(std::uint32_t process_id, ProcessSound sound, 
 class ProcessSoundCapture::Worker {
 public:
     // starts capturing
-    Worker(obs_source_t* source, std::string what, ProcessSound sound, FindProcess find)
+    Worker(obs_source_t* source, std::string what, ProcessSound sound, FindProcesses find)
         : source_{source}
         , what_{std::move(what)}
         , sound_{sound}
         , find_{std::move(find)}
+        , mixer_{kChannels, kSampleRate, [this](const SoundMixer::Packet& sum) { pass_on(sum); }}
         , thread_{[this] { run(); }}
     {
     }
@@ -165,77 +170,116 @@ public:
     Worker& operator=(const Worker&) = delete;
 
 private:
-    // captures until told to stop, opening the capture again when it ends by itself
+    // an open capture of one process
+    struct Capture {
+        std::uint32_t process_id = 0;
+        std::size_t input = 0;
+        ComPtr<IAudioClient> client;
+        ComPtr<IAudioCaptureClient> packets;
+    };
+
+    // captures until told to stop, looking now and then for what there is to capture
     void run()
     {
         keep_com_running();
-        bool warned = false;
-        DWORD wait = 0;
-        while (::WaitForSingleObject(stop_.get(), wait) == WAIT_TIMEOUT) {
-            process_ = find_(process_);
-            if (!process_) {
-                wait = kLookMs;
-                continue;
+        const HANDLE events[] = {stop_.get(), ready_.get()};
+        ULONGLONG look_at = 0;
+        for (;;) {
+            const ULONGLONG now = ::GetTickCount64();
+            if (now >= look_at) {
+                look_at = now + (update_captures() ? kLookMs : kRetryMs);
             }
-            const HRESULT result = capture();
-            wait = FAILED(result) ? kRetryMs : 0;
-            // once, as it may go on for as long as the PC has no sound
-            if (FAILED(result) && !warned) {
-                blog(LOG_WARNING, "%s can't be captured (0x%08lX): trying again every second", what_.c_str(),
-                     static_cast<unsigned long>(result));
-                warned = true;
+            // the timeout notices a capture that ended without an event
+            if (::WaitForMultipleObjects(2, events, FALSE, kRetryMs) == WAIT_OBJECT_0) {
+                break;
+            }
+            if (!read_captures()) {
+                look_at = std::min<ULONGLONG>(look_at, ::GetTickCount64() + kRetryMs);
             }
         }
+        for (const Capture& capture : captures_) {
+            capture.client->Stop();
+        }
+        captures_.clear();
     }
 
-    // captures the process until told to stop or there is another one to capture, which are successes,
-    // or until Windows reports an error
-    HRESULT capture()
+    // opens and closes captures until they are those of the processes there are now; false if one
+    // couldn't be opened. those that stay go on without a gap
+    bool update_captures()
+    {
+        processes_ = find_(processes_);
+        if (processes_.size() > SoundMixer::kMaxInputs) {
+            processes_.resize(SoundMixer::kMaxInputs);
+        }
+        std::erase_if(captures_, [this](const Capture& capture) {
+            if (std::find(processes_.begin(), processes_.end(), capture.process_id) != processes_.end()) {
+                return false;
+            }
+            capture.client->Stop();
+            mixer_.remove_input(capture.input);
+            return true;
+        });
+        HRESULT failure = S_OK;
+        for (const std::uint32_t process_id : processes_) {
+            const bool open = std::any_of(captures_.begin(), captures_.end(), [process_id](const Capture& capture) {
+                return capture.process_id == process_id;
+            });
+            const HRESULT result = open ? S_OK : start_capture(process_id);
+            if (FAILED(result)) {
+                failure = result;
+            }
+        }
+        // once, as it may go on for as long as the PC has no sound. not while others are captured: a
+        // helper that just ended can't be
+        if (FAILED(failure) && captures_.empty() && !warned_) {
+            blog(LOG_WARNING, "%s can't be captured (0x%08lX): trying again every second", what_.c_str(),
+                 static_cast<unsigned long>(failure));
+            warned_ = true;
+        }
+        return SUCCEEDED(failure);
+    }
+
+    // opens a capture of the process and adds it to the others
+    HRESULT start_capture(std::uint32_t process_id)
     {
         HRESULT result = S_OK;
-        const ComPtr<IAudioClient> client = open_capture(*process_, sound_, result);
-        if (!client) {
+        Capture capture{.process_id = process_id, .client = open_capture(process_id, sound_, result)};
+        if (!capture.client) {
             return result;
         }
-        ComPtr<IAudioCaptureClient> packets;
-        result = client->SetEventHandle(ready_.get());
+        result = capture.client->SetEventHandle(ready_.get());
         if (SUCCEEDED(result)) {
-            result = client->GetService(IID_PPV_ARGS(&packets));
+            result = capture.client->GetService(IID_PPV_ARGS(&capture.packets));
         }
         if (SUCCEEDED(result)) {
-            result = client->Start();
+            result = capture.client->Start();
         }
-        if (FAILED(result)) {
-            return result;
+        if (SUCCEEDED(result)) {
+            capture.input = mixer_.add_input();
+            captures_.push_back(std::move(capture));
         }
-        const HANDLE events[] = {stop_.get(), ready_.get()};
-        ULONGLONG looked = ::GetTickCount64();
-        // the timeout notices a capture that ended without an event
-        while (::WaitForMultipleObjects(2, events, FALSE, kRetryMs) != WAIT_OBJECT_0) {
-            result = pass_on(*packets.Get());
-            if (FAILED(result)) {
-                return result;
-            }
-            if (::GetTickCount64() - looked >= kLookMs) {
-                looked = ::GetTickCount64();
-                if (find_(process_) != process_) {
-                    client->Stop();
-                    return S_OK;
-                }
-            }
-        }
-        client->Stop();
-        // seen again by run, which ends for it
-        ::SetEvent(stop_.get());
-        return S_OK;
+        return result;
     }
 
-    // gives libobs every packet that is waiting
-    HRESULT pass_on(IAudioCaptureClient& packets)
+    // takes every packet that is waiting, and lets go of the captures that ended; false if one did
+    bool read_captures()
+    {
+        const std::size_t ended = std::erase_if(captures_, [this](const Capture& capture) {
+            if (SUCCEEDED(read(capture))) {
+                return false;
+            }
+            mixer_.remove_input(capture.input);
+            return true;
+        });
+        return ended == 0;
+    }
+
+    // gives the mixer every packet of the capture that is waiting
+    HRESULT read(const Capture& capture)
     {
         for (;;) {
             UINT32 waiting = 0;
-            HRESULT result = packets.GetNextPacketSize(&waiting);
+            HRESULT result = capture.packets->GetNextPacketSize(&waiting);
             if (FAILED(result) || waiting == 0) {
                 return result;
             }
@@ -243,32 +287,40 @@ private:
             UINT32 frames = 0;
             DWORD flags = 0;
             UINT64 time = 0;
-            result = packets.GetBuffer(&data, &frames, &flags, nullptr, &time);
+            result = capture.packets->GetBuffer(&data, &frames, &flags, nullptr, &time);
             if (FAILED(result)) {
                 return result;
             }
-            // silence needs no packet: libobs fills gaps with it
-            if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0) {
-                obs_source_audio audio{};
-                audio.data[0] = data;
-                audio.frames = frames;
-                audio.speakers = SPEAKERS_STEREO;
-                audio.format = AUDIO_FORMAT_FLOAT;
-                audio.samples_per_sec = kSampleRate;
-                // Windows counts in 100 ns on the clock libobs uses
-                audio.timestamp = time * 100;
-                obs_source_output_audio(source_, &audio);
-            }
-            packets.ReleaseBuffer(frames);
+            const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+            mixer_.add(capture.input, {time, frames, silent ? nullptr : reinterpret_cast<const float*>(data)});
+            capture.packets->ReleaseBuffer(frames);
         }
+    }
+
+    // gives libobs the sum. silence needs no packet: libobs fills gaps with it
+    void pass_on(const SoundMixer::Packet& sum)
+    {
+        obs_source_audio audio{};
+        audio.data[0] = reinterpret_cast<const std::uint8_t*>(sum.samples);
+        audio.frames = static_cast<std::uint32_t>(sum.frames);
+        audio.speakers = SPEAKERS_STEREO;
+        audio.format = AUDIO_FORMAT_FLOAT;
+        audio.samples_per_sec = kSampleRate;
+        // Windows counts in 100 ns on the clock libobs uses
+        audio.timestamp = sum.time * 100;
+        obs_source_output_audio(source_, &audio);
     }
 
     obs_source_t* source_;
     const std::string what_;
     const ProcessSound sound_;
-    const FindProcess find_;
-    // the one captured, only used by the thread
-    std::optional<std::uint32_t> process_;
+    const FindProcesses find_;
+    // the rest is only used by the thread
+    SoundMixer mixer_;
+    // what find_ named last, and the captures that are open
+    std::vector<std::uint32_t> processes_;
+    std::vector<Capture> captures_;
+    bool warned_ = false;
     Event stop_;
     Event ready_;
     // last, so it starts once the rest is there
@@ -284,7 +336,7 @@ bool process_sound_available()
 }
 
 // the worker starts its thread
-ProcessSoundCapture::ProcessSoundCapture(obs_source* source, std::string what, ProcessSound sound, FindProcess find)
+ProcessSoundCapture::ProcessSoundCapture(obs_source* source, std::string what, ProcessSound sound, FindProcesses find)
     : worker_{std::make_unique<Worker>(source, std::move(what), sound, std::move(find))}
 {
 }

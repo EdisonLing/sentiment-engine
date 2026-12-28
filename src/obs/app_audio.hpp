@@ -27,4 +27,12 @@ std::optional<std::uint32_t> choose_app_process(const std::vector<platform::Proc
                                                 const std::string& program,
                                                 std::optional<std::uint32_t> current = std::nullopt);
 
+// which processes to capture so that all sound of the program is there once, given what this named the
+// last time. a capture has a process and those it started itself, so it is the one of
+// choose_app_process, those started by the ones it started, and so on by every second step; the
+// nearest first. empty if the program isn't running
+std::vector<std::uint32_t> choose_app_processes(const std::vector<platform::ProcessInfo>& processes,
+                                                const std::string& program,
+                                                const std::vector<std::uint32_t>& current = {});
+
 } // namespace sentiment::obs

@@ -8,7 +8,7 @@
 #include <obs.h>
 
 #include <cstdint>
-#include <optional>
+#include <vector>
 
 namespace sentiment::obs {
 
@@ -24,7 +24,7 @@ void register_desktop_sound_source()
         try {
             return new ProcessSoundCapture{
                 source, "the desktop sound", ProcessSound::all_but,
-                [own = platform::current_process_id()](std::optional<std::uint32_t>) { return std::optional{own}; }};
+                [own = platform::current_process_id()](const std::vector<std::uint32_t>&) { return std::vector{own}; }};
         } catch (...) {
             return nullptr;
         }

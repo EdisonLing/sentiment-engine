@@ -290,6 +290,7 @@ add_library(sentiment-obs STATIC
     src/obs/output_reaper.cpp
     src/obs/process_sound_capture.cpp
     src/obs/recording_path.cpp
+    src/obs/sound_mixer.cpp
     src/obs/stop_reason.cpp
     src/obs/target_capture.cpp
     src/obs/target_view.cpp

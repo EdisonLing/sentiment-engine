@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 namespace sentiment::obs {
 
@@ -46,6 +47,36 @@ std::optional<std::uint32_t> choose_app_process(const std::vector<platform::Proc
         }
     }
     return first;
+}
+
+// step by step from the first process. none is taken twice, as an id can be another process's by now,
+// which could even make a circle
+std::vector<std::uint32_t> choose_app_processes(const std::vector<platform::ProcessInfo>& processes,
+                                                const std::string& program, const std::vector<std::uint32_t>& current)
+{
+    const std::optional<std::uint32_t> first =
+        choose_app_process(processes, program, current.empty() ? std::nullopt : std::optional{current.front()});
+    std::vector<std::uint32_t> chosen;
+    std::vector<std::uint32_t> step;
+    if (first) {
+        step.push_back(*first);
+    }
+    std::vector<std::uint32_t> seen = step;
+    for (bool captured = true; !step.empty(); captured = !captured) {
+        if (captured) {
+            chosen.insert(chosen.end(), step.begin(), step.end());
+        }
+        std::vector<std::uint32_t> next;
+        for (const platform::ProcessInfo& process : processes) {
+            if (std::find(step.begin(), step.end(), process.parent_id) != step.end() &&
+                std::find(seen.begin(), seen.end(), process.id) == seen.end()) {
+                next.push_back(process.id);
+                seen.push_back(process.id);
+            }
+        }
+        step = std::move(next);
+    }
+    return chosen;
 }
 
 } // namespace sentiment::obs

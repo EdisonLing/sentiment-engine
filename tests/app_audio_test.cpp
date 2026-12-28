@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -49,6 +51,55 @@ TEST(AppAudio, TakesAProcessWithoutAStarter)
 {
     EXPECT_EQ(choose_app_process({{10, 999, "a.exe"}}, "a.exe"), 10u);
     EXPECT_EQ(choose_app_process({{10, 10, "a.exe"}}, "a.exe"), 10u);
+}
+
+// guards against: a silent track for a program whose sound comes from a helper of a helper, as with
+// WebView2, and sound that is in the track twice
+// expected: each process of the program is had by exactly one capture, which has a process and those
+// it started itself; nothing of other programs is
+// how: a program that starts a browser, which starts a helper for its sound, which starts one more
+TEST(AppAudio, CapturesEveryProcessOfAProgramOnce)
+{
+    const std::vector<ProcessInfo> processes{
+        {1, 0, "explorer.exe"}, {40, 30, "helper.exe"},  {10, 1, "music.exe"},    {20, 10, "webview.exe"},
+        {30, 20, "webview.exe"}, {31, 20, "webview.exe"}, {50, 40, "deepest.exe"}, {2, 1, "other.exe"},
+        {3, 2, "webview.exe"},
+    };
+    const std::vector<std::uint32_t> chosen = choose_app_processes(processes, "music.exe");
+    EXPECT_EQ(chosen, (std::vector<std::uint32_t>{10, 30, 31, 50}));
+    for (const ProcessInfo& process : processes) {
+        const auto captures = std::count_if(chosen.begin(), chosen.end(), [&](std::uint32_t id) {
+            return id == process.id || id == process.parent_id;
+        });
+        EXPECT_EQ(captures, process.id >= 10 ? 1 : 0) << process.id;
+    }
+}
+
+// the program itself is enough when nothing is deeper than its own helpers, as with Discord
+TEST(AppAudio, CapturesOneProcessWhenItsHelpersStartNone)
+{
+    const std::vector<ProcessInfo> processes{{10, 1, "Discord.exe"}, {20, 10, "Discord.exe"}, {30, 10, "Discord.exe"}};
+    EXPECT_EQ(choose_app_processes(processes, "Discord.exe"), std::vector<std::uint32_t>{10});
+    EXPECT_TRUE(choose_app_processes(processes, "Other.exe").empty());
+}
+
+// the current one comes first in what was chosen, with its helpers after it
+TEST(AppAudio, KeepsToOneCopyWithItsHelpers)
+{
+    const std::vector<ProcessInfo> processes{{10, 1, "a.exe"}, {11, 10, "b.exe"}, {12, 11, "b.exe"},
+                                             {20, 1, "a.exe"}, {21, 20, "b.exe"}, {22, 21, "b.exe"}};
+    EXPECT_EQ(choose_app_processes(processes, "a.exe"), (std::vector<std::uint32_t>{10, 12}));
+    EXPECT_EQ(choose_app_processes(processes, "a.exe", {20, 22}), (std::vector<std::uint32_t>{20, 22}));
+}
+
+// guards against: a search that never ends. a process keeps the id of its starter after that ended, and
+// Windows may give that id to a process it started later
+// expected: each process at most once
+// how: two that name each other as their starter, below the program, and one that names itself
+TEST(AppAudio, EndsWhenProcessesStartedEachOther)
+{
+    const std::vector<ProcessInfo> processes{{10, 12, "a.exe"}, {11, 10, "b.exe"}, {12, 11, "c.exe"}, {13, 13, "d.exe"}};
+    EXPECT_EQ(choose_app_processes(processes, "a.exe"), (std::vector<std::uint32_t>{10, 12}));
 }
 
 TEST(AppAudio, NamesATrackAfterItsProgram)

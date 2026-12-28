@@ -5,14 +5,15 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
+#include <vector>
 
 struct obs_source;
 
 namespace sentiment::obs {
 
-// which sound of a process and those it started is captured, on every output device
+// which sound of a process and those it started itself is captured, on every output device. Windows
+// leaves out what those start in turn
 enum class ProcessSound {
     // theirs alone
     only,
@@ -25,16 +26,17 @@ enum class ProcessSound {
 bool process_sound_available();
 
 // captures sound by the process that plays it, on a thread of its own, and hands it to a libobs
-// source. goes on by itself when the capture ends, as when Windows's audio service restarts, or when
-// there is another process to capture
+// source, that of several processes added up. goes on by itself when a capture ends, as when Windows's
+// audio service restarts, or when there are other processes to capture
 class ProcessSoundCapture {
 public:
-    // names the process to capture, given the one captured now; empty while there is none. called
-    // from the capture's thread, every few seconds
-    using FindProcess = std::function<std::optional<std::uint32_t>(std::optional<std::uint32_t> current)>;
+    // names the processes to capture, none twice, given what it named the last time; empty while there
+    // are none. called from the capture's thread, every few seconds. of more than SoundMixer takes the
+    // first ones are captured
+    using FindProcesses = std::function<std::vector<std::uint32_t>(const std::vector<std::uint32_t>& current)>;
 
     // starts capturing; the source must outlive this. what says in the log which sound it is
-    ProcessSoundCapture(obs_source* source, std::string what, ProcessSound sound, FindProcess find);
+    ProcessSoundCapture(obs_source* source, std::string what, ProcessSound sound, FindProcesses find);
 
     // stops and waits for the thread
     ~ProcessSoundCapture();
