@@ -189,6 +189,18 @@ sentiment::obs::OutputFactories make_fake_output_factories(std::shared_ptr<FakeR
             return std::make_unique<FakeRecordingOutput>(recording);
         };
     }
+    std::shared_ptr<FakeOutputControl> encoder = recording;
+    if (replay) {
+        encoder = replay;
+    }
+    if (encoder) {
+        factories.frame_counts = [encoder, counts = sentiment::obs::FrameCounts{}]() mutable {
+            ++encoder->count_reads;
+            counts.total += 240;
+            counts.skipped += encoder->skip_frames ? 60 : 0;
+            return counts;
+        };
+    }
     return factories;
 }
 

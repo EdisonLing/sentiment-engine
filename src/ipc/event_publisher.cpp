@@ -98,6 +98,12 @@ void EventPublisher::on_audio_device_changed(core::AudioKind kind, const std::st
     publish(notification("audio.changed", {{"kind", audio_kind_name(kind)}, {"id", id}}));
 }
 
+// whether it is behind now
+void EventPublisher::on_encoder_behind_changed(bool behind)
+{
+    publish(notification("encoder.behind", {{"behind", behind}}));
+}
+
 // the event has no params
 void EventPublisher::on_clip_save_started()
 {

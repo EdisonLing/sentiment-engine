@@ -2,6 +2,7 @@
 
 #include "config/engine_config.hpp"
 
+#include "core/picture_size.hpp"
 #include "obs/audio_mixes.hpp"
 #include "platform/filesystem.hpp"
 #include "platform/hotkey.hpp"
@@ -31,7 +32,8 @@ namespace {
 // the keys of the file, in the order they are written
 constexpr const char* kKeys[] = {
     "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
-    "audio_bitrate_kbps",   "separate_audio_tracks", "app_audio_tracks",     "output_width",         "output_height",         "fps",
+    "audio_bitrate_kbps",   "separate_audio_tracks", "app_audio_tracks",     "output_width",         "output_height",
+    "output_size_follows_monitor", "fps",
     "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "microphone_noise_reduction", "missing_video",
     "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
     "save_sound",
@@ -43,11 +45,7 @@ constexpr std::int64_t kMaxBufferSeconds = 600;
 // the longest video or audio bitrate (kbps) that a typo is more likely than a wish
 constexpr std::int64_t kMaxBitrateKbps = 200000;
 
-// the largest picture H.264 hardware encoders take (4096 x 2304 covers 4K and 1440p ultrawide), the
-// smallest one worth recording, and the highest frame rate a monitor delivers
-constexpr std::int64_t kMinOutputSide = 128;
-constexpr std::int64_t kMaxOutputWidth = 4096;
-constexpr std::int64_t kMaxOutputHeight = 2304;
+// the highest frame rate a monitor delivers
 constexpr std::int64_t kMaxFps = 240;
 
 // the most monitors libobs could list
@@ -109,7 +107,7 @@ std::int64_t read_number(const char* key, const json::value& value, std::int64_t
 // colour for pairs of pixels
 std::int64_t read_even(const char* key, const json::value& value, std::int64_t max)
 {
-    const std::int64_t number = read_number(key, value, kMinOutputSide, max);
+    const std::int64_t number = read_number(key, value, core::kMinPictureSide, max);
     if (number % 2 != 0) {
         fail(key, "must be an even number");
     }
@@ -209,6 +207,7 @@ json::object config_to_json(const EngineConfig& config)
                                             config.libobs.encoder.app_audio_tracks.end());
     object["output_width"] = config.video.width;
     object["output_height"] = config.video.height;
+    object["output_size_follows_monitor"] = config.output_size_follows_monitor;
     object["fps"] = config.video.fps;
     object["monitor_index"] = config.libobs.capture.monitor_index;
     object["monitor_id"] = config.libobs.capture.monitor_id;
@@ -326,9 +325,11 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
         } else if (name == "app_audio_tracks") {
             config.libobs.encoder.app_audio_tracks = read_programs("app_audio_tracks", value);
         } else if (name == "output_width") {
-            config.video.width = static_cast<std::uint32_t>(read_even("output_width", value, kMaxOutputWidth));
+            config.video.width = static_cast<std::uint32_t>(read_even("output_width", value, core::kMaxPictureWidth));
         } else if (name == "output_height") {
-            config.video.height = static_cast<std::uint32_t>(read_even("output_height", value, kMaxOutputHeight));
+            config.video.height = static_cast<std::uint32_t>(read_even("output_height", value, core::kMaxPictureHeight));
+        } else if (name == "output_size_follows_monitor") {
+            config.output_size_follows_monitor = read_bool("output_size_follows_monitor", value);
         } else if (name == "fps") {
             config.video.fps = static_cast<std::uint32_t>(read_number("fps", value, 1, kMaxFps));
         } else if (name == "monitor_index") {

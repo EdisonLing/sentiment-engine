@@ -13,6 +13,7 @@ the engine reads one json file when it starts, and again when a client asks it t
 | `buffer_length_seconds` | `30` | how long a clip is once the replay buffer has that much footage (1 to 600). a clip can be up to about 2 seconds longer, never shorter. it is held in memory |
 | `output_width` | `1920` | width of the recorded picture, even, 128 to 4096. every monitor is scaled to fit the picture, keeping its aspect ratio (bars where the shapes differ), so a 4K monitor shows whole in a 1080p clip |
 | `output_height` | `1080` | height of the recorded picture, even, 128 to 2304 |
+| `output_size_follows_monitor` | `false` | `true` records at the size of the captured monitor instead of `output_width` x `output_height` ([more](#output-size-that-follows-the-monitor)) |
 | `fps` | `60` | frames per second, 1 to 240. a monitor never delivers more frames than its refresh rate |
 | `video_bitrate_kbps` | `8000` | video bitrate. 8000 suits 1080p; for 4K around 25000 to 40000 looks good |
 | `audio_bitrate_kbps` | `160` | audio bitrate, of each track |
@@ -38,10 +39,19 @@ after editing the file, run `sentiment-ctl apply-settings` (or send [`settings.a
 | when it is used | settings |
 |---|---|
 | at once, keeping the footage in the replay buffer | `clip_directory`, `recordings_directory`, `video_bitrate_kbps`, `microphone_noise_reduction`, `save_sound`, `save_clip_hotkey`, `monitor_id`, `desktop_audio_device_id`, `microphone_device_id` |
-| at once, but the replay buffer starts over and **its footage is lost**. while a recording runs these wait until it ends, as they would cut it off | `output_width`, `output_height`, `fps`, `buffer_length_seconds`, `audio_bitrate_kbps`, `separate_audio_tracks`, `app_audio_tracks`, `disabled_encoder_vendors` |
+| at once, but the replay buffer starts over and **its footage is lost**. while a recording runs these wait until it ends, as they would cut it off | `output_width`, `output_height`, `output_size_follows_monitor`, `fps`, `buffer_length_seconds`, `audio_bitrate_kbps`, `separate_audio_tracks`, `app_audio_tracks`, `disabled_encoder_vendors` |
 | the next time the engine starts | `monitor_index` (and an emptied `monitor_id`), `missing_video`, `black_video_files` |
 
 `auto_arm` is about starting, so changing it arms or stops nothing
+
+### Output size that follows the monitor
+with `output_size_follows_monitor` on, clips and recordings have the size of the captured monitor, in real pixels and turned the way the monitor is:
+- a monitor larger than 4096 x 2304 is scaled down to fit in that, keeping its shape: 5120 x 1440 is recorded at 4096 x 1152, and a 4K monitor on its side at 1296 x 2304. the width is a multiple of 4 and the height even, so up to 3 pixels may go
+- while a game or window is captured in place of the monitor, it is scaled to fit the monitor's size
+- `output_width` and `output_height` are used if there is no monitor (`missing_video` `"black_video"`), and again once this is turned off
+- choosing a monitor of another size makes the replay buffer start over, so **its footage is lost**, as with the settings above. so does changing the monitor's resolution or turning it, once the new size has stayed for 5 seconds: some games change the resolution each time they lose the focus. a recording that runs is never cut off: it keeps its size, and the new one is used after it
+- if the monitor is unplugged, the size stays as it was until it is back
+- consider `video_bitrate_kbps` too, which doesn't follow the size
 
 ### Programs with an audio track of their own
 `"app_audio_tracks": ["Discord.exe", "Spotify.exe"]` adds a track with only that program's sound for each, after `Desktop audio` and `Microphone`, in this order and named like the program without `.exe`. so an editor can turn a voice call or music up, down or off

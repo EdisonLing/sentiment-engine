@@ -49,6 +49,20 @@ std::string reason_text(core::StopReason reason)
     return "for an unknown reason";
 }
 
+// what a failed save means to them
+std::string failure_text(core::SaveFailure failure)
+{
+    switch (failure) {
+    case core::SaveFailure::write_failed:
+        return "the clip couldn't be written";
+    case core::SaveFailure::timed_out:
+        return "the save took too long";
+    case core::SaveFailure::encoder_behind:
+        return "the encoder is too slow for this size and frame rate";
+    }
+    return "the clip couldn't be written";
+}
+
 } // namespace
 
 // keeps a reference to the stream
@@ -76,6 +90,13 @@ void ConsoleEngineListener::on_audio_device_changed(core::AudioKind kind, const 
     print(id.empty() ? what + " off" : "capturing " + what + " from " + id);
 }
 
+// says what may go wrong meanwhile
+void ConsoleEngineListener::on_encoder_behind_changed(bool behind)
+{
+    print(behind ? "the encoder is too slow for this size and frame rate, so clips may not be saved"
+                 : "the encoder keeps up again");
+}
+
 // the path and the length of the clip
 void ConsoleEngineListener::on_clip_saved(const core::ClipInfo& clip)
 {
@@ -85,8 +106,7 @@ void ConsoleEngineListener::on_clip_saved(const core::ClipInfo& clip)
 // says what went wrong in words
 void ConsoleEngineListener::on_clip_save_failed(core::SaveFailure failure)
 {
-    print(std::string{"clip not saved: "} +
-          (failure == core::SaveFailure::timed_out ? "the save took too long" : "the clip couldn't be written"));
+    print("clip not saved: " + failure_text(failure));
 }
 
 // says why in words

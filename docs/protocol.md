@@ -95,7 +95,7 @@ while a recording is starting or running the engine refuses. a client that wants
 what the engine is doing right now
 
 - params: none
-- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false, "desktop_audio": "default", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected. `target` is what is captured in place of the monitor: a game or window as `{"kind": "game", "name": "Hades II", "pid": 12345, "window": "1311790"}`, `{"kind": "standby"}`, or `null` for the monitor (see `capture.set_target`). `buffer_waiting` is `true` in standby if the replay buffer is armed when that ends
+- result: `{"buffer": "active", "recording": "stopped", "saving_clip": false, "monitor": "\\\\?\\DISPLAY#...", "monitor_stand_in": false, "desktop_audio": "default", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false, "encoder_behind": false}`; `buffer` and `recording` are `"stopped"`, `"active"` or `"stopping"`. `monitor` is the id of the monitor being captured (see `monitor.list`), or `null` when none is. `monitor_stand_in` is `true` when the chosen monitor wasn't connected at startup and the primary one is captured instead, until a monitor is selected. `target` is what is captured in place of the monitor: a game or window as `{"kind": "game", "name": "Hades II", "pid": 12345, "window": "1311790"}`, `{"kind": "standby"}`, or `null` for the monitor (see `capture.set_target`). `buffer_waiting` is `true` in standby if the replay buffer is armed when that ends. `encoder_behind` is `true` while the video encoder is too slow (see `encoder.behind`)
 
 ### `monitor.list`
 the monitors that can be captured
@@ -104,7 +104,7 @@ the monitors that can be captured
 - result: `[{"id": "\\\\?\\DISPLAY#...", "name": "DELL G2723H", "width": 1920, "height": 1080, "primary": false, "captured": true}]`. `id` is the monitor's Windows device interface path, which stays the same when others are plugged in or out; `name` may be empty; the size is in real pixels
 
 ### `monitor.select`
-captures another monitor from now on, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show the old monitor and then the new one. the picture follows a frame or two later, scaled to fit the output size. the choice is also saved to the settings file for the next start
+captures another monitor from now on, without stopping anything: the buffer keeps its footage and a recording carries on, so either may show the old monitor and then the new one. the picture follows a frame or two later, scaled to fit the output size. only if the output size follows the monitor ([configuration](configuration.md#output-size-that-follows-the-monitor)) and the new one has another size does the buffer start over right after, with `buffer.stopped`, `buffer.armed` and `settings.applied`. the choice is also saved to the settings file for the next start
 
 - params: `{"id": "\\\\?\\DISPLAY#..."}`
 - result: `{"saved": true}`, or `{"saved": false, "problem": "..."}` if the switch happened but the settings file couldn't be changed. selecting the monitor already chosen changes nothing and sends no event, except in standby, which any selection ends
@@ -269,8 +269,15 @@ another audio device is captured from now on, after `audio.select`
 
 - params: `{"kind": "microphone", "id": "default"}`
 
+### `encoder.behind`
+the video encoder is too slow for the size and frame rate, or no longer is. clips and recordings are uneven meanwhile, and a clip may fail to save (`encoder_behind` in `clip.save_failed`). a smaller size or a lower frame rate helps
+
+sent once when it begins, after at least 2% of the frames were skipped in each of about 10 seconds in a row, so not for a short spike. sent once more when it ends, after as long without, or when the replay buffer and the recording have stopped
+
+- params: `{"behind": true}`
+
 ### `settings.applied`
-settings that changed in the settings file were applied: after `settings.apply` from any client, and when a recording that settings waited for has ended. not sent when nothing changed
+settings that changed in the settings file were applied: after `settings.apply` from any client, when a recording that settings waited for has ended, and when the output size followed the monitor to another size (`applied` is then `["output_size_follows_monitor"]`). not sent when nothing changed
 
 - params: the same fields as the result of `settings.apply`
 
@@ -294,7 +301,7 @@ a clip from `buffer.save` was written
 ### `clip.save_failed`
 a clip from `buffer.save` couldn't be written; no file exists
 
-- params: `{"reason": "write_failed"}`, one of `write_failed` (the file couldn't be written, or a disarm cut the save off; libobs only logs why, so a full disk isn't reported separately), `timed_out`
+- params: `{"reason": "write_failed"}`, one of `write_failed` (the file couldn't be written, or a disarm cut the save off; libobs only logs why, so a full disk isn't reported separately), `timed_out` (it took too long), `encoder_behind` (it took too long because the video encoder is too slow for the size and frame rate)
 
 ### `recording.stopped`
 a recording stopped and its file is closed, after `recording.stop` or on its own. the file is complete when `reason` is `requested`; on a failure it may be partial or missing

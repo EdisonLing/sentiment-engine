@@ -6,7 +6,9 @@ what changed for users and client authors in each version. versions are `major.m
 ### Added
 - `capture.set_target` captures one game or window in place of the monitor, so clips don't show the desktop or other windows. the monitor comes back when the game or window closes, and switching keeps the footage in the buffer. nothing is loaded into the game ([protocol](docs/protocol.md#captureset_target))
 - standby: the engine records nothing and lets go of the screen, sound and microphone until there is something to capture, then arms the replay buffer again (`capture.set_target` with `{"kind": "standby"}`, `capture.target_changed`, `target` and `buffer_waiting` in `engine.status`)
+- `output_size_follows_monitor`, off by default: clips and recordings have the size of the captured monitor, as far as encoders can, also after another monitor is chosen or its resolution changes ([configuration](docs/configuration.md#output-size-that-follows-the-monitor))
 - settings can be changed without restarting the engine: `settings.apply` (`sentiment-ctl apply-settings`) reads the settings file again and uses what changed, and `settings.applied` tells every client. size, frame rate, clip length, audio tracks and encoders make the replay buffer start over, which drops its footage, and wait for a recording to end ([which settings](docs/configuration.md#changing-settings-while-the-engine-runs))
+- the engine tells when the video encoder is too slow for the size and frame rate, which can keep clips from being saved: `encoder.behind`, `encoder_behind` in `engine.status`, and `encoder_behind` as the reason of `clip.save_failed` ([protocol](docs/protocol.md#encoderbehind))
 - `clip.list`, which lists the clips in the clip folder with their path, length and date (`sentiment-ctl clips`)
 - the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it
 - **Open clips folder** in the tray menu
@@ -17,6 +19,7 @@ what changed for users and client authors in each version. versions are `major.m
 - an optional sound when a clip is saved (`save_sound`: `chime`, `pop`, `bell` or `shutter`), off by default. it is kept out of clips; while it is on, the default desktop audio records every output device, not only the default one
 
 ### Changed
+- the start animation plays only when the engine starts, also if it starts paused, and no longer each time clipping resumes
 - clips are named after the game or app being recorded and the time, like `Elden-Ring__2026-12-23__14-05-09.mp4` (`Desktop__...` when there is none), instead of only the time. recordings keep their names
 - arming the buffer and starting a recording no longer hold up other clients' commands. a client that sends more commands before a start's reply may get their replies first ([protocol](docs/protocol.md#messages))
 - `engine.shutdown` (and `sentiment-ctl stop`) is refused with `10001` while a recording is starting or running, and waits for a clip being saved, whose event still reaches the clients

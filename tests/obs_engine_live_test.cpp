@@ -5,6 +5,7 @@
 #include "obs/encoder_choice.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/libobs_output.hpp"
+#include "obs/monitor_size.hpp"
 #include "obs/mp4_duration.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
@@ -302,6 +303,41 @@ TEST(ObsEngineLiveTest, ChangesThePictureAndTheEncodersWhileItRuns)
     result = engine.reconfigure([&] { pipeline->reconfigure(VideoSettings{1280, 720, 30}, settings); });
     EXPECT_TRUE(result.restarted);
     expect_clip(1280, 720, 1, folder.path() / "after");
+}
+
+// guards against: a monitor whose own size the encoder refuses, or libobs changes by a few pixels
+// expected: a clip of each monitor has exactly the size that monitor is to be recorded at
+// how: point the capture at each monitor in turn, change the picture to its size, and measure a clip.
+// covers the sizes of the monitors this PC has
+TEST(ObsEngineLiveTest, RecordsEachMonitorAtItsOwnSize)
+{
+    ClipFolder folder;
+    LibobsSettings settings;
+    settings.clip_directory = folder.path();
+    ObsContext context{VideoSettings{1280, 720, 30}};
+    const auto pipeline = std::make_shared<sentiment::obs::CapturePipeline>(context, settings);
+    RecordingListener listener;
+    ObsEngine engine{make_libobs_output_factories(pipeline, settings.capture.black_video_files)};
+    engine.set_listener(&listener);
+    engine.arm_buffer();
+
+    std::size_t saved = 0;
+    for (const std::string& id : sentiment::obs::monitor_ids()) {
+        const auto size = sentiment::obs::monitor_picture_size(id);
+        ASSERT_TRUE(size) << id;
+        engine.select_monitor(id);
+        const auto result =
+            engine.reconfigure([&] { pipeline->reconfigure(VideoSettings{size->width, size->height, 30}, settings); });
+        ASSERT_EQ(result.change_problem + result.arm_problem, "");
+        std::this_thread::sleep_for(2s);
+        engine.save_clip();
+        ++saved;
+        ASSERT_TRUE(wait_for([&] { return listener.clips().size() == saved || !listener.save_failures().empty(); }));
+        ASSERT_EQ(listener.clips().size(), saved);
+        const auto frame = sentiment::test::read_first_frame_stats(listener.clips().back().path);
+        EXPECT_EQ(frame.width, static_cast<int>(size->width)) << id;
+        EXPECT_EQ(frame.height, static_cast<int>(size->height)) << id;
+    }
 }
 
 // guards against: a change libobs can't make leaving the engine with no encoders or no picture

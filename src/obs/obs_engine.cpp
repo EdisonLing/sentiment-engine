@@ -316,6 +316,7 @@ core::EngineStatus ObsEngine::status() const
     status.buffer = buffer_.lifecycle.state();
     status.recording = recording_.lifecycle.state();
     status.saving_clip = save_.saving();
+    status.encoder_behind = encoder_load_.behind();
     return status;
 }
 
@@ -518,6 +519,7 @@ std::optional<std::string> ObsEngine::settle_start(Slot<OutputT>& slot, std::uni
         failure = std::string{"the "} + name + " stopped while starting";
     } else {
         slot.output = std::move(output);
+        watch_encoder();
         changed_.notify_all();
         return std::nullopt;
     }
@@ -586,6 +588,40 @@ bool ObsEngine::other_output_idle(const Slot<OutputT>& /*slot*/) const
         return !busy(recording_);
     } else {
         return !busy(buffer_);
+    }
+}
+
+// the counts go on while nothing encodes, so they are taken as they are now
+void ObsEngine::watch_encoder()
+{
+    if (watching_encoder_ || !factories_.frame_counts) {
+        return;
+    }
+    watching_encoder_ = true;
+    encoder_load_.restart(factories_.frame_counts());
+    events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
+}
+
+// the counts are read under the lock: the video can't be set up anew while an output runs, and none
+// can stop meanwhile. without an output nothing is behind
+void ObsEngine::on_encoder_check()
+{
+    std::unique_lock lock{mutex_};
+    bool changed = false;
+    if (buffer_.lifecycle.state() == core::OutputState::stopped &&
+        recording_.lifecycle.state() == core::OutputState::stopped) {
+        watching_encoder_ = false;
+        changed = encoder_load_.behind();
+        encoder_load_.restart({});
+    } else {
+        changed = encoder_load_.update(factories_.frame_counts());
+        events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
+    }
+    const bool behind = encoder_load_.behind();
+    lock.unlock();
+
+    if (changed) {
+        notify([&](core::EngineListener& listener) { listener.on_encoder_behind_changed(behind); });
     }
 }
 
@@ -701,10 +737,13 @@ void ObsEngine::on_save_timeout()
     if (!outcome) {
         return;
     }
+    // libobs writes a clip once the encoder has reached the moment it was asked for
+    const core::SaveFailure failure =
+        encoder_load_.struggling() ? core::SaveFailure::encoder_behind : *outcome->failure;
     changed_.notify_all();
     lock.unlock();
 
-    notify([&](core::EngineListener& listener) { listener.on_clip_save_failed(*outcome->failure); });
+    notify([&](core::EngineListener& listener) { listener.on_clip_save_failed(failure); });
 }
 
 // XXX(mp4-output-stop-before-file-closed): libobs signals stop before it closes the file, so the

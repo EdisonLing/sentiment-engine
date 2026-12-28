@@ -272,6 +272,14 @@ OutputFactories make_libobs_output_factories(std::shared_ptr<CapturePipeline> pi
         std::string name = windows ? windows->name() : std::string{};
         return name.empty() ? platform::visible_app_name(pipeline->sources.monitor()) : name;
     };
+    if (pipeline->sources.has_video()) {
+        // two atomic reads in libobs
+        factories.frame_counts = [] {
+            const video_t* video = obs_get_video();
+            return video ? FrameCounts{video_output_get_total_frames(video), video_output_get_skipped_frames(video)}
+                         : FrameCounts{};
+        };
+    }
     if (!pipeline->sources.has_video() && black_video_files == BlackVideoFiles::extract_audio) {
         factories.finish_file = [](const std::filesystem::path& file) { return replace_media_with_audio(file); };
     }

@@ -65,6 +65,7 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.video.width, 1920u);
     EXPECT_EQ(config.video.height, 1080u);
     EXPECT_EQ(config.video.fps, 60u);
+    EXPECT_FALSE(config.output_size_follows_monitor);
     EXPECT_TRUE(config.libobs.encoder.separate_audio_tracks);
     EXPECT_TRUE(config.libobs.encoder.app_audio_tracks.empty());
     EXPECT_FALSE(config.libobs.capture.microphone_noise_reduction);
@@ -86,6 +87,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "app_audio_tracks": ["Discord.exe", "Spotify.EXE"],
         "output_width": 3840,
         "output_height": 2160,
+        "output_size_follows_monitor": true,
         "fps": 120,
         "monitor_index": 2,
         "monitor_id": "\\\\?\\DISPLAY#ABC",
@@ -110,6 +112,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.encoder.app_audio_tracks, (std::vector<std::string>{"Discord.exe", "Spotify.EXE"}));
     EXPECT_EQ(config.video.width, 3840u);
     EXPECT_EQ(config.video.height, 2160u);
+    EXPECT_TRUE(config.output_size_follows_monitor);
     EXPECT_EQ(config.video.fps, 120u);
     EXPECT_EQ(config.libobs.capture.monitor_index, 2u);
     EXPECT_EQ(config.libobs.capture.monitor_id, R"(\\?\DISPLAY#ABC)");
@@ -150,6 +153,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.encoder.separate_audio_tracks = false;
     config.libobs.encoder.app_audio_tracks = {"b.exe", "a.exe"};
     config.video = {2560, 1440, 144};
+    config.output_size_follows_monitor = true;
     config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
     config.libobs.capture.monitor_index = 1;
     config.libobs.capture.monitor_id = R"(\\?\DISPLAY#XYZ)";
@@ -228,6 +232,7 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"output_width": 64})", "output_width"},
         {R"({"output_height": 2306})", "output_height"},
         {R"({"output_height": 1080.5})", "output_height"},
+        {R"({"output_size_follows_monitor": 1})", "output_size_follows_monitor"},
         {R"({"fps": 0})", "fps"},
         {R"({"fps": 241})", "fps"},
         {R"({"fps": "60"})", "fps"},
@@ -353,6 +358,7 @@ TEST(EngineConfigTest, NamesTheKeysThatDiffer)
         {"audio_bitrate_kbps", "96"},         {"separate_audio_tracks", "false"},
         {"app_audio_tracks", R"(["a.exe"])"},
         {"output_width", "1280"},             {"output_height", "720"},
+        {"output_size_follows_monitor", "true"},
         {"fps", "30"},                        {"monitor_index", "1"},
         {"monitor_id", R"("m")"},             {"desktop_audio_device_id", R"("d")"},
         {"microphone_device_id", R"("d")"},   {"microphone_noise_reduction", "true"},

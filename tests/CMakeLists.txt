@@ -15,8 +15,9 @@ target_compile_definitions(sentiment-test-main PRIVATE WIN32_LEAN_AND_MEAN NOMIN
 #               layer split over several executables
 #   LABELS      labels added to the layer's, e.g. live for tests that need real capture hardware
 #   PROPERTIES  test properties as key value pairs, overriding the defaults (TIMEOUT 30)
-#   OBS_RUNTIME builds into the libobs runtime folder; tests are listed when ctest runs instead
-#               of after linking, since listing them loads libobs
+#   OBS_RUNTIME builds into the libobs runtime folder
+# tests are listed when ctest runs instead of after linking: a machine that is busy building can take
+# long to start a program, and a build shouldn't depend on loading libobs
 function(sentiment_add_layer_tests layer)
     cmake_parse_arguments(PARSE_ARGV 1 arg "OBS_RUNTIME" "NAME" "SOURCES;LIBRARIES;LABELS;PROPERTIES")
     if(arg_UNPARSED_ARGUMENTS)
@@ -34,17 +35,16 @@ function(sentiment_add_layer_tests layer)
 
     target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-    set(discovery_mode POST_BUILD)
     if(arg_OBS_RUNTIME)
         sentiment_use_obs_runtime(${target})
-        set(discovery_mode PRE_TEST)
     endif()
 
     # a list inside PROPERTIES would split into separate key value pairs, so escape it
     set(labels ${layer} ${arg_LABELS})
     string(REPLACE ";" "\;" labels "${labels}")
     gtest_discover_tests(${target}
-        DISCOVERY_MODE ${discovery_mode}
+        DISCOVERY_MODE PRE_TEST
+        DISCOVERY_TIMEOUT 60
         PROPERTIES TIMEOUT 30 LABELS "${labels}" ${arg_PROPERTIES}
     )
 endfunction()
@@ -58,6 +58,7 @@ sentiment_add_layer_tests(core
     SOURCES
         engine_interface_test.cpp
         event_fan_out_test.cpp
+        picture_size_test.cpp
         scoped_listener_test.cpp
         test_main_test.cpp
     LIBRARIES
@@ -67,6 +68,7 @@ sentiment_add_layer_tests(core
 sentiment_add_layer_tests(platform
     SOURCES
         child_process_test.cpp
+        engine_locks_test.cpp
         filesystem_test.cpp
         hotkey_test.cpp
         hotkey_tracker_test.cpp
@@ -130,6 +132,7 @@ sentiment_add_layer_tests(app
         clip_sound_listener_test.cpp
         console_listener_test.cpp
         settings_applier_test.cpp
+        size_change_watch_test.cpp
     LIBRARIES
         sentiment-app
 )
@@ -191,6 +194,14 @@ sentiment_add_layer_tests(config
         sentiment-platform
 )
 
+# the parts of the benchmark (benchmarks/) that measure nothing
+sentiment_add_layer_tests(benchmark
+    SOURCES
+        capture_measurement_test.cpp
+    LIBRARIES
+        sentiment-benchmark
+)
+
 # fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
 sentiment_add_layer_tests(obs
     SOURCES
@@ -199,8 +210,10 @@ sentiment_add_layer_tests(obs
         clip_folder_test.cpp
         clip_name_test.cpp
         clip_save_lifecycle_test.cpp
+        encoder_load_test.cpp
         encoder_choice_test.cpp
         monitor_choice_test.cpp
+        monitor_size_test.cpp
         event_thread_test.cpp
         file_finisher_test.cpp
         output_reaper_test.cpp

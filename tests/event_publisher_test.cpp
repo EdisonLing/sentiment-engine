@@ -105,8 +105,10 @@ TEST_F(EventPublisherTest, SendsEachEventAsTheDocumentedNotification)
     publisher_.on_clip_save_failed(SaveFailure::timed_out);
     publisher_.on_buffer_stopped(StopReason::encoder_failed);
     publisher_.on_recording_stopped({"C:\\Videos\\r.mp4", 120000ms}, StopReason::requested);
+    publisher_.on_encoder_behind_changed(true);
+    publisher_.on_clip_save_failed(SaveFailure::encoder_behind);
 
-    ASSERT_EQ(messages_.size(), 6u);
+    ASSERT_EQ(messages_.size(), 8u);
     EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "buffer.armed", "params": {}})"));
     EXPECT_EQ(sent(1), json::parse(R"({"jsonrpc": "2.0", "method": "recording.started",
         "params": {"path": "C:\\Videos\\r.mp4"}})"));
@@ -118,6 +120,9 @@ TEST_F(EventPublisherTest, SendsEachEventAsTheDocumentedNotification)
         "params": {"reason": "encoder_failed"}})"));
     EXPECT_EQ(sent(5), json::parse(R"({"jsonrpc": "2.0", "method": "recording.stopped",
         "params": {"path": "C:\\Videos\\r.mp4", "duration_ms": 120000, "reason": "requested"}})"));
+    EXPECT_EQ(sent(6), json::parse(R"({"jsonrpc": "2.0", "method": "encoder.behind", "params": {"behind": true}})"));
+    EXPECT_EQ(sent(7), json::parse(R"({"jsonrpc": "2.0", "method": "clip.save_failed",
+        "params": {"reason": "encoder_behind"}})"));
 }
 
 // guards against: a reason that has no name on the wire, so clients get a blank or wrong one

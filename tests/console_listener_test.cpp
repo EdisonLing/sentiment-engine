@@ -28,20 +28,26 @@ TEST(ConsoleEngineListenerTest, PrintsOneLinePerEvent)
     listener.on_clip_saved(ClipInfo{"C:\\Clips\\a.mp4", 30500ms});
     listener.on_clip_save_failed(SaveFailure::write_failed);
     listener.on_clip_save_failed(SaveFailure::timed_out);
+    listener.on_clip_save_failed(SaveFailure::encoder_behind);
     listener.on_buffer_stopped(StopReason::encoder_failed);
     listener.on_recording_stopped(RecordingInfo{"C:\\Rec\\b.mp4", 125400ms}, StopReason::requested);
     listener.on_capture_target_changed(
         sentiment::core::CaptureTarget{.kind = sentiment::core::CaptureTarget::Kind::standby});
     listener.on_capture_target_changed(std::nullopt);
+    listener.on_encoder_behind_changed(true);
+    listener.on_encoder_behind_changed(false);
 
     EXPECT_EQ(out.str(),
               "clip saved: C:\\Clips\\a.mp4 (30.5 s)\n"
               "clip not saved: the clip couldn't be written\n"
               "clip not saved: the save took too long\n"
+              "clip not saved: the encoder is too slow for this size and frame rate\n"
               "replay buffer stopped: the encoder failed\n"
               "recording stopped: C:\\Rec\\b.mp4 (125.4 s), stopped as asked\n"
               "in standby: waiting for something to capture\n"
-              "standby ended\n");
+              "standby ended\n"
+              "the encoder is too slow for this size and frame rate, so clips may not be saved\n"
+              "the encoder keeps up again\n");
 }
 
 TEST(ConsoleEngineListenerTest, SaysSomethingForEveryStopReason)

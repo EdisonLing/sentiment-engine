@@ -19,10 +19,12 @@
 #include "obs/desktop_sound_source.hpp"
 #include "obs/libobs_output.hpp"
 #include "obs/monitor_choice.hpp"
+#include "obs/monitor_size.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/obs_engine.hpp"
 #include "platform/filesystem.hpp"
 #include "platform/hotkey.hpp"
+#include "platform/engine_locks.hpp"
 #include "platform/instance_lock.hpp"
 #include "platform/monitors.hpp"
 #include "platform/process.hpp"
@@ -58,10 +60,10 @@ namespace {
 
 // dev and release builds use separate names, so a dev engine never collides with an installed one
 #ifdef SENTIMENT_DEV_BUILD
-constexpr std::string_view kInstanceLockName = "Sentiment.Engine.Dev";
+constexpr std::string_view kInstanceLockName = sentiment::platform::kDevEngineLockName;
 constexpr const char* kLogName = "engine-dev";
 #else
-constexpr std::string_view kInstanceLockName = "Sentiment.Engine";
+constexpr std::string_view kInstanceLockName = sentiment::platform::kEngineLockName;
 constexpr const char* kLogName = "engine";
 #endif
 
@@ -70,6 +72,12 @@ constexpr std::size_t kTokenBytes = 32;
 
 // how long clients get to close politely on shutdown before they are dropped
 constexpr std::chrono::seconds kShutdownGrace{5};
+
+// prints the size and rate of what is recorded from now on
+void print_picture(const sentiment::obs::VideoSettings& picture)
+{
+    std::cout << "video: " << picture.width << "x" << picture.height << " at " << picture.fps << " fps" << std::endl;
+}
 
 // prints what became of changed settings, one line for each group
 void print_applied(const sentiment::core::AppliedSettings& settings)
@@ -137,9 +145,15 @@ int main()
 
         // declared in the order they are built, so they are destroyed in the reverse: the engine
         // finishes its outputs and reports to the console before libobs shuts down
-        sentiment::obs::ObsContext obs_context{config.video};
-        std::cout << "video: " << config.video.width << "x" << config.video.height << " at " << config.video.fps
-                  << " fps" << std::endl;
+        sentiment::obs::VideoSettings picture = config.video;
+        if (config.output_size_follows_monitor) {
+            if (const auto size = sentiment::obs::chosen_monitor_picture_size(config.libobs.capture)) {
+                picture.width = size->width;
+                picture.height = size->height;
+            }
+        }
+        sentiment::obs::ObsContext obs_context{picture};
+        print_picture(picture);
         const std::vector<std::string> monitors = sentiment::obs::monitor_names();
         const std::vector<std::string> monitor_ids = sentiment::obs::monitor_ids();
         std::string primary;
@@ -283,9 +297,15 @@ int main()
             engine.select_audio_device(kind, id);
         };
         targets.restart_buffer = [&engine, &pipeline](const sentiment::config::EngineConfig& next) {
-            return engine.reconfigure([&] { pipeline->reconfigure(next.video, next.libobs); });
+            return engine.reconfigure([&] {
+                pipeline->reconfigure(next.video, next.libobs);
+                print_picture(next.video);
+            });
         };
-        sentiment::app::SettingsApplier applier{config, load_config, std::move(targets),
+        targets.monitor_size = [&pipeline] {
+            return sentiment::obs::monitor_picture_size(pipeline->sources.monitor());
+        };
+        sentiment::app::SettingsApplier applier{config, picture, load_config, std::move(targets),
                                                 [&publisher](const sentiment::core::AppliedSettings& settings) {
                                                     print_applied(settings);
                                                     publisher.on_settings_applied(settings);
