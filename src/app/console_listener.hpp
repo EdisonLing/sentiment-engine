@@ -28,7 +28,7 @@ public:
     void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;
 
     // "the encoder is too slow for this size and frame rate, ..." or "the encoder keeps up again"
-    void on_encoder_behind_changed(bool behind) override;
+    void on_encoder_behind_changed(std::optional<core::EncoderBehindCause> cause) override;
 
     // "clip saved: <path> (<seconds> s)"
     void on_clip_saved(const core::ClipInfo& clip) override;

@@ -98,10 +98,14 @@ void EventPublisher::on_audio_device_changed(core::AudioKind kind, const std::st
     publish(notification("audio.changed", {{"kind", audio_kind_name(kind)}, {"id", id}}));
 }
 
-// whether it is behind now
-void EventPublisher::on_encoder_behind_changed(bool behind)
+// whether it is behind now, and why if so
+void EventPublisher::on_encoder_behind_changed(std::optional<core::EncoderBehindCause> cause)
 {
-    publish(notification("encoder.behind", {{"behind", behind}}));
+    boost::json::object params{{"behind", cause.has_value()}};
+    if (cause) {
+        params["cause"] = encoder_behind_cause_name(*cause);
+    }
+    publish(notification("encoder.behind", std::move(params)));
 }
 
 // the event has no params
@@ -118,10 +122,16 @@ void EventPublisher::on_clip_saved(const core::ClipInfo& clip)
     set_clip_outcome_pending(false);
 }
 
-// the reason goes out by name
+// the reason goes out by name, and with it why the encoder was behind if that was it
 void EventPublisher::on_clip_save_failed(core::SaveFailure failure)
 {
-    publish(notification("clip.save_failed", {{"reason", save_failure_name(failure)}}));
+    boost::json::object params{{"reason", save_failure_name(failure)}};
+    if (failure == core::SaveFailure::encoder_behind) {
+        params["cause"] = encoder_behind_cause_name(core::EncoderBehindCause::settings_too_high);
+    } else if (failure == core::SaveFailure::pc_busy) {
+        params["cause"] = encoder_behind_cause_name(core::EncoderBehindCause::pc_busy);
+    }
+    publish(notification("clip.save_failed", std::move(params)));
     set_clip_outcome_pending(false);
 }
 

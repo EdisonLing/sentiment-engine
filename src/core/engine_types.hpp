@@ -42,6 +42,14 @@ struct CaptureTarget {
     bool operator==(const CaptureTarget&) const = default;
 };
 
+// why the video encoder is behind
+enum class EncoderBehindCause {
+    // the size and frame rate are too much for it
+    settings_too_high,
+    // other programs keep the PC busy, so frames are drawn late and the encoder doesn't get its turn
+    pc_busy,
+};
+
 // snapshot of what the engine is doing
 struct EngineStatus {
     OutputState buffer = OutputState::stopped;
@@ -62,8 +70,8 @@ struct EngineStatus {
     std::optional<CaptureTarget> target{};
     // in standby: the replay buffer is armed once that ends
     bool buffer_waiting = false;
-    // the video encoder has been too slow for the size and frame rate for a while
-    bool encoder_behind = false;
+    // why the video encoder has been behind for a while; empty when it keeps up
+    std::optional<EncoderBehindCause> encoder_behind{};
 };
 
 // the two sources of sound in a recording
@@ -174,6 +182,8 @@ enum class SaveFailure {
     timed_out,
     // the same, because the video encoder is too slow for the size and frame rate
     encoder_behind,
+    // the same, because the video encoder is behind on a PC that is busy with other programs
+    pc_busy,
 };
 
 } // namespace sentiment::core

@@ -2,7 +2,11 @@
 
 #pragma once
 
+#include "core/engine_types.hpp"
+
 #include <cstdint>
+#include <deque>
+#include <optional>
 #include <string>
 
 namespace sentiment::obs {
@@ -25,13 +29,20 @@ struct FrameCounts {
 // size and frame rate. what counts is how far behind it is: libobs hands it every frame that is due,
 // late and repeated ones too, so one that is fast enough gets through all of them, however busy the
 // processor is. one that is too slow is further behind every second, and a clip can only be written once
-// it has reached the moment of the save. does no locking of its own
+// it has reached the moment of the save.
+//
+// late frames tell why it is behind. drawing is little work, so if many frames are late then other
+// programs have the PC, and the encoder's own thread doesn't get its turn either. does no locking of its
+// own
 class EncoderLoad {
 public:
     // being this far behind counts, which is well before saves run into their timeout
     static constexpr double kSecondsToTell = 2.0;
     // that far behind at this many checks in a row is falling behind, and as many without end it
     static constexpr int kChecksToTell = 10;
+    // this share of the frames drawn late in as many checks means that the PC is busy. on one PC it was
+    // 93% with a busy processor, and none with a size and frame rate that were too much
+    static constexpr double kLateShare = 0.25;
 
     // what happened since the check before
     struct Check {
@@ -47,15 +58,18 @@ public:
     // are due meanwhile never reach it
     void restart(const FrameCounts& now);
 
-    // takes in the counts at another check; returns whether behind() changed. counts that went back
+    // takes in the counts at another check; returns whether behind() changed, which includes
+    // its cause. counts that went back
     // belong to a new video setup, which starts over
     bool update(const FrameCounts& now);
 
-    // whether the encoder has been too far behind for a while
-    bool behind() const;
+    // why the encoder has been too far behind for a while, empty if it hasn't. a busy PC gives way to
+    // the settings if the encoder still falls further behind once frames are on time, never the other
+    // way round
+    std::optional<core::EncoderBehindCause> behind() const;
 
-    // whether it was too far behind at the last check, or has been for a while
-    bool struggling() const;
+    // the same, also if it was too far behind only at the last check
+    std::optional<core::EncoderBehindCause> struggling() const;
 
     // the last check
     const Check& last_check() const;
@@ -65,9 +79,16 @@ private:
     FrameCounts start_;
     FrameCounts last_;
     Check check_;
-    bool behind_ = false;
+    // the last checks, as many as it takes to tell
+    std::deque<Check> recent_;
+    std::optional<core::EncoderBehindCause> behind_;
     // how many checks in a row said the opposite of behind_
     int against_ = 0;
+
+    // the frames of the last checks together
+    Check recent_frames() const;
+    // what those say about why the encoder is behind
+    core::EncoderBehindCause likely_cause() const;
 };
 
 // whether a check is worth a line in the log: frames were repeated, or the encoder is behind

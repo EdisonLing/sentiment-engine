@@ -38,7 +38,14 @@ std::string_view stop_reason_name(core::StopReason reason)
     return "unknown";
 }
 
-// one name per failure; a value outside the enum reads as write_failed
+// the two names docs/protocol.md lists
+std::string_view encoder_behind_cause_name(core::EncoderBehindCause cause)
+{
+    return cause == core::EncoderBehindCause::pc_busy ? "pc_busy" : "settings_too_high";
+}
+
+// one name per failure; a value outside the enum reads as write_failed. the two causes of an encoder
+// that is behind share the name that older clients know
 std::string_view save_failure_name(core::SaveFailure failure)
 {
     switch (failure) {
@@ -47,6 +54,7 @@ std::string_view save_failure_name(core::SaveFailure failure)
     case core::SaveFailure::timed_out:
         return "timed_out";
     case core::SaveFailure::encoder_behind:
+    case core::SaveFailure::pc_busy:
         return "encoder_behind";
     }
     return "write_failed";

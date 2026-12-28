@@ -34,7 +34,7 @@ void EncoderLoad::restart(const FrameCounts& now)
 bool EncoderLoad::update(const FrameCounts& now)
 {
     if (went_back(now, last_)) {
-        const bool was_behind = behind_;
+        const bool was_behind = behind_.has_value();
         restart(now);
         return was_behind;
     }
@@ -47,25 +47,61 @@ bool EncoderLoad::update(const FrameCounts& now)
     check_ = {now.due - last_.due, now.encoded - last_.encoded, now.repeated - last_.repeated, now.late - last_.late,
               now.frame_rate > 0 ? frames_behind / now.frame_rate : 0};
     last_ = now;
-    against_ = (check_.seconds_behind >= kSecondsToTell) == behind_ ? 0 : against_ + 1;
-    if (against_ < kChecksToTell) {
-        return false;
+    recent_.push_back(check_);
+    if (recent_.size() > kChecksToTell) {
+        recent_.pop_front();
     }
-    behind_ = !behind_;
-    against_ = 0;
-    return true;
+    const bool too_far = check_.seconds_behind >= kSecondsToTell;
+    against_ = too_far == behind_.has_value() ? 0 : against_ + 1;
+    if (against_ >= kChecksToTell) {
+        behind_ = behind_ ? std::nullopt : std::optional{likely_cause()};
+        against_ = 0;
+        return true;
+    }
+    // an encoder that is catching up is fast enough, so it isn't blamed for what is left
+    const Check recent = recent_frames();
+    if (too_far && behind_ == core::EncoderBehindCause::pc_busy && recent.encoded < recent.due &&
+        likely_cause() == core::EncoderBehindCause::settings_too_high) {
+        behind_ = core::EncoderBehindCause::settings_too_high;
+        return true;
+    }
+    return false;
+}
+
+// adds them up; how far behind the encoder was is left out
+EncoderLoad::Check EncoderLoad::recent_frames() const
+{
+    Check sum;
+    for (const Check& check : recent_) {
+        sum.due += check.due;
+        sum.encoded += check.encoded;
+        sum.repeated += check.repeated;
+        sum.late += check.late;
+    }
+    return sum;
+}
+
+// a busy PC needs evidence
+core::EncoderBehindCause EncoderLoad::likely_cause() const
+{
+    const Check recent = recent_frames();
+    return recent.late > 0 && recent.late >= recent.due * kLateShare ? core::EncoderBehindCause::pc_busy
+                                                                     : core::EncoderBehindCause::settings_too_high;
 }
 
 // the answer told last
-bool EncoderLoad::behind() const
+std::optional<core::EncoderBehindCause> EncoderLoad::behind() const
 {
     return behind_;
 }
 
 // a spike counts here
-bool EncoderLoad::struggling() const
+std::optional<core::EncoderBehindCause> EncoderLoad::struggling() const
 {
-    return behind_ || check_.seconds_behind >= kSecondsToTell;
+    if (!behind_ && check_.seconds_behind >= kSecondsToTell) {
+        return likely_cause();
+    }
+    return behind_;
 }
 
 // kept by update

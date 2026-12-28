@@ -18,6 +18,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -28,6 +29,7 @@ namespace {
 namespace core = sentiment::core;
 using namespace std::chrono_literals;
 using sentiment::core::CaptureTarget;
+using sentiment::core::EncoderBehindCause;
 using sentiment::core::EngineErrc;
 using sentiment::core::EngineError;
 using sentiment::core::EngineListener;
@@ -56,6 +58,10 @@ bool wait_for(Condition condition)
     }
     return true;
 }
+
+// what is reported when the settings are too much for the encoder, and when it keeps up again
+constexpr std::optional kTooSlow{EncoderBehindCause::settings_too_high};
+constexpr std::optional<EncoderBehindCause> kKeepsUp{};
 
 // an engine on fake outputs, with a listener and short timeouts so stalls end quickly
 class ObsEngineTest : public ::testing::Test {
@@ -462,14 +468,14 @@ TEST_F(ObsEngineTest, ReportsOnceThatTheEncoderFellBehindAndOnceThatItRecovered)
     engine_->arm_buffer();
     control_->frames_encoded = 120;
     ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
-    EXPECT_TRUE(engine_->status().encoder_behind);
+    EXPECT_EQ(engine_->status().encoder_behind, kTooSlow);
     const int reads = control_->count_reads;
     ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
-    EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{kTooSlow});
 
     control_->frames_encoded = 960;
     ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
-    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{kTooSlow, kKeepsUp}));
     EXPECT_FALSE(engine_->status().encoder_behind);
 }
 
@@ -501,7 +507,25 @@ TEST_F(ObsEngineTest, DoesNotBlameANewEncoderForWhatTheLastOneLeftBehind)
     ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
     const int reads = control_->count_reads;
     ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
-    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{kTooSlow, kKeepsUp}));
+}
+
+// guards against: telling people to lower their settings when other programs are the problem
+// expected: an encoder that is behind while many frames are drawn late is reported with that cause, and
+// so is a clip that isn't written in time meanwhile
+TEST_F(ObsEngineTest, SaysWhenTheEncoderIsBehindBecauseThePcIsBusy)
+{
+    control_->answer_save = false;
+    control_->frames_encoded = 120;
+    control_->frames_late = 200;
+    engine_->arm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{std::optional{EncoderBehindCause::pc_busy}});
+    EXPECT_EQ(engine_->status().encoder_behind, EncoderBehindCause::pc_busy);
+
+    engine_->save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::pc_busy});
 }
 
 // guards against: a PC that is always busy filling the log
@@ -539,11 +563,11 @@ TEST_F(ObsEngineTest, ChecksTheEncoderOnlyWhileAnOutputRuns)
     ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
     const int reads = control_->count_reads;
     ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 5; }));
-    EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{kTooSlow});
 
     engine_->stop_recording();
     ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
-    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{kTooSlow, kKeepsUp}));
     EXPECT_FALSE(engine_->status().encoder_behind);
     const int reads_after = control_->count_reads;
     std::this_thread::sleep_for(50ms);

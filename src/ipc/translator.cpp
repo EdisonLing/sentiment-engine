@@ -339,9 +339,13 @@ boost::json::value Translator::handle_status(const boost::json::value& /*params*
                                {"microphone_stand_in", status.microphone_stand_in},
                                {"target", capture_target_json(status.target)},
                                {"buffer_waiting", status.buffer_waiting},
-                               {"encoder_behind", status.encoder_behind}};
+                               {"encoder_behind", status.encoder_behind.has_value()},
+                               {"encoder_behind_cause", nullptr}};
     if (!status.monitor.empty()) {
         result["monitor"] = status.monitor;
+    }
+    if (status.encoder_behind) {
+        result["encoder_behind_cause"] = encoder_behind_cause_name(*status.encoder_behind);
     }
     return result;
 }

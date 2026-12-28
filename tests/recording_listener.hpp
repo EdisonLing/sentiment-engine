@@ -74,14 +74,14 @@ public:
     }
 
     // keeps the change
-    void on_encoder_behind_changed(bool behind) override
+    void on_encoder_behind_changed(std::optional<core::EncoderBehindCause> cause) override
     {
         const std::lock_guard lock{mutex_};
-        encoder_changes_.push_back(behind);
+        encoder_changes_.push_back(cause);
     }
 
-    // whether the encoder was behind at each change reported so far
-    std::vector<bool> encoder_changes() const
+    // why the encoder was behind at each change reported so far, empty where it kept up
+    std::vector<std::optional<core::EncoderBehindCause>> encoder_changes() const
     {
         const std::lock_guard lock{mutex_};
         return encoder_changes_;
@@ -181,7 +181,7 @@ private:
     std::vector<std::string> monitor_changes_;
     std::vector<std::optional<core::CaptureTarget>> target_changes_;
     std::vector<std::pair<core::AudioKind, std::string>> audio_changes_;
-    std::vector<bool> encoder_changes_;
+    std::vector<std::optional<core::EncoderBehindCause>> encoder_changes_;
     std::vector<core::RecordingInfo> recordings_started_;
     mutable std::mutex mutex_;
     std::vector<std::pair<core::RecordingInfo, core::StopReason>> recordings_;

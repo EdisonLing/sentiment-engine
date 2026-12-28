@@ -201,6 +201,7 @@ sentiment::obs::OutputFactories make_fake_output_factories(std::shared_ptr<FakeR
             counts.frame_rate = 240;
             counts.due += 240;
             counts.encoded = std::min(counts.due, counts.encoded + static_cast<std::uint32_t>(encoder->frames_encoded));
+            counts.late += static_cast<std::uint32_t>(encoder->frames_late);
             return counts;
         };
         factories.log = [encoder](const std::string&) { ++encoder->lines_logged; };

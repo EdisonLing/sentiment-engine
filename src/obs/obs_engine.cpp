@@ -620,11 +620,11 @@ void ObsEngine::on_encoder_check()
     if (buffer_.lifecycle.state() == core::OutputState::stopped &&
         recording_.lifecycle.state() == core::OutputState::stopped) {
         watching_encoder_ = false;
-        changed = encoder_load_.behind();
+        changed = encoder_load_.behind().has_value();
         encoder_load_.restart({});
     } else {
         if (std::exchange(encoder_restarted_, false)) {
-            changed = encoder_load_.behind();
+            changed = encoder_load_.behind().has_value();
             encoder_load_.restart(factories_.frame_counts());
             encoder_checks_logged_ = 0;
         } else {
@@ -636,14 +636,14 @@ void ObsEngine::on_encoder_check()
         }
         events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
     }
-    const bool behind = encoder_load_.behind();
+    const std::optional<core::EncoderBehindCause> cause = encoder_load_.behind();
     lock.unlock();
 
     if (!line.empty() && factories_.log) {
         factories_.log(line);
     }
     if (changed) {
-        notify([&](core::EngineListener& listener) { listener.on_encoder_behind_changed(behind); });
+        notify([&](core::EngineListener& listener) { listener.on_encoder_behind_changed(cause); });
     }
 }
 
@@ -760,8 +760,11 @@ void ObsEngine::on_save_timeout()
         return;
     }
     // libobs writes a clip once the encoder has reached the moment it was asked for
-    const core::SaveFailure failure =
-        encoder_load_.struggling() ? core::SaveFailure::encoder_behind : *outcome->failure;
+    core::SaveFailure failure = *outcome->failure;
+    if (const auto cause = encoder_load_.struggling()) {
+        failure = *cause == core::EncoderBehindCause::pc_busy ? core::SaveFailure::pc_busy
+                                                              : core::SaveFailure::encoder_behind;
+    }
     changed_.notify_all();
     lock.unlock();
 

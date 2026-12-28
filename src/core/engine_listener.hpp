@@ -34,9 +34,9 @@ public:
     // another audio device (or the default, or none) is captured from now on
     virtual void on_audio_device_changed(AudioKind /*kind*/, const std::string& /*id*/) {}
 
-    // the video encoder has been too slow for the size and frame rate for a while, so clips may not be
-    // saved in time, or it keeps up again
-    virtual void on_encoder_behind_changed(bool /*behind*/) {}
+    // the video encoder has been behind for a while, so clips may not be saved in time; again if it
+    // turns out to have another cause. empty: it keeps up again
+    virtual void on_encoder_behind_changed(std::optional<EncoderBehindCause> /*cause*/) {}
 
     // a clip save was accepted by save_clip; on_clip_saved or on_clip_save_failed follows
     virtual void on_clip_save_started() {}
