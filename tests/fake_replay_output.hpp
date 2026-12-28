@@ -55,6 +55,11 @@ struct FakeReplayControl : FakeOutputControl {
     // whether save() reports right away (unless stalled); a test that wants to report later turns
     // it off and calls report_saved itself
     std::atomic<bool> answer_save = true;
+    // when set, stop() does nothing but stop_at_once() works: the encoder is so far behind that it
+    // doesn't reach the moment of a stop
+    std::atomic<bool> encoder_never_catches_up = false;
+    // how many of the stops were asked for with stop_at_once()
+    std::atomic<int> stops_at_once = 0;
     // how many saves were asked for
     std::atomic<int> saves = 0;
 
