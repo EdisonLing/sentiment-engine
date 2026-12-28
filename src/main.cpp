@@ -173,9 +173,11 @@ int main()
         sentiment::obs::ObsEngineSettings engine_settings;
         engine_settings.recordings_directory = config.recordings_directory;
         engine_settings.clip_directory = config.libobs.clip_directory;
-        sentiment::obs::ObsEngine engine{sentiment::obs::make_libobs_output_factories(
-                                             pipeline, config.libobs.capture.black_video_files),
-                                         engine_settings};
+        sentiment::obs::OutputFactories factories =
+            sentiment::obs::make_libobs_output_factories(pipeline, config.libobs.capture.black_video_files);
+        // in one piece, as other threads print too
+        factories.log = [](const std::string& line) { std::cout << line + "\n" << std::flush; };
+        sentiment::obs::ObsEngine engine{std::move(factories), engine_settings};
         engine.set_listener(&console);
 
         // the sound is only played if it can be kept out of the clips, which begins before it plays and

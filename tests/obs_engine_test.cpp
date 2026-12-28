@@ -445,7 +445,7 @@ TEST_F(ObsEngineTest, GivesUpOnASaveThatNeverFinishes)
 TEST_F(ObsEngineTest, SaysASaveFailedBecauseTheEncoderIsTooSlow)
 {
     control_->stall = true;
-    control_->skip_frames = true;
+    control_->frames_encoded = 120;
     engine_->arm_buffer();
     engine_->save_clip();
 
@@ -456,18 +456,18 @@ TEST_F(ObsEngineTest, SaysASaveFailedBecauseTheEncoderIsTooSlow)
 // guards against: an overload nobody hears about, one reported over and over, or one that is still
 // reported when the encoder keeps up again
 // expected: one event when it falls behind and one when it recovers, with the status saying the same
-// how: let the stand-in skip frames for far longer than it takes to tell, then stop skipping
+// how: let the stand-in encode half the frames for far longer than it takes to tell, then let it catch up
 TEST_F(ObsEngineTest, ReportsOnceThatTheEncoderFellBehindAndOnceThatItRecovered)
 {
     engine_->arm_buffer();
-    control_->skip_frames = true;
+    control_->frames_encoded = 120;
     ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
     EXPECT_TRUE(engine_->status().encoder_behind);
     const int reads = control_->count_reads;
     ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
     EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
 
-    control_->skip_frames = false;
+    control_->frames_encoded = 960;
     ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
     EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
     EXPECT_FALSE(engine_->status().encoder_behind);
@@ -487,17 +487,51 @@ TEST_F(ObsEngineTest, ASecondOutputSharesTheEncoderChecks)
     EXPECT_EQ(control_->count_reads, 1);
 }
 
+// guards against: blaming a new encoder for what the one before left behind. libobs drops the frames
+// that were still waiting when an encoder stops, so they are never encoded
+// expected: after a change that makes the encoder fast enough, it keeps up again and stays that way
+// how: fall behind, reconfigure, which takes less than a check, and go on without ever catching up
+TEST_F(ObsEngineTest, DoesNotBlameANewEncoderForWhatTheLastOneLeftBehind)
+{
+    control_->frames_encoded = 120;
+    engine_->arm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+    control_->frames_encoded = 240;
+    ASSERT_TRUE(engine_->reconfigure([] {}).restarted);
+    ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
+    const int reads = control_->count_reads;
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+}
+
+// guards against: a PC that is always busy filling the log
+// expected: nothing is logged while the encoder keeps up, and only so many lines when it doesn't
+// how: watch the lines with an encoder that keeps up, then with one that never does, for more checks
+// than are logged
+TEST_F(ObsEngineTest, LogsOnlySoManyChecksOfTheEncoder)
+{
+    ObsEngineSettings settings;
+    settings.encoder_check_interval = 1ms;
+    auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_, recording_), settings);
+    engine->arm_buffer();
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > 5; }));
+    EXPECT_EQ(control_->lines_logged, 0);
+    control_->frames_encoded = 120;
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > sentiment::obs::kEncoderChecksToLog + 10; }));
+    EXPECT_EQ(control_->lines_logged, sentiment::obs::kEncoderChecksToLog);
+}
+
 // guards against: checking the encoder for nothing while the engine is idle, or an overload that
 // outlives the output it was about
 // expected: no reads without an output; the overload ends with the last output, not with the first of
 // two; a new start checks again
-// how: arm and record with an encoder that skips, stop one after the other, and count the reads
+// how: arm and record with an encoder that is too slow, stop one after the other, and count the reads
 TEST_F(ObsEngineTest, ChecksTheEncoderOnlyWhileAnOutputRuns)
 {
     std::this_thread::sleep_for(50ms);
     EXPECT_EQ(control_->count_reads, 0);
 
-    control_->skip_frames = true;
+    control_->frames_encoded = 120;
     engine_->arm_buffer();
     engine_->start_recording();
     ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));

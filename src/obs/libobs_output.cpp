@@ -271,8 +271,9 @@ OutputFactories make_libobs_output_factories(std::shared_ptr<CapturePipeline> pi
         // plain reads in libobs
         factories.frame_counts = [] {
             const video_t* video = obs_get_video();
-            return video ? FrameCounts{video_output_get_total_frames(video), video_output_get_skipped_frames(video),
-                                       obs_get_lagged_frames()}
+            return video ? FrameCounts{obs_get_total_frames(), video_output_get_total_frames(video),
+                                       video_output_get_skipped_frames(video), obs_get_lagged_frames(),
+                                       video_output_get_frame_rate(video)}
                          : FrameCounts{};
         };
     }

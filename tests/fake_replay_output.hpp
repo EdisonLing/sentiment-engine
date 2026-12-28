@@ -37,9 +37,12 @@ struct FakeOutputControl {
     std::atomic<int> starts = 0;
     std::atomic<int> step_downs = 0;
     std::atomic<int> stops = 0;
-    // whether the video encoder skips a quarter of its frames, and how often its counts were read
-    std::atomic<bool> skip_frames = false;
+    // how many frames the video encoder gets through each time its counts are read, at most what is
+    // left. 240 are due each time, which is a second of them
+    std::atomic<int> frames_encoded = 240;
+    // how often the counts were read, and how many lines were logged
     std::atomic<int> count_reads = 0;
+    std::atomic<int> lines_logged = 0;
 
     // reports a stop as libobs would, from the calling thread. libobs can't report from an output
     // that is gone, so that fails the test

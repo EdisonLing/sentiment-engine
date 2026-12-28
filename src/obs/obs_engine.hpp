@@ -40,6 +40,10 @@ struct ObsEngineSettings {
     std::chrono::milliseconds encoder_check_interval{1000};
 };
 
+// how many checks of the encoder are logged each time it is started, so a PC that is always busy doesn't
+// fill the log
+inline constexpr int kEncoderChecksToLog = 120;
+
 // the engine interface on libobs: the rules for the replay buffer, clip saves and recordings (see
 // OutputLifecycle and ClipSaveLifecycle), and the listener events they end in. the outputs
 // themselves come from the factories, so these rules don't depend on libobs
@@ -201,7 +205,8 @@ private:
     template <typename OutputT>
     bool other_output_idle(const Slot<OutputT>& slot) const;
 
-    // under the lock: starts checking the encoder's frame counts, unless that is being done already
+    // under the lock, once an output has started: starts checking the encoder's frame counts, or has
+    // them counted anew if that is being done already but the encoder had stopped in between
     void watch_encoder();
 
     // checks the counts, reports a change and sets the next check while an output runs, on the event
@@ -260,6 +265,10 @@ private:
     EncoderLoad encoder_load_;
     // whether a check of the encoder is set
     bool watching_encoder_ = false;
+    // whether the encoder was started anew since the last check
+    bool encoder_restarted_ = false;
+    // how many checks were logged since then
+    int encoder_checks_logged_ = 0;
     // the file and start time of the recording that is running or stopping
     std::filesystem::path recording_path_;
     Clock::time_point recording_started_;

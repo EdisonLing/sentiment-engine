@@ -5,7 +5,9 @@
 #include <gtest/gtest.h>
 #include <obs-defs.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <thread>
 #include <utility>
@@ -196,10 +198,12 @@ sentiment::obs::OutputFactories make_fake_output_factories(std::shared_ptr<FakeR
     if (encoder) {
         factories.frame_counts = [encoder, counts = sentiment::obs::FrameCounts{}]() mutable {
             ++encoder->count_reads;
-            counts.total += 240;
-            counts.skipped += encoder->skip_frames ? 60 : 0;
+            counts.frame_rate = 240;
+            counts.due += 240;
+            counts.encoded = std::min(counts.due, counts.encoded + static_cast<std::uint32_t>(encoder->frames_encoded));
             return counts;
         };
+        factories.log = [encoder](const std::string&) { ++encoder->lines_logged; };
     }
     return factories;
 }

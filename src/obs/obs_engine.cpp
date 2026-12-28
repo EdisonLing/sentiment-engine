@@ -591,13 +591,21 @@ bool ObsEngine::other_output_idle(const Slot<OutputT>& /*slot*/) const
     }
 }
 
-// the counts go on while nothing encodes, so they are taken as they are now
+// the counts go on while nothing encodes, so they are taken as they are now. an output that follows
+// another within a check isn't noticed there, so it is noted here
 void ObsEngine::watch_encoder()
 {
-    if (watching_encoder_ || !factories_.frame_counts) {
+    if (!factories_.frame_counts) {
+        return;
+    }
+    if (watching_encoder_) {
+        encoder_restarted_ = encoder_restarted_ || buffer_.lifecycle.state() == core::OutputState::stopped ||
+                             recording_.lifecycle.state() == core::OutputState::stopped;
         return;
     }
     watching_encoder_ = true;
+    encoder_restarted_ = false;
+    encoder_checks_logged_ = 0;
     encoder_load_.restart(factories_.frame_counts());
     events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
 }
@@ -608,18 +616,32 @@ void ObsEngine::on_encoder_check()
 {
     std::unique_lock lock{mutex_};
     bool changed = false;
+    std::string line;
     if (buffer_.lifecycle.state() == core::OutputState::stopped &&
         recording_.lifecycle.state() == core::OutputState::stopped) {
         watching_encoder_ = false;
         changed = encoder_load_.behind();
         encoder_load_.restart({});
     } else {
-        changed = encoder_load_.update(factories_.frame_counts());
+        if (std::exchange(encoder_restarted_, false)) {
+            changed = encoder_load_.behind();
+            encoder_load_.restart(factories_.frame_counts());
+            encoder_checks_logged_ = 0;
+        } else {
+            changed = encoder_load_.update(factories_.frame_counts());
+            if (is_notable(encoder_load_.last_check()) && encoder_checks_logged_ < kEncoderChecksToLog) {
+                ++encoder_checks_logged_;
+                line = describe(encoder_load_.last_check());
+            }
+        }
         events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
     }
     const bool behind = encoder_load_.behind();
     lock.unlock();
 
+    if (!line.empty() && factories_.log) {
+        factories_.log(line);
+    }
     if (changed) {
         notify([&](core::EngineListener& listener) { listener.on_encoder_behind_changed(behind); });
     }
