@@ -138,8 +138,12 @@ int main()
                   << "config: " << sentiment::ipc::path_text(config_path) << "\n"
                   << "log: " << sentiment::ipc::path_text(log->path()) << std::endl;
         const auto load_config = [&config_path] {
-            return sentiment::config::load_or_create_config(
+            sentiment::config::EngineConfig loaded = sentiment::config::load_or_create_config(
                 config_path, sentiment::config::default_config(sentiment::platform::videos_dir()));
+            for (const std::string& key : loaded.unknown_keys) {
+                std::cerr << "ignored a setting this version doesn't know: " << key << std::endl;
+            }
+            return loaded;
         };
         const sentiment::config::EngineConfig config = load_config();
 
