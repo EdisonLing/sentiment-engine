@@ -84,7 +84,7 @@ std::string name_of(IMMDevice& device)
 }
 
 // adds the processes that opened the device to play on it; false if Windows can't say it of all
-bool add_sound_players(IMMDevice& device, std::vector<std::uint32_t>& processes)
+bool add_sound_players(IMMDevice& device, std::vector<SoundPlayerProcess>& processes)
 {
     ComPtr<IAudioSessionManager2> manager;
     ComPtr<IAudioSessionEnumerator> sessions;
@@ -97,14 +97,15 @@ bool add_sound_players(IMMDevice& device, std::vector<std::uint32_t>& processes)
         ComPtr<IAudioSessionControl> session;
         ComPtr<IAudioSessionControl2> details;
         DWORD process_id = 0;
+        AudioSessionState state = AudioSessionStateInactive;
         // a session that several processes share names the one that opened it, which is a success too
         if (FAILED(sessions->GetSession(i, &session)) || FAILED(session.As(&details)) ||
-            FAILED(details->GetProcessId(&process_id))) {
+            FAILED(details->GetProcessId(&process_id)) || FAILED(session->GetState(&state))) {
             return false;
         }
         // Windows's own sounds have none
         if (process_id != 0) {
-            processes.push_back(process_id);
+            processes.push_back({process_id, state == AudioSessionStateActive});
         }
     }
     return true;
@@ -155,7 +156,7 @@ std::vector<AudioDeviceInfo> list_audio_devices(AudioDirection direction)
 
 // each device keeps sessions of its own. a device that went away meanwhile has nothing to add, but any
 // other that can't be read could have a player nobody knows of
-std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& device_id)
+std::optional<std::vector<SoundPlayerProcess>> list_sound_players(const std::string& device_id)
 {
     // declared first, so COM outlives every pointer into it
     const ComScope com;
@@ -167,7 +168,7 @@ std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& 
         FAILED(collection->GetCount(&count))) {
         return std::nullopt;
     }
-    std::vector<std::uint32_t> processes;
+    std::vector<SoundPlayerProcess> processes;
     for (UINT i = 0; i < count; ++i) {
         ComPtr<IMMDevice> device;
         if (FAILED(collection->Item(i, &device))) {

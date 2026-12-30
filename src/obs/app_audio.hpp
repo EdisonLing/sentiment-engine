@@ -3,10 +3,13 @@
 #pragma once
 
 #include "obs/encoder_set.hpp"
+#include "platform/audio_devices.hpp"
 #include "platform/processes.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -32,11 +35,38 @@ std::optional<std::uint32_t> choose_app_process(const std::vector<platform::Proc
                                                 const std::string& program,
                                                 std::optional<std::uint32_t> current = std::nullopt);
 
+// tells the processes that really play, as a game does, from those that make a short sound now and then,
+// as a launcher or the shell does
+class SteadyPlayers {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    // how long a process has to play without a break
+    static constexpr std::chrono::seconds kSteady{2};
+
+    // takes who has a device open now; true if one was added to the steady ones. asked several times a
+    // second
+    bool look(const std::vector<platform::SoundPlayerProcess>& players, Clock::time_point now);
+
+    // forgets those that don't run any more
+    void forget_ended(const std::function<bool(std::uint32_t)>& runs);
+
+    // those that played for that long once, until they end
+    const std::vector<std::uint32_t>& ids() const { return ids_; }
+
+private:
+    // since when each of the others plays
+    std::map<std::uint32_t, Clock::time_point> since_;
+    std::vector<std::uint32_t> ids_;
+};
+
 // what is known when the sound of the PC is divided into tracks
 struct SoundScene {
     std::vector<platform::ProcessInfo> processes;
     // the processes that play sound, or did
     std::vector<std::uint32_t> players;
+    // those of them that played for a while, as in SteadyPlayers
+    std::vector<std::uint32_t> steady;
     // the programs with a track of their own, by file name
     std::vector<std::string> programs;
     // the process each of them was found by the last time, as in choose_app_process
@@ -65,9 +95,10 @@ void forget_false_starters(SoundScene& scene,
 
 // divides the sound so that each process is heard in one track: in that of the nearest program above
 // it, or else in the desktop audio. only the engine itself is in none, and not what it started.
-// a process that started one of another track can't be captured without it, so its own sound is left
-// out, as with the shell that starts the programs. the target is captured all the same, and a program
-// it started stays with it
+// a process that started one of another track can't be captured without that one. if it only makes a
+// short sound now and then, as the shell or a launcher does, it is left out. if it really plays, it is
+// captured all the same: a game without its sound is worse than the other one's first process in two
+// tracks. of the target it is known from the start, and a program it started stays with it
 SoundPlan plan_sound(const SoundScene& scene);
 
 } // namespace sentiment::obs

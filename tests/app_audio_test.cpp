@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -181,6 +182,80 @@ TEST(AppAudio, NeverGivesUpTheSoundOfTheTarget)
     EXPECT_EQ(plan.programs, std::vector<Ids>{{}});
     scene.processes[1].parent_id = 1;
     EXPECT_EQ(plan_sound(scene).programs, std::vector<Ids>{{31}});
+}
+
+// guards against: clips without the game's sound while a monitor is captured, because the game started a
+// chosen program, as a click on a link does
+// expected: the game is captured as before, and while the browser runs and after it ended. the browser
+// has its own track, and its helper, which plays its sound, isn't heard twice
+// how: a game that played for a while, with a browser and a voice call it started, then without
+TEST(AppAudio, KeepsAGameThatStartedAChosenProgram)
+{
+    const ProcessInfo helper{32, 31, "browser.exe"};
+    SoundScene scene = scene_of({{1, 0, "explorer.exe"}, {30, 1, "game.exe"}, {31, 30, "browser.exe"}, helper,
+                                 {40, 30, "voice.exe"}, {50, 1, "player.exe"}},
+                                {"browser.exe", "voice.exe"}, {30, 32, 40, 50});
+    scene.steady = {30};
+    const SoundPlan plan = plan_sound(scene);
+    EXPECT_EQ(plan.desktop, (Ids{30, 50}));
+    EXPECT_EQ(plan.programs, (std::vector<Ids>{{31}, {40}}));
+    EXPECT_EQ(times_captured(plan.desktop, helper), 0);
+    std::erase_if(scene.processes, [](const ProcessInfo& process) { return process.id >= 31 && process.id <= 40; });
+    EXPECT_EQ(plan_sound(scene).desktop, (Ids{30, 50}));
+}
+
+// the same for a game that has a track of its own
+TEST(AppAudio, KeepsAChosenGameThatStartedAnotherChosenProgram)
+{
+    SoundScene scene = scene_of({{30, 1, "game.exe"}, {31, 30, "browser.exe"}, {32, 31, "browser.exe"}},
+                                {"game.exe", "browser.exe"}, {30, 32});
+    EXPECT_EQ(plan_sound(scene).programs, (std::vector<Ids>{{}, {31}}));
+    scene.steady = {30};
+    EXPECT_EQ(plan_sound(scene).programs, (std::vector<Ids>{{30}, {31}}));
+    EXPECT_TRUE(plan_sound(scene).desktop.empty());
+}
+
+// a launcher between them: what it started are all captured apart, and only its own sound is given up
+TEST(AppAudio, KeepsAGameWhoseLauncherStartedAChosenProgram)
+{
+    SoundScene scene = scene_of({{20, 1, "launcher.exe"}, {30, 20, "game.exe"}, {31, 20, "browser.exe"}},
+                                {"browser.exe"}, {20, 30, 31});
+    scene.steady = {30};
+    const SoundPlan plan = plan_sound(scene);
+    EXPECT_EQ(plan.desktop, Ids{30});
+    EXPECT_EQ(plan.programs, std::vector<Ids>{{31}});
+}
+
+// guards against: every chosen program heard twice, and the save sound in a clip
+// expected: the shell and what started the engine are left out, however long they played
+// how: both of them among the steady ones
+TEST(AppAudio, NeverCapturesTheShellOrWhatStartedTheEngine)
+{
+    SoundScene scene = scene_of({{1, 0, "Explorer.EXE"}, {10, 1, "Discord.exe"}, {30, 1, "game.exe"},
+                                 {899, 1, "launcher.exe"}},
+                                {"Discord.exe"}, {1, 10, 30, 899, kEngine});
+    scene.steady = {1, 30, 899};
+    EXPECT_EQ(plan_sound(scene).desktop, Ids{30});
+}
+
+// guards against: a launcher taken for a game because of a short sound, and a game that isn't any more
+// because it was silent for a moment
+// expected: only what played for 2 seconds without a break counts, and then until it ends
+// how: a game, short sounds with breaks, and one that only has the device open, looked at 5 times a second
+TEST(AppAudio, TellsSteadyPlayersFromShortSounds)
+{
+    using namespace std::chrono_literals;
+    SteadyPlayers steady;
+    const auto start = SteadyPlayers::Clock::now();
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_FALSE(steady.look({{30, true}, {20, i % 5 != 0}, {10, false}, {30, false}}, start + i * 200ms)) << i;
+    }
+    EXPECT_TRUE(steady.ids().empty());
+    EXPECT_TRUE(steady.look({{30, true}, {20, true}}, start + 2s));
+    EXPECT_FALSE(steady.look({{30, false}, {20, false}}, start + 2200ms));
+    EXPECT_EQ(steady.ids(), Ids{30});
+    steady.forget_ended([](std::uint32_t id) { return id != 30; });
+    EXPECT_TRUE(steady.ids().empty());
 }
 
 // guards against: clips without the sound of a program that the engine started, or seems to have

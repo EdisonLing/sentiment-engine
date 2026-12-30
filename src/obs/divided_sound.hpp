@@ -59,6 +59,7 @@ private:
     Clock::time_point players_at_{};
     Clock::time_point processes_at_{};
     SoundScene scene_;
+    SteadyPlayers steady_;
     SoundPlan plan_;
     std::set<std::uint32_t> refused_;
     // the whole PC's sound in the desktop audio, and none in the others

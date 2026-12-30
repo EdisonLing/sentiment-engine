@@ -52,8 +52,8 @@ TEST(AudioDevicesTest, ListsAProcessThatPlaysSound)
         const auto give_up = std::chrono::steady_clock::now() + 4s;
         while (std::chrono::steady_clock::now() < give_up) {
             const auto players = sentiment::platform::list_sound_players(device_id);
-            if (players && std::find(players->begin(), players->end(), sentiment::platform::current_process_id()) !=
-                               players->end()) {
+            const sentiment::platform::SoundPlayerProcess own{sentiment::platform::current_process_id(), true};
+            if (players && std::find(players->begin(), players->end(), own) != players->end()) {
                 return true;
             }
             std::this_thread::sleep_for(20ms);
@@ -64,5 +64,6 @@ TEST(AudioDevicesTest, ListsAProcessThatPlaysSound)
         GTEST_SKIP() << "the sound can't be played, as in a session that isn't on a screen";
     }
     EXPECT_TRUE(is_listed(default_id));
-    EXPECT_TRUE(sentiment::platform::list_sound_players("no such device").value_or(std::vector<std::uint32_t>{1}).empty());
+    const auto none = sentiment::platform::list_sound_players("no such device");
+    EXPECT_TRUE(none && none->empty());
 }

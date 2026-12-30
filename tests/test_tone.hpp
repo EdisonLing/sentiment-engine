@@ -17,6 +17,9 @@ inline constexpr double kTestToneHertz = 18000;
 inline constexpr double kTestToneLevel = 0.0004;
 inline constexpr int kTestToneSampleRate = 48000;
 
+// how many bytes of the WAV file come before the samples
+inline constexpr std::ptrdiff_t kTestToneHeader = 44;
+
 // the tone as a WAV file (48 kHz, mono, 32-bit float)
 inline std::vector<std::byte> make_test_tone(std::chrono::milliseconds length)
 {

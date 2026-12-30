@@ -94,7 +94,10 @@ void DividedSound::update()
     const auto known = [this](std::uint32_t id) {
         return std::find(scene_.players.begin(), scene_.players.end(), id) != scene_.players.end();
     };
-    if (now - processes_at_ < kProcessesDelay && std::all_of(players->begin(), players->end(), known)) {
+    const bool new_steady = steady_.look(*players, now);
+    const bool all_known = std::all_of(players->begin(), players->end(),
+                                       [&known](const platform::SoundPlayerProcess& player) { return known(player.id); });
+    if (now - processes_at_ < kProcessesDelay && all_known && !new_steady) {
         return;
     }
     processes_at_ = now;
@@ -103,12 +106,14 @@ void DividedSound::update()
         return std::any_of(processes.begin(), processes.end(),
                            [id](const platform::ProcessInfo& process) { return process.id == id; });
     };
-    for (const std::uint32_t id : *players) {
-        if (!known(id)) {
-            scene_.players.push_back(id);
+    for (const platform::SoundPlayerProcess& player : *players) {
+        if (!known(player.id)) {
+            scene_.players.push_back(player.id);
         }
     }
     std::erase_if(scene_.players, [&runs](std::uint32_t id) { return !runs(id); });
+    steady_.forget_ended(runs);
+    scene_.steady = steady_.ids();
     std::erase_if(refused_, [&runs](std::uint32_t id) { return !runs(id); });
     scene_.processes = std::move(processes);
     // who started whom decides what is captured, so that has to be true

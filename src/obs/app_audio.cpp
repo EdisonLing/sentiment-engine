@@ -28,6 +28,35 @@ std::string app_track_title(const std::string& program)
     return program.substr(0, program.size() - std::min(program.size(), kExtension.size()));
 }
 
+// a break starts the count anew
+bool SteadyPlayers::look(const std::vector<platform::SoundPlayerProcess>& players, Clock::time_point now)
+{
+    std::map<std::uint32_t, Clock::time_point> since;
+    bool added = false;
+    for (const platform::SoundPlayerProcess& player : players) {
+        // a process is there once for each device or sound of its own
+        if (!player.playing || std::find(ids_.begin(), ids_.end(), player.id) != ids_.end()) {
+            continue;
+        }
+        const auto before = since_.find(player.id);
+        const Clock::time_point start = before != since_.end() ? before->second : now;
+        if (now - start >= kSteady) {
+            ids_.push_back(player.id);
+            added = true;
+        } else {
+            since.emplace(player.id, start);
+        }
+    }
+    since_ = std::move(since);
+    return added;
+}
+
+// the others are forgotten at the next look
+void SteadyPlayers::forget_ended(const std::function<bool(std::uint32_t)>& runs)
+{
+    std::erase_if(ids_, [&runs](std::uint32_t id) { return !runs(id); });
+}
+
 // a process can outlive the one that started it, and then counts as started by none
 std::optional<std::uint32_t> choose_app_process(const std::vector<platform::ProcessInfo>& processes,
                                                 const std::string& program, std::optional<std::uint32_t> current)
@@ -58,6 +87,9 @@ std::optional<std::uint32_t> choose_app_process(const std::vector<platform::Proc
 
 namespace {
 
+// Windows's shell, which started most programs, and is never a game
+constexpr std::string_view kShell = "explorer.exe";
+
 // whether the list has it
 bool contains(const std::vector<std::uint32_t>& ids, std::uint32_t id)
 {
@@ -82,10 +114,24 @@ struct Branch {
     std::vector<std::uint32_t> captured;
 };
 
+// whether the process isn't captured, because the capture would have one of those that tracks begin at
+bool is_given_up(const SoundScene& scene, std::uint32_t id, const std::vector<std::uint32_t>& firsts)
+{
+    const std::vector<std::uint32_t> started = started_by(scene.processes, id);
+    if (std::none_of(started.begin(), started.end(), [&firsts](std::uint32_t other) { return contains(firsts, other); })) {
+        return false;
+    }
+    const auto is_shell = [id](const platform::ProcessInfo& process) {
+        return process.id == id && platform::same_program_name(process.program, kShell);
+    };
+    // the engine's sound must be in no track at all
+    return !contains(scene.steady, id) || contains(started, scene.own) ||
+           std::any_of(scene.processes.begin(), scene.processes.end(), is_shell);
+}
+
 // step by step down from the first process, but not into the branches that begin at the others. every
 // second step is captured, as a capture has the next one too
-Branch follow_branch(const std::vector<platform::ProcessInfo>& processes, std::uint32_t first,
-                     const std::vector<std::uint32_t>& others)
+Branch follow_branch(const SoundScene& scene, std::uint32_t first, const std::vector<std::uint32_t>& others)
 {
     struct Step {
         std::uint32_t id = 0;
@@ -99,10 +145,8 @@ Branch follow_branch(const std::vector<platform::ProcessInfo>& processes, std::u
     branch.all.push_back(first);
     for (std::size_t i = 0; i < steps.size(); ++i) {
         const Step step = steps[i];
-        const std::vector<std::uint32_t> started = started_by(processes, step.id);
-        const bool capture = !step.covered && std::none_of(started.begin(), started.end(), [&](std::uint32_t id) {
-            return id != first && contains(others, id);
-        });
+        const std::vector<std::uint32_t> started = started_by(scene.processes, step.id);
+        const bool capture = !step.covered && !is_given_up(scene, step.id, others);
         if (capture) {
             branch.captured.push_back(step.id);
         }
@@ -176,17 +220,15 @@ SoundPlan plan_sound(const SoundScene& scene)
     // not what the engine started: nothing of that plays for the engine, so it's a program like any other
     std::vector<std::uint32_t> taken{scene.own};
     for (const std::optional<std::uint32_t>& first : plan.found) {
-        const Branch branch = first ? follow_branch(scene.processes, *first, firsts) : Branch{};
+        const Branch branch = first ? follow_branch(scene, *first, firsts) : Branch{};
         plan.programs.push_back(branch.captured);
         taken.insert(taken.end(), branch.all.begin(), branch.all.end());
     }
 
-    // the rest that plays, without those that started one of another track
+    // the rest that plays
     std::vector<platform::ProcessInfo> players;
     for (const platform::ProcessInfo& process : scene.processes) {
-        const std::vector<std::uint32_t> started = started_by(scene.processes, process.id);
-        if (contains(scene.players, process.id) && !contains(taken, process.id) &&
-            std::none_of(started.begin(), started.end(), [&firsts](std::uint32_t id) { return contains(firsts, id); })) {
+        if (contains(scene.players, process.id) && !contains(taken, process.id) && !is_given_up(scene, process.id, firsts)) {
             players.push_back(process);
         }
     }

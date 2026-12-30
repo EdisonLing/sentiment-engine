@@ -10,6 +10,7 @@
 #include "obs/process_sound_capture.hpp"
 #include "platform/monitors.hpp"
 #include "platform/process.hpp"
+#include "platform/processes.hpp"
 #include "platform/sound_player.hpp"
 #include "test_tone.hpp"
 
@@ -19,6 +20,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -136,6 +138,13 @@ public:
     std::optional<std::chrono::nanoseconds> first() const { return read(first_); }
     std::optional<std::chrono::nanoseconds> last() const { return read(last_); }
 
+    // the longest time without the tone between its first and its last piece
+    std::chrono::nanoseconds longest_break() const
+    {
+        const std::lock_guard lock{mutex_};
+        return longest_break_;
+    }
+
     // waits for the tone; false if it doesn't come in time
     bool wait(std::chrono::milliseconds most) const
     {
@@ -173,6 +182,9 @@ private:
         self.began_ = self.in_a_row_ == 0 ? time : self.began_;
         self.in_a_row_ = heard ? self.in_a_row_ + 1 : 0;
         if (self.in_a_row_ >= kPieces) {
+            if (self.in_a_row_ == kPieces && self.last_) {
+                self.longest_break_ = std::max(self.longest_break_, self.began_ - *self.last_);
+            }
             self.last_ = time;
             self.first_ = self.first_ ? self.first_ : self.began_;
         }
@@ -186,6 +198,7 @@ private:
     int in_a_row_ = 0;
     std::optional<std::chrono::nanoseconds> first_;
     std::optional<std::chrono::nanoseconds> last_;
+    std::chrono::nanoseconds longest_break_{};
 };
 
 // the sound of the default output device, whoever plays it: what the desktop audio is measured against
@@ -566,6 +579,92 @@ TEST(CaptureSourcesTest, KeepsAProgramOfNoOneInTheDesktopAudio)
             break;
         }
     }
+}
+
+// guards against: a game that is missing from a clip from the moment it starts a chosen program, as by a
+// click on a link, or that is cut for a moment then
+// expected: its tone is in the desktop audio before and after that, without a break
+// how: a program that plays the quiet tone and starts another one after 4 seconds, which is chosen
+TEST(CaptureSourcesTest, KeepsAGameThatStartsAChosenProgram)
+{
+    using sentiment::platform::ProcessHandle;
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    const WholeSound whole_sound;
+    sources.set_app_sounds({"ping.exe"});
+    Sleep(500);
+    const ToneWatch whole{whole_sound.source()};
+    const ToneWatch desktop{obs_get_output_source(1)};
+    wchar_t folder[MAX_PATH]{};
+    ::GetSystemDirectoryW(folder, MAX_PATH);
+    const std::filesystem::path other = std::filesystem::path{folder} / L"ping.exe";
+    ProcessHandle player = ProcessHandle::start(
+        SENTIMENT_TEST_PROGRAM,
+        {.arguments = {L"play-and-start", L"tone", other.wstring(), L"-n", L"30", L"127.0.0.1"}, .end_with_parent = true});
+    ASSERT_NO_FATAL_FAILURE(expect_heard_soon(whole, desktop));
+    // the other one starts after 4 seconds and is found within 2 more
+    Sleep(6500);
+    const auto processes = sentiment::platform::list_processes();
+    ASSERT_TRUE(std::any_of(processes.begin(), processes.end(), [&player](const auto& process) {
+        return process.parent_id == player.id() && sentiment::platform::same_program_name(process.program, "ping.exe");
+    })) << "it didn't start the other program";
+    const double level = tone_heard_on_channel(1);
+    EXPECT_GT(level, sentiment::test::kTestToneLevel / 2);
+    EXPECT_LT(level, sentiment::test::kTestToneLevel * 1.5);
+    EXPECT_LT(desktop.longest_break(), 100ms);
+    player.terminate();
+    player.wait_for_exit(5s);
+}
+
+// guards against: a browser that a game opened being heard twice, in its own track and in the desktop
+// audio, as Windows's capture of the game has what the game started
+// expected: it is in its own track, and in the desktop audio only if its first process plays by itself.
+// that is the price for the game's sound, and shows that the game is captured while the browser runs
+// how: a program that plays silence and starts a copy of itself under another name, which is chosen and
+// plays the quiet tone from a helper, as browsers do, or by itself
+TEST(CaptureSourcesTest, KeepsAProgramThatAGameStartedInItsOwnTrack)
+{
+    using sentiment::platform::ProcessHandle;
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    const std::filesystem::path program{SENTIMENT_TEST_PROGRAM};
+    const std::filesystem::path browser = program.parent_path() / "sentiment-test-browser.exe";
+    std::filesystem::copy_file(program, browser, std::filesystem::copy_options::overwrite_existing);
+    const WholeSound whole_sound;
+    sources.set_app_sounds({browser.filename().string()});
+    for (const std::wstring helpers : {L"1", L"0"}) {
+        SCOPED_TRACE(testing::Message() << "helpers: " << helpers);
+        Sleep(500);
+        const ToneWatch whole{whole_sound.source()};
+        ProcessHandle game = ProcessHandle::start(
+            program, {.arguments = {L"play-and-start", L"silence", browser.wstring(), L"tone", helpers}, .end_with_parent = true});
+        ASSERT_TRUE(whole.wait(4s + kMostForAStart)) << "the browser never played";
+        // it is found within 2 seconds
+        Sleep(2500);
+        EXPECT_GT(tone_heard_on_channel(3), sentiment::test::kTestToneLevel / 2);
+        const double level = tone_heard_on_channel(1);
+        if (helpers == L"0") {
+            EXPECT_GT(level, sentiment::test::kTestToneLevel / 2) << "the game isn't captured";
+        } else {
+            EXPECT_LT(level, sentiment::test::kTestToneLevel / 20) << "the browser is heard twice";
+        }
+        game.terminate();
+        game.wait_for_exit(5s);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(browser, ignored);
 }
 
 // guards against: a silent track for a program whose sound comes from a helper of a helper, which
