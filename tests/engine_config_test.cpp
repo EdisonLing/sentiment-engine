@@ -198,8 +198,7 @@ TEST(EngineConfigTest, ListsAVendorOnceHoweverOftenItIsNamed)
     EXPECT_EQ(config.libobs.encoder.disabled_vendors, (std::vector{EncoderVendor::amd, EncoderVendor::nvidia}));
 }
 
-// guards against: a bad config being half used, or a typo ignored without a trace, so the engine
-// runs with settings the user didn't mean
+// guards against: a bad config being half used, so the engine runs with settings the user didn't mean
 // expected: each of these is refused with a message that names the key and what is wrong
 // how: parse a file with one bad key at a time
 TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
@@ -207,11 +206,6 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
     EXPECT_NE(parse_error("not json at all")->find("not valid json"), std::string::npos);
     EXPECT_NE(parse_error("[1, 2]")->find("one json object"), std::string::npos);
     EXPECT_NE(parse_error("")->find("not valid json"), std::string::npos);
-
-    const auto typo = parse_error(R"({"buffer_lenght_seconds": 30})");
-    ASSERT_TRUE(typo);
-    EXPECT_NE(typo->find("buffer_lenght_seconds"), std::string::npos);
-    EXPECT_NE(typo->find("buffer_length_seconds"), std::string::npos);
 
     const struct {
         const char* text;
@@ -267,6 +261,32 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         ASSERT_TRUE(message) << text;
         EXPECT_NE(message->find(key), std::string::npos) << text << " -> " << *message;
     }
+}
+
+// guards against: settings from a newer version, or a typo, keeping the engine from starting, being
+// ignored without a trace, or being lost from the file
+// expected: the settings it knows are used, the others are named, and all stay in the file, also
+// after a monitor is saved into it
+// how: load a file with unknown keys of several types around a known one, then save a monitor
+TEST(EngineConfigTest, IgnoresKeysItDoesntKnowButNamesAndKeepsThem)
+{
+    TempDirectory directory;
+    const auto path = directory.path() / "engine-config.json";
+    const std::string text = R"({"from_the_future": ["a", "b"], "buffer_length_seconds": 12, "buffer_lenght_seconds": 30})";
+    std::ofstream{path, std::ios::binary} << text;
+
+    const std::vector<std::string> unknown{"from_the_future", "buffer_lenght_seconds"};
+    const EngineConfig config = load_or_create_config(path, defaults());
+    EXPECT_EQ(config.libobs.buffer_length, 12s);
+    EXPECT_EQ(config.unknown_keys, unknown);
+    EXPECT_EQ(read_text(path), text);
+
+    sentiment::config::save_monitor_id(path, "monitor");
+    const EngineConfig saved = load_or_create_config(path, defaults());
+    EXPECT_EQ(saved.libobs.capture.monitor_id, "monitor");
+    EXPECT_EQ(saved.unknown_keys, unknown);
+    EXPECT_NE(read_text(path).find(R"(["a","b"])"), std::string::npos);
+    EXPECT_TRUE(defaults().unknown_keys.empty());
 }
 
 // guards against: a missing config stopping the engine on its first run, or an existing config

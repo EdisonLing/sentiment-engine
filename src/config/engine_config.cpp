@@ -29,16 +29,6 @@ namespace sentiment::config {
 
 namespace {
 
-// the keys of the file, in the order they are written
-constexpr const char* kKeys[] = {
-    "clip_directory",       "recordings_directory", "buffer_length_seconds", "video_bitrate_kbps",
-    "audio_bitrate_kbps",   "separate_audio_tracks", "app_audio_tracks",     "output_width",         "output_height",
-    "output_size_follows_monitor", "fps",
-    "monitor_index",        "monitor_id",            "desktop_audio_device_id", "microphone_device_id",  "microphone_noise_reduction", "missing_video",
-    "black_video_files",    "disabled_encoder_vendors", "auto_arm",          "save_clip_hotkey",
-    "save_sound",
-};
-
 // the longest replay buffer: it is held in memory, and a clip can't be longer than it
 constexpr std::int64_t kMaxBufferSeconds = 600;
 
@@ -292,7 +282,8 @@ std::filesystem::path default_config_path()
     return platform::local_app_data_dir() / "Sentiment" / kFileName;
 }
 
-// every key is checked as it is read, so the error names the one that is wrong
+// every key is checked as it is read, so the error names the one that is wrong. unknown ones may come
+// from another version, whose settings must not keep this one from starting
 EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
 {
     boost::system::error_code error;
@@ -364,18 +355,13 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
             config.save_sound = static_cast<core::SaveSound>(
                 read_choice("save_sound", value, {"off", "chime", "pop", "bell", "shutter"}));
         } else {
-            std::string known;
-            for (const char* candidate : kKeys) {
-                known += (known.empty() ? "" : ", ") + std::string{candidate};
-            }
-            // NOLINTNEXTLINE(performance-inefficient-string-concatenation): thrown once, it ends the loop
-            throw ConfigError{"unknown key \"" + name + "\" (the keys are " + known + ")"};
+            config.unknown_keys.push_back(name);
         }
     }
     return config;
 }
 
-// the keys follow the order of kKeys
+// the keys follow the order of config_to_json
 std::string config_to_text(const EngineConfig& config)
 {
     return pretty(config_to_json(config));

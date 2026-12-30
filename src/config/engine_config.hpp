@@ -34,6 +34,8 @@ struct EngineConfig {
     std::string save_clip_hotkey = "ctrl+alt+f10";
     // the sound played when a clip was saved
     core::SaveSound save_sound = core::SaveSound::off;
+    // the keys of the file this version doesn't know. they change nothing, but are kept to be reported
+    std::vector<std::string> unknown_keys;
 };
 
 // a config file the engine can't use; what() names the file's key and what is wrong with it
@@ -51,9 +53,9 @@ EngineConfig default_config(const std::filesystem::path& videos_directory);
 std::filesystem::path default_config_path();
 
 // reads a config from json text: keys that are present replace the defaults, keys that are left
-// out keep them. throws ConfigError for text that isn't a json object, a key it doesn't know (a
-// typo would otherwise be ignored without a trace), a value of the wrong type or out of range, or
-// a folder that isn't an absolute path (the engine changes its working directory, so a relative
+// out keep them. a key it doesn't know, from another version or a typo, only goes in unknown_keys.
+// throws ConfigError for text that isn't a json object, a value of the wrong type or out of range,
+// or a folder that isn't an absolute path (the engine changes its working directory, so a relative
 // one would point somewhere else)
 EngineConfig parse_config(std::string_view text, const EngineConfig& defaults);
 
