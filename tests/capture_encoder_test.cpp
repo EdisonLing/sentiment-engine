@@ -147,8 +147,10 @@ public:
     }
 
 private:
-    // 20 ms, enough to tell the tone from silence
+    // 20 ms, enough to tell the tone from silence, and how many of them have to have it in a row: music
+    // is that loud up there for a moment only
     static constexpr std::size_t kPiece = sentiment::test::kTestToneSampleRate / 50;
+    static constexpr int kPieces = 5;
 
     std::optional<std::chrono::nanoseconds> read(const std::optional<std::chrono::nanoseconds>& time) const
     {
@@ -165,16 +167,23 @@ private:
         if (self.samples_.size() < kPiece) {
             return;
         }
-        if (sentiment::test::test_tone_level(self.samples_) > sentiment::test::kTestToneLevel / 4) {
-            self.last_ = std::chrono::nanoseconds{audio->timestamp};
-            self.first_ = self.first_ ? self.first_ : self.last_;
-        }
+        const std::chrono::nanoseconds time{audio->timestamp};
+        const bool heard = sentiment::test::test_tone_level(self.samples_) > sentiment::test::kTestToneLevel / 4;
         self.samples_.clear();
+        self.began_ = self.in_a_row_ == 0 ? time : self.began_;
+        self.in_a_row_ = heard ? self.in_a_row_ + 1 : 0;
+        if (self.in_a_row_ >= kPieces) {
+            self.last_ = time;
+            self.first_ = self.first_ ? self.first_ : self.began_;
+        }
     }
 
     obs_source_t* source_;
     mutable std::mutex mutex_;
     std::vector<float> samples_;
+    // when the pieces with the tone up to now began, and how many there are
+    std::chrono::nanoseconds began_{};
+    int in_a_row_ = 0;
     std::optional<std::chrono::nanoseconds> first_;
     std::optional<std::chrono::nanoseconds> last_;
 };
@@ -219,6 +228,8 @@ void expect_heard_soon(const ToneWatch& whole, const ToneWatch& desktop)
     const auto missing = std::chrono::duration_cast<std::chrono::milliseconds>(*desktop.first() - *whole.first());
     std::cout << "missing from the start: " << missing.count() << " ms\n";
     EXPECT_LT(missing, kMostMissing);
+    // the two captures are timed up to some tens of milliseconds apart
+    EXPECT_GT(missing, -100ms) << "something else was taken for the tone, so the number means nothing";
 }
 
 // the scene item on the video channel that holds the monitor, or nullptr; the caller releases
