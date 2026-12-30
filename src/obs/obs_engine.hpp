@@ -156,6 +156,13 @@ private:
     template <typename OutputT>
     bool begin_stop(Slot<OutputT>& slot, void (ObsEngine::*on_timeout)());
 
+    // under the lock: asks the buffer to stop at once, or once the encoder has got there if a clip is
+    // being saved
+    void ask_to_stop(ReplayOutput& output);
+
+    // asks a recording to stop once the encoder has got there
+    static void ask_to_stop(RecordingOutput& output);
+
     // under the lock: takes the output out of the slot, to be retired. libobs finishes a clip being
     // written while it destroys the output, so an output goes only after a stop
     template <typename OutputT>

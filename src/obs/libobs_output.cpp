@@ -3,6 +3,7 @@
 #include "obs/libobs_output.hpp"
 
 #include "core/engine_error.hpp"
+#include "obs/app_audio.hpp"
 #include "obs/audio_extractor.hpp"
 #include "obs/libobs_recording_output.hpp"
 #include "obs/libobs_replay_output.hpp"
@@ -28,6 +29,7 @@ CapturePipeline::CapturePipeline(ObsContext& context, const LibobsSettings& sett
     , encoders{std::make_unique<EncoderSet>(context, settings.encoder)}
     , buffer_length_{settings.buffer_length}
 {
+    sources.set_app_sounds(app_tracks(settings.encoder));
 }
 
 // the encoders are bound to the picture they were made for, so they go before it changes
@@ -43,7 +45,10 @@ void CapturePipeline::reconfigure(const VideoSettings& video, const LibobsSettin
                 obs_context.reset_video(video);
             }
             encoders = std::make_unique<EncoderSet>(obs_context, settings.encoder);
+            // last, as it changes nothing if it fails
+            sources.set_app_sounds(app_tracks(settings.encoder));
         } catch (...) {
+            encoders.reset();
             // also when the picture didn't change, as a failed reset leaves none
             obs_context.reset_video(old_video);
             encoders = std::make_unique<EncoderSet>(obs_context, old_encoder);
@@ -231,6 +236,15 @@ bool LibobsOutputHandle::use_fallback_encoder()
 void LibobsOutputHandle::stop()
 {
     obs_output_stop(output_);
+}
+
+// an output that has stopped by itself is left alone, as stop() does: libobs would make its destroy
+// wait for a stop that never comes
+void LibobsOutputHandle::stop_at_once()
+{
+    if (obs_output_active(output_)) {
+        obs_output_force_stop(output_);
+    }
 }
 
 // the output of the handle

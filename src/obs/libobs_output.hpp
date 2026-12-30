@@ -103,6 +103,9 @@ public:
     // asks libobs to stop the output
     void stop();
 
+    // asks libobs to stop the output at the encoder's next packet, whatever moment that is of
+    void stop_at_once();
+
     // the libobs output, for the signals and procedures of its own type
     obs_output* get() const;
 

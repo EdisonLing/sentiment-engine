@@ -7,7 +7,7 @@ sentiment-engine is a headless clipping and recording engine, in the spirit of S
 - replay buffer: save the last 30 seconds (up to 10 minutes) as an MP4 with a global hotkey (Ctrl+Alt+F10 by default), named after the game or app
 - normal recordings, alongside the buffer, from one capture and one encode
 - only a game's or program's window instead of the monitor, when an app asks for it, without loading anything into the game
-- one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed, with optional noise reduction), scaled to the output size and frame rate you choose, or recorded at its own size
+- one monitor with desktop audio and microphone (devices chosen from the tray, recorded as separate tracks or mixed, with optional noise reduction, and up to three programs with a track of their own), scaled to the output size and frame rate you choose, or recorded at its own size
 - hardware encoding (NVIDIA, AMD, Intel) with software fallback
 - an optional sound when a clip is saved, which stays out of the clips (`save_sound`)
 - on-screen indicator ([sentiment-overlay](docs/overlay.md)) that never catches clicks or appears in clips, with optional animations (a border drawn when the engine starts, on exit, and when the recorded display changes), and an option to show it in clips
@@ -28,13 +28,12 @@ build\rundir\Release\bin\64bit\sentiment-launcher.exe
 
 the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves the last 30 seconds to `Videos\Sentiment\Clips`
 
-[docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version
+[docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version; [CONTRIBUTING.md](CONTRIBUTING.md) for commit messages and pull requests
 
 ## Status
 the current version is 0.3.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
 
 not done yet:
-- [ ] later: per-app audio
 - [ ] an installer, and signing the programs ([how the release zips are made](docs/development/packaging.md))
 - [ ] Linux and macOS
 

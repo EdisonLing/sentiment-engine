@@ -26,6 +26,9 @@ public:
     // asks libobs to stop the output
     void stop() override;
 
+    // asks libobs to stop the output at the encoder's next packet
+    void stop_at_once() override;
+
     // asks libobs to save a clip
     void save(const std::string& app_name) override;
 

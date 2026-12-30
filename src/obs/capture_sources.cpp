@@ -2,6 +2,7 @@
 
 #include "obs/capture_sources.hpp"
 
+#include "obs/app_sound_source.hpp"
 #include "obs/audio_choice.hpp"
 #include "obs/audio_mixes.hpp"
 #include "obs/desktop_sound_source.hpp"
@@ -28,6 +29,7 @@ namespace {
 constexpr std::uint32_t kVideoChannel = 0;
 constexpr std::uint32_t kDesktopAudioChannel = 1;
 constexpr std::uint32_t kMicrophoneChannel = 2;
+constexpr std::uint32_t kFirstAppChannel = 3;
 
 // what libobs lists for the monitors that can be captured, in its order
 struct MonitorEntry {
@@ -243,6 +245,9 @@ CaptureSources::~CaptureSources()
     obs_set_output_source(kVideoChannel, nullptr);
     obs_set_output_source(kDesktopAudioChannel, nullptr);
     obs_set_output_source(kMicrophoneChannel, nullptr);
+    for (std::size_t i = 0; i < kMaxAppTracks; ++i) {
+        obs_set_output_source(kFirstAppChannel + static_cast<std::uint32_t>(i), nullptr);
+    }
 }
 
 // the state of one kind
@@ -328,6 +333,38 @@ bool CaptureSources::select_audio_device(core::AudioKind kind, const std::string
     return true;
 }
 
+// every source is there before the first is put to use, so a failure changes nothing. they feed no
+// other mix, as the desktop audio has the sound already
+void CaptureSources::point_apps(const std::vector<std::string>& programs)
+{
+    if (programs.size() > kMaxAppTracks) {
+        throw std::logic_error{"more programs than audio tracks"};
+    }
+    std::vector<SourcePtr> sounds;
+    if (sound_on_) {
+        for (std::size_t i = 0; i < programs.size(); ++i) {
+            sounds.push_back(create_source(kAppSoundSourceId, ("sentiment sound of " + programs[i]).c_str(),
+                                           kAppSoundProgram, programs[i]));
+            obs_source_set_audio_mixers(sounds.back().get(), 1u << (kFirstAppMix + i));
+        }
+    }
+    for (std::size_t i = 0; i < kMaxAppTracks; ++i) {
+        obs_set_output_source(kFirstAppChannel + static_cast<std::uint32_t>(i),
+                              i < sounds.size() ? sounds[i].get() : nullptr);
+    }
+    app_sounds_ = std::move(sounds);
+    app_programs_ = programs;
+}
+
+// the same programs keep their sources, and with them the sound without a gap
+void CaptureSources::set_app_sounds(const std::vector<std::string>& programs)
+{
+    const std::lock_guard lock{audio_mutex_};
+    if (programs != app_programs_) {
+        point_apps(programs);
+    }
+}
+
 // pointing at the same id creates the source, or lets it go
 void CaptureSources::set_sound(bool on)
 {
@@ -335,17 +372,19 @@ void CaptureSources::set_sound(bool on)
     if (on == sound_on_) {
         return;
     }
-    const auto point_both = [this] {
+    const auto point_all = [this] {
         for (const core::AudioKind kind : {core::AudioKind::desktop, core::AudioKind::microphone}) {
             point_audio(kind, audio(kind).device_id);
         }
+        // a copy, as the member is replaced
+        point_apps(std::vector<std::string>{app_programs_});
     };
     sound_on_ = on;
     try {
-        point_both();
+        point_all();
     } catch (...) {
         sound_on_ = false;
-        point_both();
+        point_all();
         throw;
     }
 }

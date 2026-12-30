@@ -78,6 +78,7 @@ sentiment_add_layer_tests(platform
         audio_devices_test.cpp
         monitors_test.cpp
         process_test.cpp
+        processes_test.cpp
         program_log_test.cpp
         program_window_test.cpp
         secure_random_test.cpp
@@ -204,6 +205,7 @@ sentiment_add_layer_tests(benchmark
 # fast obs tests: pure logic that never starts libobs (only its headers), so they run anywhere
 sentiment_add_layer_tests(obs
     SOURCES
+        app_audio_test.cpp
         audio_choice_test.cpp
         clip_folder_test.cpp
         clip_name_test.cpp
@@ -220,6 +222,7 @@ sentiment_add_layer_tests(obs
         obs_engine_test.cpp
         output_lifecycle_test.cpp
         recording_path_test.cpp
+        sound_mixer_test.cpp
         stop_reason_test.cpp
         target_view_test.cpp
     LIBRARIES

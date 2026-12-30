@@ -146,7 +146,7 @@ public:
     // the choice. the id must be one that is there, "default" or empty
     bool select_audio_device(core::AudioKind kind, const std::string& id);
 
-    // lets go of both sounds, or captures the chosen devices again, while libobs keeps running. the
+    // lets go of every sound, or captures the chosen devices and programs again, while libobs keeps running. the
     // devices stay the choice, and can be changed meanwhile. throws std::runtime_error if libobs
     // can't create a source, and then nothing is captured
     void set_sound(bool on);
@@ -159,6 +159,11 @@ public:
     // running; see CaptureSettings::exclude_own_sound. throws std::runtime_error if libobs can't
     // create the source for it, and then nothing changes
     void set_exclude_own_sound(bool exclude);
+
+    // captures the sound of these programs, each into the mix of its own track, in place of those
+    // before, while libobs keeps running. at most kMaxAppTracks. throws std::runtime_error if libobs
+    // can't create a source, and then nothing changes
+    void set_app_sounds(const std::vector<std::string>& programs);
 
     // scales the monitor and the window to fit the video canvas again, after ObsContext::reset_video changed it
     void fit_to_canvas();
@@ -186,6 +191,9 @@ private:
 
     // creates, repoints or removes the kind's source so it captures the id
     void point_audio(core::AudioKind kind, const std::string& id);
+
+    // captures the programs and lets go of those before; the lock must be held
+    void point_apps(const std::vector<std::string>& programs);
 
     // points the monitor's source at the monitor the picture asks for; the lock must be held
     void point_monitor();
@@ -215,7 +223,10 @@ private:
     Audio microphone_;
     bool microphone_noise_reduction_ = false;
     bool exclude_own_sound_ = false;
-    // neither sound is captured while this is off, whatever is chosen
+    // the programs with a track of their own and their sources, which are empty while the sound is off
+    std::vector<std::string> app_programs_;
+    std::vector<SourcePtr> app_sounds_;
+    // no sound is captured while this is off, whatever is chosen
     bool sound_on_ = true;
 };
 

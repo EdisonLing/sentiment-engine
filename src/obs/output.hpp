@@ -57,6 +57,11 @@ public:
     // that). never blocks
     virtual void save(const std::string& app_name) = 0;
 
+    // asks the output to stop without waiting for the encoder to reach this moment, which a slow
+    // encoder may take long for. a save that isn't being written yet is dropped. it ends with the
+    // stopped event like stop(). never blocks
+    virtual void stop_at_once() = 0;
+
     // clips are written in this directory from now on, without touching the footage. one that is
     // being saved goes in either. never blocks
     virtual void set_clip_directory(const std::filesystem::path& directory) = 0;

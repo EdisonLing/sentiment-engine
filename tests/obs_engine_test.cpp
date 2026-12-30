@@ -436,6 +436,44 @@ TEST_F(ObsEngineTest, GivesUpOnAStopThatNeverFinishesAndIgnoresItsLateSignal)
     EXPECT_EQ(listener_.buffer_stops().size(), 1u);
 }
 
+// guards against: turning the buffer off, or a changed setting, waiting out the stop timeout while the
+// encoder is too slow, with a timed_out that looks like clipping broke
+// expected: both stops are reported as requested, and the buffer runs again after the change
+// how: an encoder that never reaches the moment of a stop; change something, then disarm
+TEST_F(ObsEngineTest, StopsTheBufferWithoutWaitingForASlowEncoder)
+{
+    control_->encoder_never_catches_up = true;
+    engine_->arm_buffer();
+    EXPECT_TRUE(engine_->reconfigure([] {}).restarted);
+    EXPECT_EQ(engine_->status().buffer, OutputState::active);
+    engine_->disarm_buffer();
+
+    ASSERT_TRUE(wait_for([&] { return listener_.buffer_stops().size() == 2; }));
+    EXPECT_EQ(listener_.buffer_stops(), (std::vector{StopReason::requested, StopReason::requested}));
+}
+
+// guards against: a clip lost because the buffer was turned off right after it was asked for, when
+// libobs hasn't begun to write it
+// expected: the stop waits for the encoder while the clip is being saved, and no longer once it is saved
+// how: hold the clip back, disarm and look which stop was asked for, then again with the clip saved
+TEST_F(ObsEngineTest, DoesNotCutOffASaveToStopSooner)
+{
+    control_->answer_save = false;
+    engine_->arm_buffer();
+    engine_->save_clip();
+    engine_->disarm_buffer();
+    EXPECT_EQ(control_->stops, 1);
+    EXPECT_EQ(control_->stops_at_once, 0);
+
+    control_->answer_save = true;
+    engine_->arm_buffer();
+    engine_->save_clip();
+    ASSERT_TRUE(wait_for([&] { return listener_.clips().size() == 1; }));
+    engine_->disarm_buffer();
+    EXPECT_EQ(control_->stops, 2);
+    EXPECT_EQ(control_->stops_at_once, 1);
+}
+
 TEST_F(ObsEngineTest, GivesUpOnASaveThatNeverFinishes)
 {
     control_->stall = true;

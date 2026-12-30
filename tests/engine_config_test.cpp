@@ -67,6 +67,7 @@ TEST(EngineConfigTest, DefaultsPutFilesUnderTheVideosFolder)
     EXPECT_EQ(config.video.fps, 60u);
     EXPECT_FALSE(config.output_size_follows_monitor);
     EXPECT_TRUE(config.libobs.encoder.separate_audio_tracks);
+    EXPECT_TRUE(config.libobs.encoder.app_audio_tracks.empty());
     EXPECT_FALSE(config.libobs.capture.microphone_noise_reduction);
     EXPECT_EQ(config.libobs.capture.missing_video, MissingVideo::fail);
     EXPECT_TRUE(config.auto_arm);
@@ -83,6 +84,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
         "video_bitrate_kbps": 12000,
         "audio_bitrate_kbps": 192,
         "separate_audio_tracks": false,
+        "app_audio_tracks": ["Discord.exe", "Spotify.EXE"],
         "output_width": 3840,
         "output_height": 2160,
         "output_size_follows_monitor": true,
@@ -107,6 +109,7 @@ TEST(EngineConfigTest, ReadsEveryKey)
     EXPECT_EQ(config.libobs.encoder.video_bitrate_kbps, 12000u);
     EXPECT_EQ(config.libobs.encoder.audio_bitrate_kbps, 192u);
     EXPECT_FALSE(config.libobs.encoder.separate_audio_tracks);
+    EXPECT_EQ(config.libobs.encoder.app_audio_tracks, (std::vector<std::string>{"Discord.exe", "Spotify.EXE"}));
     EXPECT_EQ(config.video.width, 3840u);
     EXPECT_EQ(config.video.height, 2160u);
     EXPECT_TRUE(config.output_size_follows_monitor);
@@ -148,6 +151,7 @@ TEST(EngineConfigTest, WritingAndReadingBackChangesNothing)
     config.libobs.encoder.video_bitrate_kbps = 5000;
     config.libobs.encoder.audio_bitrate_kbps = 96;
     config.libobs.encoder.separate_audio_tracks = false;
+    config.libobs.encoder.app_audio_tracks = {"b.exe", "a.exe"};
     config.video = {2560, 1440, 144};
     config.output_size_follows_monitor = true;
     config.libobs.encoder.disabled_vendors = {EncoderVendor::intel, EncoderVendor::amd};
@@ -194,8 +198,7 @@ TEST(EngineConfigTest, ListsAVendorOnceHoweverOftenItIsNamed)
     EXPECT_EQ(config.libobs.encoder.disabled_vendors, (std::vector{EncoderVendor::amd, EncoderVendor::nvidia}));
 }
 
-// guards against: a bad config being half used, or a typo ignored without a trace, so the engine
-// runs with settings the user didn't mean
+// guards against: a bad config being half used, so the engine runs with settings the user didn't mean
 // expected: each of these is refused with a message that names the key and what is wrong
 // how: parse a file with one bad key at a time
 TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
@@ -203,11 +206,6 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
     EXPECT_NE(parse_error("not json at all")->find("not valid json"), std::string::npos);
     EXPECT_NE(parse_error("[1, 2]")->find("one json object"), std::string::npos);
     EXPECT_NE(parse_error("")->find("not valid json"), std::string::npos);
-
-    const auto typo = parse_error(R"({"buffer_lenght_seconds": 30})");
-    ASSERT_TRUE(typo);
-    EXPECT_NE(typo->find("buffer_lenght_seconds"), std::string::npos);
-    EXPECT_NE(typo->find("buffer_length_seconds"), std::string::npos);
 
     const struct {
         const char* text;
@@ -241,6 +239,16 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         {R"({"disabled_encoder_vendors": ["apple"]})", "disabled_encoder_vendors"},
         {R"({"auto_arm": "yes"})", "auto_arm"},
         {R"({"separate_audio_tracks": 2})", "separate_audio_tracks"},
+        {R"({"app_audio_tracks": "Discord.exe"})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": [1]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": [""]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": [".exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["Discord"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["C:\\Discord.exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["bin/Discord.exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["*.exe"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["a.exe", "A.EXE"]})", "app_audio_tracks"},
+        {R"({"app_audio_tracks": ["a.exe", "b.exe", "c.exe", "d.exe"]})", "app_audio_tracks"},
         {R"({"save_sound": "loud"})", "save_sound"},
         {R"({"microphone_noise_reduction": 1})", "microphone_noise_reduction"},
         {R"({"save_clip_hotkey": ""})", "save_clip_hotkey"},
@@ -253,6 +261,32 @@ TEST(EngineConfigTest, RefusesAnythingItCantUseAndNamesTheKey)
         ASSERT_TRUE(message) << text;
         EXPECT_NE(message->find(key), std::string::npos) << text << " -> " << *message;
     }
+}
+
+// guards against: settings from a newer version, or a typo, keeping the engine from starting, being
+// ignored without a trace, or being lost from the file
+// expected: the settings it knows are used, the others are named, and all stay in the file, also
+// after a monitor is saved into it
+// how: load a file with unknown keys of several types around a known one, then save a monitor
+TEST(EngineConfigTest, IgnoresKeysItDoesntKnowButNamesAndKeepsThem)
+{
+    TempDirectory directory;
+    const auto path = directory.path() / "engine-config.json";
+    const std::string text = R"({"from_the_future": ["a", "b"], "buffer_length_seconds": 12, "buffer_lenght_seconds": 30})";
+    std::ofstream{path, std::ios::binary} << text;
+
+    const std::vector<std::string> unknown{"from_the_future", "buffer_lenght_seconds"};
+    const EngineConfig config = load_or_create_config(path, defaults());
+    EXPECT_EQ(config.libobs.buffer_length, 12s);
+    EXPECT_EQ(config.unknown_keys, unknown);
+    EXPECT_EQ(read_text(path), text);
+
+    sentiment::config::save_monitor_id(path, "monitor");
+    const EngineConfig saved = load_or_create_config(path, defaults());
+    EXPECT_EQ(saved.libobs.capture.monitor_id, "monitor");
+    EXPECT_EQ(saved.unknown_keys, unknown);
+    EXPECT_NE(read_text(path).find(R"(["a","b"])"), std::string::npos);
+    EXPECT_TRUE(defaults().unknown_keys.empty());
 }
 
 // guards against: a missing config stopping the engine on its first run, or an existing config
@@ -342,6 +376,7 @@ TEST(EngineConfigTest, NamesTheKeysThatDiffer)
         {"clip_directory", R"("C:\\Other")"}, {"recordings_directory", R"("C:\\Other")"},
         {"buffer_length_seconds", "12"},      {"video_bitrate_kbps", "1000"},
         {"audio_bitrate_kbps", "96"},         {"separate_audio_tracks", "false"},
+        {"app_audio_tracks", R"(["a.exe"])"},
         {"output_width", "1280"},             {"output_height", "720"},
         {"output_size_follows_monitor", "true"},
         {"fps", "30"},                        {"monitor_index", "1"},
