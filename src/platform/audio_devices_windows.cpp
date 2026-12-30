@@ -83,7 +83,7 @@ std::string name_of(IMMDevice& device)
     return name;
 }
 
-// adds the processes that opened the device to play on it; false if Windows can't say
+// adds the processes that opened the device to play on it; false if Windows can't say it of all
 bool add_sound_players(IMMDevice& device, std::vector<std::uint32_t>& processes)
 {
     ComPtr<IAudioSessionManager2> manager;
@@ -98,12 +98,23 @@ bool add_sound_players(IMMDevice& device, std::vector<std::uint32_t>& processes)
         ComPtr<IAudioSessionControl2> details;
         DWORD process_id = 0;
         // a session that several processes share names the one that opened it, which is a success too
-        if (SUCCEEDED(sessions->GetSession(i, &session)) && SUCCEEDED(session.As(&details)) &&
-            SUCCEEDED(details->GetProcessId(&process_id)) && process_id != 0) {
+        if (FAILED(sessions->GetSession(i, &session)) || FAILED(session.As(&details)) ||
+            FAILED(details->GetProcessId(&process_id))) {
+            return false;
+        }
+        // Windows's own sounds have none
+        if (process_id != 0) {
             processes.push_back(process_id);
         }
     }
     return true;
+}
+
+// whether the device can still be played on
+bool is_active(IMMDevice& device)
+{
+    DWORD state = 0;
+    return FAILED(device.GetState(&state)) || state == DEVICE_STATE_ACTIVE;
 }
 
 } // namespace
@@ -142,7 +153,8 @@ std::vector<AudioDeviceInfo> list_audio_devices(AudioDirection direction)
     return devices;
 }
 
-// each device keeps sessions of its own. a device that goes away meanwhile has nothing to add
+// each device keeps sessions of its own. a device that went away meanwhile has nothing to add, but any
+// other that can't be read could have a player nobody knows of
 std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& device_id)
 {
     // declared first, so COM outlives every pointer into it
@@ -156,16 +168,21 @@ std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& 
         return std::nullopt;
     }
     std::vector<std::uint32_t> processes;
-    bool answered = false;
-    bool refused = false;
     for (UINT i = 0; i < count; ++i) {
         ComPtr<IMMDevice> device;
-        if (FAILED(collection->Item(i, &device)) || (!device_id.empty() && id_of(*device.Get()) != device_id)) {
+        if (FAILED(collection->Item(i, &device))) {
+            return std::nullopt;
+        }
+        const std::string id = id_of(*device.Get());
+        if (!device_id.empty() && !id.empty() && id != device_id) {
             continue;
         }
-        (add_sound_players(*device.Get(), processes) ? answered : refused) = true;
+        const bool known = (device_id.empty() || !id.empty()) && add_sound_players(*device.Get(), processes);
+        if (!known && is_active(*device.Get())) {
+            return std::nullopt;
+        }
     }
-    return answered || !refused ? std::optional{std::move(processes)} : std::nullopt;
+    return processes;
 }
 
 } // namespace sentiment::platform

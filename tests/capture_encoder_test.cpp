@@ -396,6 +396,34 @@ TEST(CaptureSourcesTest, KeepsEveryOtherProgramInTheDesktopAudio)
     }
 }
 
+// guards against: a clip without the game, which runs on its own: the engine didn't start it, and what
+// did has ended
+// expected: its tone is in the desktop audio once, though it began later, and in no program's track
+// how: play the quiet tone from a program whose starter ended. waits for its end, so that the next test
+// doesn't hear it
+TEST(CaptureSourcesTest, KeepsAProgramOfNoOneInTheDesktopAudio)
+{
+    using sentiment::platform::ProcessHandle;
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    sources.set_app_sounds({"dwm.exe"});
+    Sleep(500);
+    ProcessHandle starter = ProcessHandle::start(SENTIMENT_TEST_PROGRAM, {.arguments = {L"leave-tone"}});
+    ASSERT_TRUE(starter.wait_for_exit(5s));
+    Sleep(1700);
+    const double level = tone_heard_on_channel(1);
+    EXPECT_GT(level, sentiment::test::kTestToneLevel / 4);
+    EXPECT_LT(level, sentiment::test::kTestToneLevel * 1.5);
+    EXPECT_LT(tone_heard_on_channel(3), sentiment::test::kTestToneLevel / 20);
+    Sleep(9000);
+}
+
 // guards against: a silent track for a program whose sound comes from a helper of a helper, which
 // Windows doesn't count to the program, and the sound of a nearer one twice
 // expected: the tone is in the track once, whichever helper plays it

@@ -32,9 +32,9 @@ struct AudioDeviceInfo {
 std::vector<AudioDeviceInfo> list_audio_devices(AudioDirection direction);
 
 // the processes that opened an output device to play on it, and may be silent now; on every device, or
-// only on the one with this id. some may be named twice, and Windows's own sounds have none. empty if
-// Windows can't say, as while its audio service restarts. takes a few milliseconds, and is safe from any
-// thread
+// only on the one with this id. some may be named twice, and Windows's own sounds have none. nullopt if
+// Windows can't say it of all, as while its audio service restarts. takes a few milliseconds, and is safe
+// from any thread
 std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& device_id = {});
 
 } // namespace sentiment::platform

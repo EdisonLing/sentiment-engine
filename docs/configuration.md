@@ -63,8 +63,8 @@ with `output_size_follows_monitor` on, clips and recordings have the size of the
   - the first moments of a program that has never played before are missing, up to about half a second. after that it is captured until it ends
   - Windows's own sounds, such as that of a notification, aren't in it
   - with `desktop_audio_device_id` on `"default"` it has the programs on **every output device**, as with a save sound. with a device chosen by its id it has those that play on that device, with all they play
-  - a program that started one with a track of its own isn't in it, as with a launcher that plays a sound of its own. the captured game always is, and a program that the game started then stays with it
-- if a program can't be captured by itself, the desktop audio has the whole PC's sound while that runs, and the programs' tracks are silent. the log says so
+  - **a program that itself started one with a track of its own is in no track** while that one runs, as with a launcher that plays a sound of its own. a captured game or window always is in the desktop audio, and a program that it started then stays with it. while a monitor is captured, this can happen to a game too
+- if a program can't be captured by itself, Windows can't say which programs play, or there are more than 32 to capture, the desktop audio has the whole PC's sound for as long as that lasts, and the programs' tracks are silent. the log says so the first time
 - three is the most, as libobs mixes six tracks and uses three itself
 - it needs Windows 10 version 2004 or later; on an older one the tracks stay silent, and the desktop audio has everything. nothing is loaded into the program
 

@@ -183,6 +183,56 @@ TEST(AppAudio, NeverGivesUpTheSoundOfTheTarget)
     EXPECT_EQ(plan_sound(scene).programs, std::vector<Ids>{{31}});
 }
 
+// guards against: clips without the sound of a program that the engine started, or seems to have
+// started: of the engine's sounds, only its own is unwanted
+// expected: the program and its helper are captured, and the engine isn't
+// how: the engine and two programs that play, one below the other
+TEST(AppAudio, KeepsWhatTheEngineStarted)
+{
+    const SoundPlan plan = plan_sound(scene_of(
+        {{30, kEngine, "game.exe"}, {31, 30, "part.exe"}, {32, 31, "part.exe"}}, {"Discord.exe"}, {30, 32, kEngine}));
+    EXPECT_EQ(plan.desktop, (Ids{30, 32}));
+}
+
+// a clip has a program that began to play later, and nothing is captured while nobody plays
+TEST(AppAudio, AddsAProgramThatStartsToPlay)
+{
+    SoundScene scene = scene_of({{10, 1, "Discord.exe"}, {30, 1, "game.exe"}}, {"Discord.exe"});
+    EXPECT_TRUE(plan_sound(scene).desktop.empty());
+    scene.players = {30};
+    EXPECT_EQ(plan_sound(scene).desktop, Ids{30});
+}
+
+// guards against: clips without the game, because its id was that of the process that started a chosen
+// program, or because that of its own starter is another program's now
+// expected: the game is captured once the false starters are forgotten, and true ones are kept
+// how: a game that is newer than the chosen program it seems to have started, and one that is older than
+// the helper it seems to be started by; the ids say in which order they started, but for those two
+TEST(AppAudio, ForgetsStartersThatCameLater)
+{
+    const auto started_before = [](std::uint32_t first, std::uint32_t second) {
+        const auto time = [](std::uint32_t id) { return id == 30 ? 500u : id == 31 ? 5u : id; };
+        return time(first) <= time(second);
+    };
+    SoundScene scene = scene_of({{10, 30, "Discord.exe"}, {11, 10, "helper.exe"}, {12, 11, "helper.exe"},
+                                 {30, 1, "game.exe"}, {31, 12, "older.exe"}, {40, 777, "alone.exe"}},
+                                {"Discord.exe"}, {12, 30, 31, 40});
+    EXPECT_EQ(plan_sound(scene).desktop, Ids{40});
+    forget_false_starters(scene, started_before);
+    const SoundPlan plan = plan_sound(scene);
+    EXPECT_EQ(plan.desktop, (Ids{30, 31, 40}));
+    EXPECT_EQ(plan.programs, std::vector<Ids>{(Ids{10, 12})});
+}
+
+// two that name each other as their starter, with nothing known of when they started
+TEST(AppAudio, ForgetsNothingItCannotTell)
+{
+    SoundScene scene = scene_of({{20, 21, "e.exe"}, {21, 20, "e.exe"}}, {"a.exe"}, {20, 21});
+    const std::vector<ProcessInfo> before = scene.processes;
+    forget_false_starters(scene, [](std::uint32_t, std::uint32_t) { return true; });
+    EXPECT_EQ(scene.processes, before);
+}
+
 // guards against: a search that never ends. a process keeps the id of its starter after that ended, and
 // Windows may give that id to a process it started later
 // expected: each process at most once

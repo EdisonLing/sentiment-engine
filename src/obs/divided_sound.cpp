@@ -83,6 +83,10 @@ void DividedSound::update()
     players_at_ = now;
     const auto players = platform::list_sound_players(device_id_);
     if (!players) {
+        if (!std::exchange(warned_, true)) {
+            blog(LOG_WARNING, "Windows can't say which programs play sound: until it can, the desktop audio has all of "
+                              "it, and the programs' tracks are silent");
+        }
         whole_ = true;
         processes_at_ = {};
         return;
@@ -106,13 +110,9 @@ void DividedSound::update()
     }
     std::erase_if(scene_.players, [&runs](std::uint32_t id) { return !runs(id); });
     std::erase_if(refused_, [&runs](std::uint32_t id) { return !runs(id); });
-    // a player that seems to be started by another isn't captured, so that has to be true
-    for (platform::ProcessInfo& process : processes) {
-        if (known(process.id) && known(process.parent_id) && !platform::started_before(process.parent_id, process.id)) {
-            process.parent_id = 0;
-        }
-    }
     scene_.processes = std::move(processes);
+    // who started whom decides what is captured, so that has to be true
+    forget_false_starters(scene_, platform::started_before);
     plan_ = plan_sound(scene_);
     scene_.found = plan_.found;
     const bool whole = scene_.processes.empty() || !refused_.empty() || plan_.desktop.size() > SoundMixer::kMaxInputs;

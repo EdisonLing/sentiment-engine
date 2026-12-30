@@ -6,6 +6,7 @@
 #include "platform/processes.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -40,7 +41,7 @@ struct SoundScene {
     std::vector<std::string> programs;
     // the process each of them was found by the last time, as in choose_app_process
     std::vector<std::optional<std::uint32_t>> found;
-    // the engine, whose sound is in no track
+    // the engine, whose own sound is in no track
     std::uint32_t own = 0;
     // the program that is captured in the picture, 0 for none. its sound is never given up
     std::uint32_t target = 0;
@@ -55,8 +56,15 @@ struct SoundPlan {
     std::vector<std::optional<std::uint32_t>> found;
 };
 
+// ids are used again, and a process keeps that of its starter after that ended, so another program can
+// seem to have started it. takes such starters away from every process that the plan depends on: those
+// that play, the engine, the chosen programs, and all that started them. the function says whether its
+// first process was there before its second
+void forget_false_starters(SoundScene& scene,
+                           const std::function<bool(std::uint32_t, std::uint32_t)>& started_before);
+
 // divides the sound so that each process is heard in one track: in that of the nearest program above
-// it, or else in the desktop audio.
+// it, or else in the desktop audio. only the engine itself is in none, and not what it started.
 // a process that started one of another track can't be captured without it, so its own sound is left
 // out, as with the shell that starts the programs. the target is captured all the same, and a program
 // it started stays with it

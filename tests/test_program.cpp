@@ -9,6 +9,7 @@
 //                              to the file, then waits to be ended
 //   tone <helpers>             plays a tone too quiet and high to hear for 10 s, from a copy that is
 //                              started by a copy, and so on, by that many steps
+//   leave-tone                 starts a copy that plays the tone and outlives it, then ends at once
 //   window                     shows a window of one color behind all others, and another one when
 //                              it is asked to (see test_window.hpp), until it is ended
 
@@ -109,6 +110,12 @@ int wmain(int argc, wchar_t* argv[])
         options.end_with_parent = true;
         const auto child = platform::ProcessHandle::start(platform::executable_path(), options);
         std::this_thread::sleep_for(length);
+        return 0;
+    }
+    if (mode == L"leave-tone") {
+        platform::LaunchOptions options;
+        options.arguments = {L"tone", L"0"};
+        platform::ProcessHandle::start(platform::executable_path(), options);
         return 0;
     }
     if (mode == L"window") {

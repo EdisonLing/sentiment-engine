@@ -118,6 +118,42 @@ Branch follow_branch(const std::vector<platform::ProcessInfo>& processes, std::u
 
 } // namespace
 
+// up from each of them, and no process twice, so that few are asked about and a circle ends
+void forget_false_starters(SoundScene& scene,
+                           const std::function<bool(std::uint32_t, std::uint32_t)>& started_before)
+{
+    std::vector<std::uint32_t> ids = scene.players;
+    ids.push_back(scene.own);
+    for (const platform::ProcessInfo& process : scene.processes) {
+        if (std::any_of(scene.programs.begin(), scene.programs.end(), [&process](const std::string& program) {
+                return platform::same_program_name(process.program, program);
+            })) {
+            ids.push_back(process.id);
+        }
+    }
+    const auto find = [&scene](std::uint32_t id) {
+        return std::find_if(scene.processes.begin(), scene.processes.end(),
+                            [id](const platform::ProcessInfo& process) { return process.id == id; });
+    };
+    std::vector<std::uint32_t> seen;
+    // grows while it is read
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto process = find(ids[i]);
+        if (process == scene.processes.end() || contains(seen, process->id)) {
+            continue;
+        }
+        seen.push_back(process->id);
+        if (find(process->parent_id) == scene.processes.end()) {
+            continue;
+        }
+        if (started_before(process->parent_id, process->id)) {
+            ids.push_back(process->parent_id);
+        } else {
+            process->parent_id = 0;
+        }
+    }
+}
+
 // the first processes of all tracks are known before any is followed, so each stops at the others
 SoundPlan plan_sound(const SoundScene& scene)
 {
@@ -137,7 +173,8 @@ SoundPlan plan_sound(const SoundScene& scene)
         plan.found.push_back(first);
     }
 
-    std::vector<std::uint32_t> taken = follow_branch(scene.processes, scene.own, firsts).all;
+    // not what the engine started: nothing of that plays for the engine, so it's a program like any other
+    std::vector<std::uint32_t> taken{scene.own};
     for (const std::optional<std::uint32_t>& first : plan.found) {
         const Branch branch = first ? follow_branch(scene.processes, *first, firsts) : Branch{};
         plan.programs.push_back(branch.captured);
