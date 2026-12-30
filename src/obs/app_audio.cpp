@@ -131,8 +131,10 @@ bool is_given_up(const SoundScene& scene, std::uint32_t id, const std::vector<st
 
 // step by step down from the first process, but not into the branches that begin at the others. every
 // second step is captured, as a capture has the next one too
-Branch follow_branch(const SoundScene& scene, std::uint32_t first, const std::vector<std::uint32_t>& others)
+Branch follow_branch(const SoundScene& scene, std::uint32_t first, std::vector<std::uint32_t> others)
 {
+    // it is among them itself, which only matters in a circle
+    std::erase(others, first);
     struct Step {
         std::uint32_t id = 0;
         // whether the capture of the one that started it has its sound
