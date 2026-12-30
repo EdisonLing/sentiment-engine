@@ -60,7 +60,7 @@ with `output_size_follows_monitor` on, clips and recordings have the size of the
 - the track is always there, and silent while the program isn't running. one that starts later is heard within a few seconds
 - many players and sites play only the first track, so **a clip shared as it is may be heard without these programs**, as without the microphone
 - Windows can leave only one program out of its sound, so the desktop audio is put together from every other program that plays:
-  - the first moments of a program that has never played before are missing, up to about half a second. after that it is captured until it ends
+  - the first moments of a program that has never played before are missing, usually up to about half a second, and possibly more on a busy PC. after that it is captured until it ends
   - Windows's own sounds, such as that of a notification, aren't in it
   - with `desktop_audio_device_id` on `"default"` it has the programs on **every output device**, as with a save sound. with a device chosen by its id it has those that play on that device, with all they play
   - **a program that itself started one with a track of its own is in no track** while that one runs, as with a launcher that plays a sound of its own. a captured game or window always is in the desktop audio, and a program that it started then stays with it. while a monitor is captured, this can happen to a game too
