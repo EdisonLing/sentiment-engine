@@ -2,11 +2,12 @@
 
 #include "obs/capture_sources.hpp"
 
-#include "obs/app_sound_source.hpp"
 #include "obs/audio_choice.hpp"
 #include "obs/audio_mixes.hpp"
 #include "obs/desktop_sound_source.hpp"
+#include "obs/divided_sound.hpp"
 #include "obs/monitor_choice.hpp"
+#include "obs/process_sound_capture.hpp"
 #include "platform/audio_devices.hpp"
 #include "platform/monitors.hpp"
 
@@ -15,6 +16,8 @@
 #include <obs.h>
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -110,13 +113,15 @@ constexpr long long kWindowsGraphicsCapture = 2;
 // the class has to be the same, and the closest title wins: titles change while a program runs
 constexpr long long kMatchClass = 0;
 
-// creates a source with one string setting, and one switched on if named; throws if libobs has no
+// creates a source with one string setting and one switched on, each if named; throws if libobs has no
 // such source type
-SourcePtr create_source(const char* type, const char* name, const char* setting, const std::string& value,
-                        const char* switched_on = nullptr)
+SourcePtr create_source(const char* type, const char* name, const char* setting = nullptr,
+                        const std::string& value = {}, const char* switched_on = nullptr)
 {
     obs_data_t* data = obs_data_create();
-    obs_data_set_string(data, setting, value.c_str());
+    if (setting != nullptr) {
+        obs_data_set_string(data, setting, value.c_str());
+    }
     if (switched_on != nullptr) {
         obs_data_set_bool(data, switched_on, true);
     }
@@ -262,11 +267,15 @@ const CaptureSources::Audio& CaptureSources::audio(core::AudioKind kind) const
     return kind == core::AudioKind::desktop ? desktop_audio_ : microphone_;
 }
 
-// only the sound of all devices can leave this process out, so a chosen device is captured as it is
+// a divided sound has the players of the chosen device. else only the sound of all devices can leave
+// this process out, so a chosen device is captured as it is
 const char* CaptureSources::audio_source_type(core::AudioKind kind, const std::string& id) const
 {
     if (kind == core::AudioKind::microphone) {
         return "wasapi_input_capture";
+    }
+    if (divided_) {
+        return kDividedSoundSourceId;
     }
     return exclude_own_sound_ && id == core::kDefaultAudioDevice ? kDesktopSoundSourceId : "wasapi_output_capture";
 }
@@ -281,6 +290,9 @@ SourcePtr CaptureSources::create_audio_source(core::AudioKind kind, const std::s
                                 1u << kCombinedMix | 1u << (desktop ? kDesktopAudioMix : kMicrophoneMix));
     if (!desktop && microphone_noise_reduction_) {
         add_noise_filter(source.get());
+    }
+    if (desktop && divided_) {
+        start_divided_sound(source.get(), divided_, std::nullopt);
     }
     return source;
 }
@@ -329,23 +341,25 @@ bool CaptureSources::select_audio_device(core::AudioKind kind, const std::string
     if (id == audio(kind).device_id) {
         return false;
     }
-    point_audio(kind, id);
+    if (kind == core::AudioKind::desktop && divided_) {
+        audio(kind).device_id = id;
+        renew_divided_sound();
+    } else {
+        point_audio(kind, id);
+    }
     return true;
 }
 
-// every source is there before the first is put to use, so a failure changes nothing. they feed no
-// other mix, as the desktop audio has the sound already
-void CaptureSources::point_apps(const std::vector<std::string>& programs)
+// every source is there before the first is put to use, so a failure changes nothing
+void CaptureSources::point_apps()
 {
-    if (programs.size() > kMaxAppTracks) {
-        throw std::logic_error{"more programs than audio tracks"};
-    }
     std::vector<SourcePtr> sounds;
-    if (sound_on_) {
-        for (std::size_t i = 0; i < programs.size(); ++i) {
-            sounds.push_back(create_source(kAppSoundSourceId, ("sentiment sound of " + programs[i]).c_str(),
-                                           kAppSoundProgram, programs[i]));
+    if (sound_on_ && divided_) {
+        for (std::size_t i = 0; i < app_programs_.size(); ++i) {
+            const std::string name = "sentiment sound of " + app_programs_[i];
+            sounds.push_back(create_source(kDividedSoundSourceId, name.c_str()));
             obs_source_set_audio_mixers(sounds.back().get(), 1u << (kFirstAppMix + i));
+            start_divided_sound(sounds.back().get(), divided_, i);
         }
     }
     for (std::size_t i = 0; i < kMaxAppTracks; ++i) {
@@ -353,15 +367,50 @@ void CaptureSources::point_apps(const std::vector<std::string>& programs)
                               i < sounds.size() ? sounds[i].get() : nullptr);
     }
     app_sounds_ = std::move(sounds);
-    app_programs_ = programs;
+}
+
+// a channel holds its source until it is given the next, so the only gap is the start of the new one
+void CaptureSources::renew_divided_sound()
+{
+    const std::string device_id = desktop_audio_.device_id;
+    divided_.reset();
+    if (!app_programs_.empty() && process_sound_available()) {
+        const bool one_device = device_id != core::kDefaultAudioDevice && device_id != core::kNoAudioDevice;
+        divided_ = std::make_shared<DividedSound>(app_programs_, one_device ? device_id : std::string{});
+        divided_->set_target(target_process_);
+    }
+    desktop_audio_.source.reset();
+    point_audio(core::AudioKind::desktop, device_id);
+    point_apps();
 }
 
 // the same programs keep their sources, and with them the sound without a gap
 void CaptureSources::set_app_sounds(const std::vector<std::string>& programs)
 {
+    if (programs.size() > kMaxAppTracks) {
+        throw std::logic_error{"more programs than audio tracks"};
+    }
     const std::lock_guard lock{audio_mutex_};
-    if (programs != app_programs_) {
-        point_apps(programs);
+    if (programs == app_programs_) {
+        return;
+    }
+    const std::vector<std::string> before = std::exchange(app_programs_, programs);
+    try {
+        renew_divided_sound();
+    } catch (...) {
+        app_programs_ = before;
+        renew_divided_sound();
+        throw;
+    }
+}
+
+// kept for a division that is made later
+void CaptureSources::set_target_process(std::uint32_t process_id)
+{
+    const std::lock_guard lock{audio_mutex_};
+    target_process_ = process_id;
+    if (divided_) {
+        divided_->set_target(process_id);
     }
 }
 
@@ -376,8 +425,7 @@ void CaptureSources::set_sound(bool on)
         for (const core::AudioKind kind : {core::AudioKind::desktop, core::AudioKind::microphone}) {
             point_audio(kind, audio(kind).device_id);
         }
-        // a copy, as the member is replaced
-        point_apps(std::vector<std::string>{app_programs_});
+        point_apps();
     };
     sound_on_ = on;
     try {

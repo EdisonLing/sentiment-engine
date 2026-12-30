@@ -52,6 +52,7 @@ void TargetCapture::capture(const std::optional<core::CaptureTarget>& target)
             pipeline_->sources.set_sound(true);
             standby_ = false;
             watched_.reset();
+            pipeline_->sources.set_target_process(0);
             pipeline_->sources.set_picture({});
             blog(LOG_INFO, "capturing the monitor again");
         }
@@ -88,6 +89,7 @@ void TargetCapture::capture(const std::optional<core::CaptureTarget>& target)
     }
     standby_ = false;
     watched_ = std::move(next);
+    pipeline_->sources.set_target_process(target->process_id);
     changed_.notify_all();
 }
 
@@ -97,6 +99,7 @@ void TargetCapture::enter_standby()
     watched_.reset();
     standby_ = true;
     pipeline_->sources.set_sound(false);
+    pipeline_->sources.set_target_process(0);
     pipeline_->sources.set_picture({.monitor = false});
 }
 
@@ -135,6 +138,7 @@ void TargetCapture::run(std::stop_token stop)
             if (!look(watched)) {
                 blog(LOG_INFO, "%s has closed: capturing the monitor again", watched.target.name.c_str());
                 watched_.reset();
+                pipeline_->sources.set_target_process(0);
                 pipeline_->sources.set_picture({});
             }
         } catch (const std::exception& error) {

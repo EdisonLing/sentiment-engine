@@ -4,6 +4,7 @@
 #include "obs/audio_mixes.hpp"
 #include "obs/capture_sources.hpp"
 #include "obs/desktop_sound_source.hpp"
+#include "obs/divided_sound.hpp"
 #include "obs/encoder_set.hpp"
 #include "obs/obs_context.hpp"
 #include "obs/process_sound_capture.hpp"
@@ -341,8 +342,9 @@ TEST(CaptureSourcesTest, LeavesOutTheSoundOfTheEngineItself)
     EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
 }
 
-// guards against: a program's track that is silent, or has the sound of others
-// expected: a tone this process plays is in the track of its own program, and not in another's
+// guards against: a program's track that is silent, or has the sound of others, and a program that is
+// in the desktop audio too, where it is heard as an echo
+// expected: a tone this process plays is in the track of its own program, and in no other
 // how: play a tone far too quiet and high to be heard, and measure it in what each source captures.
 // skipped where the tone isn't in the desktop audio either, as on a PC without an output device
 TEST(CaptureSourcesTest, CapturesTheSoundOfAChosenProgramAlone)
@@ -359,6 +361,39 @@ TEST(CaptureSourcesTest, CapturesTheSoundOfAChosenProgramAlone)
     sources.set_app_sounds({sentiment::platform::executable_path().filename().string(), "dwm.exe"});
     EXPECT_GT(tone_captured_on_channel(3), sentiment::test::kTestToneLevel / 4);
     EXPECT_LT(tone_captured_on_channel(4), sentiment::test::kTestToneLevel / 20);
+    EXPECT_LT(tone_captured_on_channel(1), sentiment::test::kTestToneLevel / 20);
+}
+
+// guards against: a clip without the game, because the desktop audio is put together from the programs
+// that play, and one that has it twice
+// expected: a tone that another program or its helper plays is in the desktop audio once, and in no
+// program's track, although it began after the capture did
+// how: play the quiet tone from a program that isn't chosen, by itself and from helpers
+TEST(CaptureSourcesTest, KeepsEveryOtherProgramInTheDesktopAudio)
+{
+    using sentiment::platform::ProcessHandle;
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    sources.set_app_sounds({"dwm.exe"});
+    Sleep(500);
+    for (const std::wstring helpers : {L"0", L"1", L"2"}) {
+        SCOPED_TRACE(testing::Message() << "helpers: " << helpers);
+        ProcessHandle player =
+            ProcessHandle::start(SENTIMENT_TEST_PROGRAM, {.arguments = {L"tone", helpers}, .end_with_parent = true});
+        Sleep(1700);
+        const double level = tone_heard_on_channel(1);
+        EXPECT_GT(level, sentiment::test::kTestToneLevel / 4);
+        EXPECT_LT(level, sentiment::test::kTestToneLevel * 1.5);
+        EXPECT_LT(tone_heard_on_channel(3), sentiment::test::kTestToneLevel / 20);
+        player.terminate();
+        player.wait_for_exit(5s);
+    }
 }
 
 // guards against: a silent track for a program whose sound comes from a helper of a helper, which
@@ -387,6 +422,7 @@ TEST(CaptureSourcesTest, CapturesTheSoundOfEveryHelperOfAProgram)
         const double level = tone_heard_on_channel(3);
         EXPECT_GT(level, sentiment::test::kTestToneLevel / 4);
         EXPECT_LT(level, sentiment::test::kTestToneLevel * 1.5);
+        EXPECT_LT(tone_heard_on_channel(1), sentiment::test::kTestToneLevel / 20);
         sources.set_app_sounds({});
         player.terminate();
         player.wait_for_exit(5s);
@@ -452,6 +488,20 @@ TEST(CaptureSourcesTest, CapturesAChosenDeviceItselfWhileLeavingItsOwnSoundOut)
     sources.set_exclude_own_sound(false);
     EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
     EXPECT_EQ(sources.audio_device(AudioKind::desktop), "a device");
+
+    // with a program beside it, any device's sound is divided, until the program is taken away
+    if (sentiment::obs::process_sound_available()) {
+        sources.set_app_sounds({"sentiment none.exe"});
+        EXPECT_EQ(type_on_channel(), sentiment::obs::kDividedSoundSourceId);
+        EXPECT_EQ(mixes_of_channel(1), 1u << sentiment::obs::kCombinedMix | 1u << sentiment::obs::kDesktopAudioMix);
+        sources.select_audio_device(AudioKind::desktop, "");
+        EXPECT_FALSE(channel_has_source(1));
+        EXPECT_TRUE(channel_has_source(3));
+        sources.select_audio_device(AudioKind::desktop, "default");
+        EXPECT_EQ(type_on_channel(), sentiment::obs::kDividedSoundSourceId);
+        sources.set_app_sounds({});
+        EXPECT_EQ(type_on_channel(), "wasapi_output_capture");
+    }
 }
 
 // guards against: an engine that starts without a screen to capture and later hands the user
@@ -499,7 +549,10 @@ TEST(CaptureSourcesTest, LeavesNothingBehind)
     LogCapture log;
     {
         const ObsContext context{VideoSettings{}, log.handler()};
-        { const CaptureSources with_monitor{context, CaptureSettings{}}; }
+        {
+            CaptureSources with_monitor{context, CaptureSettings{}};
+            with_monitor.set_app_sounds({"sentiment none.exe"});
+        }
         CaptureSettings settings;
         settings.microphone_noise_reduction = true;
         settings.exclude_own_sound = true;

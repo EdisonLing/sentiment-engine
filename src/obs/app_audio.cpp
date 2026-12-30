@@ -3,6 +3,7 @@
 #include "obs/app_audio.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <string_view>
 #include <utility>
 
@@ -12,6 +13,12 @@ namespace sentiment::obs {
 std::vector<std::string> app_tracks(const EncoderSettings& settings)
 {
     return settings.separate_audio_tracks ? settings.app_audio_tracks : std::vector<std::string>{};
+}
+
+// also while nothing of the programs is recorded, as the tracks of a running output keep their names
+const char* desktop_track_title(const EncoderSettings& settings)
+{
+    return app_tracks(settings).empty() ? "Desktop audio" : "Other desktop audio";
 }
 
 // the settings only take names that end in it, in any case
@@ -49,34 +56,132 @@ std::optional<std::uint32_t> choose_app_process(const std::vector<platform::Proc
     return first;
 }
 
-// step by step from the first process. none is taken twice, as an id can be another process's by now,
-// which could even make a circle
-std::vector<std::uint32_t> choose_app_processes(const std::vector<platform::ProcessInfo>& processes,
-                                                const std::string& program, const std::vector<std::uint32_t>& current)
+namespace {
+
+// whether the list has it
+bool contains(const std::vector<std::uint32_t>& ids, std::uint32_t id)
 {
-    const std::optional<std::uint32_t> first =
-        choose_app_process(processes, program, current.empty() ? std::nullopt : std::optional{current.front()});
-    std::vector<std::uint32_t> chosen;
-    std::vector<std::uint32_t> step;
-    if (first) {
-        step.push_back(*first);
-    }
-    std::vector<std::uint32_t> seen = step;
-    for (bool captured = true; !step.empty(); captured = !captured) {
-        if (captured) {
-            chosen.insert(chosen.end(), step.begin(), step.end());
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+// the processes this one started itself
+std::vector<std::uint32_t> started_by(const std::vector<platform::ProcessInfo>& processes, std::uint32_t starter)
+{
+    std::vector<std::uint32_t> started;
+    for (const platform::ProcessInfo& process : processes) {
+        if (process.parent_id == starter && process.id != starter) {
+            started.push_back(process.id);
         }
-        std::vector<std::uint32_t> next;
-        for (const platform::ProcessInfo& process : processes) {
-            if (std::find(step.begin(), step.end(), process.parent_id) != step.end() &&
-                std::find(seen.begin(), seen.end(), process.id) == seen.end()) {
-                next.push_back(process.id);
-                seen.push_back(process.id);
+    }
+    return started;
+}
+
+// the processes of one track that has everything below its first process
+struct Branch {
+    std::vector<std::uint32_t> all;
+    std::vector<std::uint32_t> captured;
+};
+
+// step by step down from the first process, but not into the branches that begin at the others. every
+// second step is captured, as a capture has the next one too
+Branch follow_branch(const std::vector<platform::ProcessInfo>& processes, std::uint32_t first,
+                     const std::vector<std::uint32_t>& others)
+{
+    struct Step {
+        std::uint32_t id = 0;
+        // whether the capture of the one that started it has its sound
+        bool covered = false;
+    };
+    Branch branch;
+    // grows while it is read, the nearest first. none is taken twice, as an id can be another
+    // process's by now, which could even make a circle
+    std::vector<Step> steps{{first}};
+    branch.all.push_back(first);
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const Step step = steps[i];
+        const std::vector<std::uint32_t> started = started_by(processes, step.id);
+        const bool capture = !step.covered && std::none_of(started.begin(), started.end(), [&](std::uint32_t id) {
+            return id != first && contains(others, id);
+        });
+        if (capture) {
+            branch.captured.push_back(step.id);
+        }
+        for (const std::uint32_t id : started) {
+            if (!contains(branch.all, id) && !contains(others, id)) {
+                steps.push_back({id, capture});
+                branch.all.push_back(id);
             }
         }
-        step = std::move(next);
     }
-    return chosen;
+    return branch;
+}
+
+} // namespace
+
+// the first processes of all tracks are known before any is followed, so each stops at the others
+SoundPlan plan_sound(const SoundScene& scene)
+{
+    SoundPlan plan;
+    std::vector<std::uint32_t> firsts{scene.own};
+    for (std::size_t i = 0; i < scene.programs.size(); ++i) {
+        const std::optional<std::uint32_t> before = i < scene.found.size() ? scene.found[i] : std::nullopt;
+        std::optional<std::uint32_t> first = choose_app_process(scene.processes, scene.programs[i], before);
+        const std::vector<std::uint32_t> of_target =
+            scene.target != 0 ? started_by(scene.processes, scene.target) : std::vector<std::uint32_t>{};
+        if (first && contains(of_target, *first)) {
+            first.reset();
+        }
+        if (first) {
+            firsts.push_back(*first);
+        }
+        plan.found.push_back(first);
+    }
+
+    std::vector<std::uint32_t> taken = follow_branch(scene.processes, scene.own, firsts).all;
+    for (const std::optional<std::uint32_t>& first : plan.found) {
+        const Branch branch = first ? follow_branch(scene.processes, *first, firsts) : Branch{};
+        plan.programs.push_back(branch.captured);
+        taken.insert(taken.end(), branch.all.begin(), branch.all.end());
+    }
+
+    // the rest that plays, without those that started one of another track
+    std::vector<platform::ProcessInfo> players;
+    for (const platform::ProcessInfo& process : scene.processes) {
+        const std::vector<std::uint32_t> started = started_by(scene.processes, process.id);
+        if (contains(scene.players, process.id) && !contains(taken, process.id) &&
+            std::none_of(started.begin(), started.end(), [&firsts](std::uint32_t id) { return contains(firsts, id); })) {
+            players.push_back(process);
+        }
+    }
+    // from the top down: one is captured unless the one that started it is. in a circle, which only ids
+    // that were used again can make, none is at the top, so all are looked at together
+    while (!players.empty()) {
+        std::vector<platform::ProcessInfo> below;
+        std::vector<std::uint32_t> level;
+        for (const platform::ProcessInfo& player : players) {
+            const bool waits = std::any_of(players.begin(), players.end(), [&player](const platform::ProcessInfo& other) {
+                return other.id == player.parent_id && other.id != player.id;
+            });
+            if (waits) {
+                below.push_back(player);
+            } else {
+                level.push_back(player.id);
+            }
+        }
+        if (level.empty()) {
+            for (const platform::ProcessInfo& player : below) {
+                level.push_back(player.id);
+            }
+            below.clear();
+        }
+        for (const platform::ProcessInfo& player : players) {
+            if (contains(level, player.id) && !contains(plan.desktop, player.parent_id)) {
+                plan.desktop.push_back(player.id);
+            }
+        }
+        players = std::move(below);
+    }
+    return plan;
 }
 
 } // namespace sentiment::obs

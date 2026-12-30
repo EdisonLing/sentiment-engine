@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <new>
 #include <thread>
 #include <utility>
@@ -35,8 +36,8 @@ constexpr WORD kChannels = 2;
 constexpr DWORD kActivateTimeoutMs = 3000;
 constexpr DWORD kRetryMs = 1000;
 
-// how often to look whether there are other processes to capture
-constexpr ULONGLONG kLookMs = 2000;
+// how often in a row Windows may refuse a process before it is given up
+constexpr int kMostRefusals = 3;
 
 // keeps COM running from the first call until the process ends, for every thread. a thread that set it
 // up for itself would, on leaving, shut it down under the Windows thread that reports an activation
@@ -149,11 +150,10 @@ ComPtr<IAudioClient> open_capture(std::uint32_t process_id, ProcessSound sound, 
 class ProcessSoundCapture::Worker {
 public:
     // starts capturing
-    Worker(obs_source_t* source, std::string what, ProcessSound sound, FindProcesses find)
+    Worker(obs_source_t* source, std::string what, SoundChoice choice)
         : source_{source}
         , what_{std::move(what)}
-        , sound_{sound}
-        , find_{std::move(find)}
+        , choice_{std::move(choice)}
         , mixer_{kChannels, kSampleRate, [this](const SoundMixer::Packet& sum) { pass_on(sum); }}
         , thread_{[this] { run(); }}
     {
@@ -183,18 +183,20 @@ private:
     {
         keep_com_running();
         const HANDLE events[] = {stop_.get(), ready_.get()};
+        const auto look_delay = static_cast<ULONGLONG>(choice_.look_delay.count());
+        const auto wait = static_cast<DWORD>(std::min<ULONGLONG>(look_delay, kRetryMs));
         ULONGLONG look_at = 0;
         for (;;) {
             const ULONGLONG now = ::GetTickCount64();
             if (now >= look_at) {
-                look_at = now + (update_captures() ? kLookMs : kRetryMs);
+                look_at = now + (update_captures() ? look_delay : wait);
             }
             // the timeout notices a capture that ended without an event
-            if (::WaitForMultipleObjects(2, events, FALSE, kRetryMs) == WAIT_OBJECT_0) {
+            if (::WaitForMultipleObjects(2, events, FALSE, wait) == WAIT_OBJECT_0) {
                 break;
             }
             if (!read_captures()) {
-                look_at = std::min<ULONGLONG>(look_at, ::GetTickCount64() + kRetryMs);
+                look_at = std::min<ULONGLONG>(look_at, ::GetTickCount64() + wait);
             }
         }
         for (const Capture& capture : captures_) {
@@ -207,12 +209,18 @@ private:
     // couldn't be opened. those that stay go on without a gap
     bool update_captures()
     {
-        processes_ = find_(processes_);
-        if (processes_.size() > SoundMixer::kMaxInputs) {
-            processes_.resize(SoundMixer::kMaxInputs);
+        WantedSound wanted = choice_.find();
+        if (wanted.processes.size() > SoundMixer::kMaxInputs) {
+            wanted.processes.resize(SoundMixer::kMaxInputs);
         }
-        std::erase_if(captures_, [this](const Capture& capture) {
-            if (std::find(processes_.begin(), processes_.end(), capture.process_id) != processes_.end()) {
+        const bool same_sound = wanted.sound == wanted_.sound;
+        wanted_ = std::move(wanted);
+        const std::vector<std::uint32_t>& processes = wanted_.processes;
+        std::erase_if(refusals_, [&processes](const auto& refusal) {
+            return std::find(processes.begin(), processes.end(), refusal.first) == processes.end();
+        });
+        std::erase_if(captures_, [&](const Capture& capture) {
+            if (same_sound && std::find(processes.begin(), processes.end(), capture.process_id) != processes.end()) {
                 return false;
             }
             capture.client->Stop();
@@ -220,13 +228,16 @@ private:
             return true;
         });
         HRESULT failure = S_OK;
-        for (const std::uint32_t process_id : processes_) {
+        for (const std::uint32_t process_id : processes) {
             const bool open = std::any_of(captures_.begin(), captures_.end(), [process_id](const Capture& capture) {
                 return capture.process_id == process_id;
             });
             const HRESULT result = open ? S_OK : start_capture(process_id);
             if (FAILED(result)) {
                 failure = result;
+                count_refusal(process_id);
+            } else {
+                refusals_.erase(process_id);
             }
         }
         // once, as it may go on for as long as the PC has no sound. not while others are captured: a
@@ -239,11 +250,23 @@ private:
         return SUCCEEDED(failure);
     }
 
+    // tells of a process that can't be captured, unless nothing can, which passes
+    void count_refusal(std::uint32_t process_id)
+    {
+        if (choice_.refused && ++refusals_[process_id] == kMostRefusals) {
+            if (process_sound_available()) {
+                choice_.refused(process_id);
+            } else {
+                refusals_.erase(process_id);
+            }
+        }
+    }
+
     // opens a capture of the process and adds it to the others
     HRESULT start_capture(std::uint32_t process_id)
     {
         HRESULT result = S_OK;
-        Capture capture{.process_id = process_id, .client = open_capture(process_id, sound_, result)};
+        Capture capture{.process_id = process_id, .client = open_capture(process_id, wanted_.sound, result)};
         if (!capture.client) {
             return result;
         }
@@ -313,13 +336,13 @@ private:
 
     obs_source_t* source_;
     const std::string what_;
-    const ProcessSound sound_;
-    const FindProcesses find_;
+    const SoundChoice choice_;
     // the rest is only used by the thread
     SoundMixer mixer_;
-    // what find_ named last, and the captures that are open
-    std::vector<std::uint32_t> processes_;
+    // what was asked for last, the captures that are open, and how often each of the others was refused
+    WantedSound wanted_;
     std::vector<Capture> captures_;
+    std::map<std::uint32_t, int> refusals_;
     bool warned_ = false;
     Event stop_;
     Event ready_;
@@ -336,8 +359,8 @@ bool process_sound_available()
 }
 
 // the worker starts its thread
-ProcessSoundCapture::ProcessSoundCapture(obs_source* source, std::string what, ProcessSound sound, FindProcesses find)
-    : worker_{std::make_unique<Worker>(source, std::move(what), sound, std::move(find))}
+ProcessSoundCapture::ProcessSoundCapture(obs_source* source, std::string what, SoundChoice choice)
+    : worker_{std::make_unique<Worker>(source, std::move(what), std::move(choice))}
 {
 }
 

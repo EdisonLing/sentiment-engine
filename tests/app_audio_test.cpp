@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace sentiment::obs;
@@ -53,10 +55,32 @@ TEST(AppAudio, TakesAProcessWithoutAStarter)
     EXPECT_EQ(choose_app_process({{10, 10, "a.exe"}}, "a.exe"), 10u);
 }
 
+namespace {
+
+using Ids = std::vector<std::uint32_t>;
+
+// the engine's own process in these scenes
+constexpr std::uint32_t kEngine = 900;
+
+// a scene with these processes and the engine
+SoundScene scene_of(std::vector<ProcessInfo> processes, std::vector<std::string> programs, Ids players = {})
+{
+    processes.push_back({kEngine, 899, "engine.exe"});
+    return {.processes = std::move(processes), .players = std::move(players), .programs = std::move(programs), .own = kEngine};
+}
+
+// how many of the captures have the process, given that one has those it started itself too
+std::ptrdiff_t times_captured(const Ids& captures, const ProcessInfo& process)
+{
+    return std::count_if(captures.begin(), captures.end(),
+                         [&](std::uint32_t id) { return id == process.id || id == process.parent_id; });
+}
+
+} // namespace
+
 // guards against: a silent track for a program whose sound comes from a helper of a helper, as with
 // WebView2, and sound that is in the track twice
-// expected: each process of the program is had by exactly one capture, which has a process and those
-// it started itself; nothing of other programs is
+// expected: each process of the program is had by exactly one capture; nothing of other programs is
 // how: a program that starts a browser, which starts a helper for its sound, which starts one more
 TEST(AppAudio, CapturesEveryProcessOfAProgramOnce)
 {
@@ -65,41 +89,124 @@ TEST(AppAudio, CapturesEveryProcessOfAProgramOnce)
         {30, 20, "webview.exe"}, {31, 20, "webview.exe"}, {50, 40, "deepest.exe"}, {2, 1, "other.exe"},
         {3, 2, "webview.exe"},
     };
-    const std::vector<std::uint32_t> chosen = choose_app_processes(processes, "music.exe");
-    EXPECT_EQ(chosen, (std::vector<std::uint32_t>{10, 30, 31, 50}));
+    const Ids chosen = plan_sound(scene_of(processes, {"music.exe"})).programs[0];
+    EXPECT_EQ(chosen, (Ids{10, 30, 31, 50}));
     for (const ProcessInfo& process : processes) {
-        const auto captures = std::count_if(chosen.begin(), chosen.end(), [&](std::uint32_t id) {
-            return id == process.id || id == process.parent_id;
-        });
-        EXPECT_EQ(captures, process.id >= 10 ? 1 : 0) << process.id;
+        EXPECT_EQ(times_captured(chosen, process), process.id >= 10 ? 1 : 0) << process.id;
     }
 }
 
 // the program itself is enough when nothing is deeper than its own helpers, as with Discord
 TEST(AppAudio, CapturesOneProcessWhenItsHelpersStartNone)
 {
-    const std::vector<ProcessInfo> processes{{10, 1, "Discord.exe"}, {20, 10, "Discord.exe"}, {30, 10, "Discord.exe"}};
-    EXPECT_EQ(choose_app_processes(processes, "Discord.exe"), std::vector<std::uint32_t>{10});
-    EXPECT_TRUE(choose_app_processes(processes, "Other.exe").empty());
+    const SoundPlan plan = plan_sound(scene_of(
+        {{10, 1, "Discord.exe"}, {20, 10, "Discord.exe"}, {30, 10, "Discord.exe"}}, {"Discord.exe", "Other.exe"}));
+    EXPECT_EQ(plan.programs, (std::vector<Ids>{{10}, {}}));
 }
 
-// the current one comes first in what was chosen, with its helpers after it
+// the one that was found before is kept, with its helpers
 TEST(AppAudio, KeepsToOneCopyWithItsHelpers)
 {
-    const std::vector<ProcessInfo> processes{{10, 1, "a.exe"}, {11, 10, "b.exe"}, {12, 11, "b.exe"},
-                                             {20, 1, "a.exe"}, {21, 20, "b.exe"}, {22, 21, "b.exe"}};
-    EXPECT_EQ(choose_app_processes(processes, "a.exe"), (std::vector<std::uint32_t>{10, 12}));
-    EXPECT_EQ(choose_app_processes(processes, "a.exe", {20, 22}), (std::vector<std::uint32_t>{20, 22}));
+    SoundScene scene = scene_of({{10, 1, "a.exe"}, {11, 10, "b.exe"}, {12, 11, "b.exe"},
+                                 {20, 1, "a.exe"}, {21, 20, "b.exe"}, {22, 21, "b.exe"}}, {"a.exe"});
+    const SoundPlan first = plan_sound(scene);
+    EXPECT_EQ(first.programs[0], (Ids{10, 12}));
+    EXPECT_EQ(first.found[0], 10u);
+    scene.found = {20u};
+    EXPECT_EQ(plan_sound(scene).programs[0], (Ids{20, 22}));
+}
+
+// guards against: a program that is heard in its own track and as an echo in the desktop audio, and one
+// that is in neither
+// expected: the desktop audio has each player that isn't a chosen program's exactly once
+// how: a desktop with two chosen programs, a game, a browser that plays through a helper, and a player
+// whose helpers play too, three steps deep
+TEST(AppAudio, PutsEverythingElseInTheDesktopAudio)
+{
+    const std::vector<ProcessInfo> processes{
+        {1, 0, "explorer.exe"}, {10, 1, "Discord.exe"}, {11, 10, "Discord.exe"}, {20, 1, "music.exe"},
+        {21, 20, "webview.exe"}, {22, 21, "webview.exe"}, {30, 1, "game.exe"},    {40, 1, "browser.exe"},
+        {41, 40, "browser.exe"}, {50, 1, "player.exe"},   {51, 50, "part.exe"},   {52, 51, "part.exe"},
+        {60, 1, "silent.exe"},
+    };
+    const Ids others{30, 41, 50, 51, 52};
+    Ids players{11, 22};
+    players.insert(players.end(), others.begin(), others.end());
+    const SoundPlan plan = plan_sound(scene_of(processes, {"Discord.exe", "music.exe"}, players));
+    EXPECT_EQ(plan.desktop, (Ids{30, 41, 50, 52}));
+    EXPECT_EQ(plan.programs, (std::vector<Ids>{{10}, {20, 22}}));
+    for (const ProcessInfo& process : processes) {
+        if (std::find(players.begin(), players.end(), process.id) != players.end()) {
+            const bool other = std::find(others.begin(), others.end(), process.id) != others.end();
+            EXPECT_EQ(times_captured(plan.desktop, process), other ? 1 : 0) << process.id;
+        }
+    }
+}
+
+// guards against: every chosen program in the desktop audio too, because the shell that started them
+// played something, and the save sound in a clip
+// expected: neither the shell nor what started the engine is captured, but their other programs are
+// how: a shell and a launcher that play sound themselves
+TEST(AppAudio, LeavesOutTheSoundOfWhatStartedAnotherTracksProgram)
+{
+    const SoundPlan plan = plan_sound(scene_of({{1, 0, "explorer.exe"}, {10, 1, "Discord.exe"}, {30, 1, "game.exe"},
+                                                {899, 1, "launcher.exe"}},
+                                               {"Discord.exe"}, {1, 10, 30, 899, kEngine}));
+    EXPECT_EQ(plan.desktop, Ids{30});
+}
+
+// guards against: a program that was started by another chosen one in the tracks of both
+// expected: it is only in its own, and the other keeps the sound of its other helpers
+// how: a launcher with a game and a helper, both chosen
+TEST(AppAudio, KeepsAProgramOutOfTheTrackOfTheOneThatStartedIt)
+{
+    const SoundPlan plan = plan_sound(scene_of({{10, 1, "launcher.exe"}, {11, 10, "helper.exe"}, {12, 10, "game.exe"},
+                                                {13, 12, "part.exe"}, {14, 13, "part.exe"}},
+                                               {"launcher.exe", "game.exe"}, {11, 12}));
+    EXPECT_EQ(plan.programs, (std::vector<Ids>{{11}, {12, 14}}));
+    EXPECT_TRUE(plan.desktop.empty());
+}
+
+// guards against: clips without the game's sound, because the game started a chosen program
+// expected: the game is captured, and what it started stays in the desktop audio alone; a copy that
+// something else started gets its track as ever
+// how: a game that opened a browser, as the target and not
+TEST(AppAudio, NeverGivesUpTheSoundOfTheTarget)
+{
+    SoundScene scene = scene_of({{30, 1, "game.exe"}, {31, 30, "browser.exe"}}, {"browser.exe"}, {30, 31});
+    EXPECT_TRUE(plan_sound(scene).desktop.empty());
+    scene.target = 30;
+    const SoundPlan plan = plan_sound(scene);
+    EXPECT_EQ(plan.desktop, Ids{30});
+    EXPECT_EQ(plan.programs, std::vector<Ids>{{}});
+    scene.processes[1].parent_id = 1;
+    EXPECT_EQ(plan_sound(scene).programs, std::vector<Ids>{{31}});
 }
 
 // guards against: a search that never ends. a process keeps the id of its starter after that ended, and
 // Windows may give that id to a process it started later
 // expected: each process at most once
-// how: two that name each other as their starter, below the program, and one that names itself
+// how: two that name each other as their starter, below the program and beside it, and one that names itself
 TEST(AppAudio, EndsWhenProcessesStartedEachOther)
 {
-    const std::vector<ProcessInfo> processes{{10, 12, "a.exe"}, {11, 10, "b.exe"}, {12, 11, "c.exe"}, {13, 13, "d.exe"}};
-    EXPECT_EQ(choose_app_processes(processes, "a.exe"), (std::vector<std::uint32_t>{10, 12}));
+    const std::vector<ProcessInfo> processes{{10, 12, "a.exe"}, {11, 10, "b.exe"}, {12, 11, "c.exe"},
+                                             {13, 13, "d.exe"}, {20, 21, "e.exe"}, {21, 20, "e.exe"}};
+    const SoundPlan plan = plan_sound(scene_of(processes, {"a.exe"}, {13, 20, 21}));
+    EXPECT_EQ(plan.programs[0], (Ids{10, 12}));
+    EXPECT_EQ(plan.desktop, (Ids{13, 20}));
+}
+
+// guards against: readers of a file that take a program's track for a copy of what the first one has
+// expected: another name for the first track, but only beside tracks for programs
+// how: the settings with and without programs, and with one track
+TEST(AppAudio, NamesTheDesktopTrackByWhatIsInIt)
+{
+    EncoderSettings settings;
+    EXPECT_STREQ(desktop_track_title(settings), "Desktop audio");
+    settings.app_audio_tracks = {"a.exe"};
+    EXPECT_STREQ(desktop_track_title(settings), "Other desktop audio");
+    settings.separate_audio_tracks = false;
+    EXPECT_STREQ(desktop_track_title(settings), "Desktop audio");
 }
 
 TEST(AppAudio, NamesATrackAfterItsProgram)

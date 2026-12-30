@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <audiopolicy.h>
 #include <mmdeviceapi.h>
 
 // after mmdeviceapi.h, which declares the property key type it defines keys with
@@ -82,6 +83,29 @@ std::string name_of(IMMDevice& device)
     return name;
 }
 
+// adds the processes that opened the device to play on it; false if Windows can't say
+bool add_sound_players(IMMDevice& device, std::vector<std::uint32_t>& processes)
+{
+    ComPtr<IAudioSessionManager2> manager;
+    ComPtr<IAudioSessionEnumerator> sessions;
+    int count = 0;
+    if (FAILED(device.Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, &manager)) ||
+        FAILED(manager->GetSessionEnumerator(&sessions)) || FAILED(sessions->GetCount(&count))) {
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        ComPtr<IAudioSessionControl> session;
+        ComPtr<IAudioSessionControl2> details;
+        DWORD process_id = 0;
+        // a session that several processes share names the one that opened it, which is a success too
+        if (SUCCEEDED(sessions->GetSession(i, &session)) && SUCCEEDED(session.As(&details)) &&
+            SUCCEEDED(details->GetProcessId(&process_id)) && process_id != 0) {
+            processes.push_back(process_id);
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 // asked fresh each time, as devices come and go
@@ -116,6 +140,32 @@ std::vector<AudioDeviceInfo> list_audio_devices(AudioDirection direction)
         }
     }
     return devices;
+}
+
+// each device keeps sessions of its own. a device that goes away meanwhile has nothing to add
+std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& device_id)
+{
+    // declared first, so COM outlives every pointer into it
+    const ComScope com;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDeviceCollection> collection;
+    UINT count = 0;
+    if (FAILED(::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) ||
+        FAILED(collection->GetCount(&count))) {
+        return std::nullopt;
+    }
+    std::vector<std::uint32_t> processes;
+    bool answered = false;
+    bool refused = false;
+    for (UINT i = 0; i < count; ++i) {
+        ComPtr<IMMDevice> device;
+        if (FAILED(collection->Item(i, &device)) || (!device_id.empty() && id_of(*device.Get()) != device_id)) {
+            continue;
+        }
+        (add_sound_players(*device.Get(), processes) ? answered : refused) = true;
+    }
+    return answered || !refused ? std::optional{std::move(processes)} : std::nullopt;
 }
 
 } // namespace sentiment::platform

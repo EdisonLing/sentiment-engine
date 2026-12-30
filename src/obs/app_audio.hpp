@@ -16,6 +16,10 @@ namespace sentiment::obs {
 // isn't in separate tracks
 std::vector<std::string> app_tracks(const EncoderSettings& settings);
 
+// what the first track is called. beside tracks for programs it has another name, by which readers of
+// the file know that those repeat nothing of it
+const char* desktop_track_title(const EncoderSettings& settings);
+
 // what a program's track is called: its file name without the .exe
 std::string app_track_title(const std::string& program);
 
@@ -27,12 +31,35 @@ std::optional<std::uint32_t> choose_app_process(const std::vector<platform::Proc
                                                 const std::string& program,
                                                 std::optional<std::uint32_t> current = std::nullopt);
 
-// which processes to capture so that all sound of the program is there once, given what this named the
-// last time. a capture has a process and those it started itself, so it is the one of
-// choose_app_process, those started by the ones it started, and so on by every second step; the
-// nearest first. empty if the program isn't running
-std::vector<std::uint32_t> choose_app_processes(const std::vector<platform::ProcessInfo>& processes,
-                                                const std::string& program,
-                                                const std::vector<std::uint32_t>& current = {});
+// what is known when the sound of the PC is divided into tracks
+struct SoundScene {
+    std::vector<platform::ProcessInfo> processes;
+    // the processes that play sound, or did
+    std::vector<std::uint32_t> players;
+    // the programs with a track of their own, by file name
+    std::vector<std::string> programs;
+    // the process each of them was found by the last time, as in choose_app_process
+    std::vector<std::optional<std::uint32_t>> found;
+    // the engine, whose sound is in no track
+    std::uint32_t own = 0;
+    // the program that is captured in the picture, 0 for none. its sound is never given up
+    std::uint32_t target = 0;
+};
+
+// which processes to capture for each track. a capture has a process and those it started itself
+struct SoundPlan {
+    std::vector<std::uint32_t> desktop;
+    // for each program, the nearest first; empty if it isn't running
+    std::vector<std::vector<std::uint32_t>> programs;
+    // what each program was found by
+    std::vector<std::optional<std::uint32_t>> found;
+};
+
+// divides the sound so that each process is heard in one track: in that of the nearest program above
+// it, or else in the desktop audio.
+// a process that started one of another track can't be captured without it, so its own sound is left
+// out, as with the shell that starts the programs. the target is captured all the same, and a program
+// it started stays with it
+SoundPlan plan_sound(const SoundScene& scene);
 
 } // namespace sentiment::obs

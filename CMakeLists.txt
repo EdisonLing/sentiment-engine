@@ -265,7 +265,7 @@ endif()
 
 add_library(sentiment-obs STATIC
     src/obs/app_audio.cpp
-    src/obs/app_sound_source.cpp
+    src/obs/divided_sound.cpp
     src/obs/audio_choice.cpp
     src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp

@@ -12,8 +12,8 @@ inline constexpr std::size_t kCombinedMix = 0;
 inline constexpr std::size_t kDesktopAudioMix = 1;
 inline constexpr std::size_t kMicrophoneMix = 2;
 
-// the mixes after those are for the programs with a track of their own, whose sound is only in there
-// (the desktop audio has it too). libobs has six mixes
+// the mixes after those are for the programs with a track of their own, whose sound is only in there.
+// libobs has six mixes
 inline constexpr std::size_t kFirstAppMix = 3;
 inline constexpr std::size_t kMaxAppTracks = 3;
 

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,5 +30,11 @@ struct AudioDeviceInfo {
 // the devices of one direction, in Windows's order; empty if Windows has no audio. safe from any
 // thread
 std::vector<AudioDeviceInfo> list_audio_devices(AudioDirection direction);
+
+// the processes that opened an output device to play on it, and may be silent now; on every device, or
+// only on the one with this id. some may be named twice, and Windows's own sounds have none. empty if
+// Windows can't say, as while its audio service restarts. takes a few milliseconds, and is safe from any
+// thread
+std::optional<std::vector<std::uint32_t>> list_sound_players(const std::string& device_id = {});
 
 } // namespace sentiment::platform
