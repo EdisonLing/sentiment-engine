@@ -136,13 +136,15 @@ core::AudioKind audio_kind_param(const boost::json::value& params)
 Translator::Translator(core::Engine& engine, std::function<void()> request_shutdown,
                        std::function<void(const std::string&)> remember_monitor,
                        std::function<void(core::AudioKind, const std::string&)> remember_audio,
-                       EventPublisher* events, std::function<core::AppliedSettings()> apply_settings)
+                       EventPublisher* events, std::function<core::AppliedSettings()> apply_settings,
+                       std::chrono::milliseconds longest_clip_wait)
     : engine_{engine}
     , request_shutdown_{std::move(request_shutdown)}
     , remember_monitor_{std::move(remember_monitor)}
     , remember_audio_{std::move(remember_audio)}
     , events_{events}
     , apply_settings_{std::move(apply_settings)}
+    , longest_clip_wait_{longest_clip_wait}
 {
     dispatcher_.add("engine.ping", [this](const boost::json::value& params) {
         return handle_ping(params);
@@ -300,14 +302,16 @@ void Translator::handle_shutdown(const Responder& responder)
     }
 }
 
-// the engine ends every save within its save timeout, so this ends too. asked in this order: the
+// a clip can be late for longer than anyone wants to wait for a shutdown. asked in this order: the
 // status shows a save until the event that announces it was handled
 bool Translator::wait_for_clip(std::stop_token stop) const
 {
     std::mutex mutex;
     std::condition_variable_any never;
     std::unique_lock lock{mutex};
-    while (engine_.status().saving_clip || (events_ != nullptr && events_->clip_outcome_pending())) {
+    const auto give_up = std::chrono::steady_clock::now() + longest_clip_wait_;
+    while (std::chrono::steady_clock::now() < give_up &&
+           (engine_.status().saving_clip || (events_ != nullptr && events_->clip_outcome_pending()))) {
         never.wait_for(lock, stop, kClipCheckDelay, [] { return false; });
         if (stop.stop_requested()) {
             return false;

@@ -10,6 +10,7 @@
 #include <boost/json/value.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -66,11 +67,13 @@ public:
     // events, if given, is where the engine's events go out: the reply to a command that starts an
     // output is then sent ahead of the events the start causes. it must outlive the translator.
     // apply_settings reads the settings file again and uses what changed, and throws if the file
-    // can't be used; it may block. left empty there is no settings.apply
+    // can't be used; it may block. left empty there is no settings.apply.
+    // a shutdown waits for a clip being saved no longer than longest_clip_wait
     Translator(core::Engine& engine, std::function<void()> request_shutdown,
                std::function<void(const std::string&)> remember_monitor = {},
                std::function<void(core::AudioKind, const std::string&)> remember_audio = {},
-               EventPublisher* events = nullptr, std::function<core::AppliedSettings()> apply_settings = {});
+               EventPublisher* events = nullptr, std::function<core::AppliedSettings()> apply_settings = {},
+               std::chrono::milliseconds longest_clip_wait = std::chrono::seconds{10});
 
     // waits for a command that is running on the thread; those still queued are dropped
     ~Translator() = default;
@@ -106,8 +109,8 @@ private:
     // being saved is finished
     void handle_shutdown(const Responder& responder);
 
-    // waits until no clip is being saved and its outcome was sent to the clients; false if stop
-    // was requested first
+    // waits until no clip is being saved and its outcome was sent to the clients, or for as long as a
+    // shutdown may; false if stop was requested first
     bool wait_for_clip(std::stop_token stop) const;
 
     // throws the busy error once a shutdown was accepted: nothing new may start then
@@ -159,6 +162,7 @@ private:
     std::function<void(core::AudioKind, const std::string&)> remember_audio_;
     EventPublisher* events_;
     std::function<core::AppliedSettings()> apply_settings_;
+    std::chrono::milliseconds longest_clip_wait_;
     JsonRpcDispatcher dispatcher_;
 
     // a recording that was asked for and isn't in the engine's status yet

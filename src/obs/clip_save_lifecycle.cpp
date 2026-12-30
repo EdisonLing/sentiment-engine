@@ -14,6 +14,14 @@ bool ClipSaveLifecycle::begin_save(Clock::time_point deadline)
     return true;
 }
 
+// nothing to move when idle
+void ClipSaveLifecycle::set_deadline(Clock::time_point deadline)
+{
+    if (deadline_) {
+        deadline_ = deadline;
+    }
+}
+
 // saving -> idle, with a clip
 std::optional<SaveOutcome> ClipSaveLifecycle::on_saved()
 {

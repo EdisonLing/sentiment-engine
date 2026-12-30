@@ -73,6 +73,7 @@ protected:
         ObsEngineSettings settings;
         settings.stop_timeout = 200ms;
         settings.save_timeout = 200ms;
+        settings.longest_save = longest_save_;
         settings.destroy_timeout = 1s;
         settings.recordings_directory = directory_.path();
         settings.encoder_check_interval = 5ms;
@@ -97,7 +98,32 @@ protected:
     std::shared_ptr<FakeRecordingControl> recording_ = std::make_shared<FakeRecordingControl>();
     TempDirectory directory_;
     RecordingListener listener_;
+    std::chrono::milliseconds longest_save_ = 600ms;
     std::unique_ptr<ObsEngine> engine_;
+};
+
+// the same with far more time for a clip that the encoder delays, and an output that saves a clip only
+// when the test says so
+class LateClipTest : public ObsEngineTest {
+protected:
+    LateClipTest()
+    {
+        longest_save_ = 30s;
+        control_->answer_save = false;
+    }
+
+    // arms, lets the encoder fall behind and asks for a clip, then waits for longer than the save
+    // timeout
+    void save_a_late_clip()
+    {
+        control_->frames_encoded = 120;
+        engine_->arm_buffer();
+        ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+        engine_->save_clip();
+        std::this_thread::sleep_for(500ms);
+        ASSERT_TRUE(listener_.save_failures().empty());
+        ASSERT_TRUE(engine_->status().saving_clip);
+    }
 };
 
 TEST_F(ObsEngineTest, ArmsAndDisarmsWithOneStopEvent)
@@ -495,6 +521,64 @@ TEST_F(ObsEngineTest, SaysASaveFailedBecauseTheEncoderIsTooSlow)
 
     ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
     EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
+}
+
+// guards against: a clip reported as failed although libobs writes it a little later, when the encoder
+// has reached the moment it was asked for
+// expected: no failure while the encoder is on its way, however long after the save timeout, and the
+// clip once it is written. a second save is refused meanwhile, as libobs would drop the first for it
+TEST_F(LateClipTest, WaitsForAClipWhileTheEncoderIsOnItsWay)
+{
+    save_a_late_clip();
+    EXPECT_EQ(error_of([&] { engine_->save_clip(); }), EngineErrc::save_in_progress);
+
+    control_->report_saved("late.mp4");
+    ASSERT_TRUE(wait_for([&] { return !listener_.clips().empty(); }));
+    EXPECT_EQ(listener_.clips()[0].path, "late.mp4");
+    EXPECT_TRUE(listener_.save_failures().empty());
+    EXPECT_FALSE(engine_->status().saving_clip);
+}
+
+// guards against: waiting up to the limit for a clip that can't come any more
+// expected: a failure soon after the encoder has caught up without a clip
+TEST_F(LateClipTest, GivesUpWhenTheEncoderGotThereWithoutAClip)
+{
+    save_a_late_clip();
+    control_->frames_encoded = 1'000'000;
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::timed_out});
+}
+
+// expected: the same for an encoder that gets nothing done any more, with the encoder as the reason
+TEST_F(LateClipTest, GivesUpWhenTheEncoderStandsStill)
+{
+    save_a_late_clip();
+    control_->frames_encoded = 0;
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
+}
+
+// guards against: a changed setting that hangs until a late clip is done
+// expected: the clip gets the save timeout from then on, and the buffer runs again soon after
+TEST_F(LateClipTest, AChangedSettingWaitsNoLongerThanTheSaveTimeout)
+{
+    save_a_late_clip();
+    const auto started = Clock::now();
+    EXPECT_TRUE(engine_->reconfigure([] {}).restarted);
+    EXPECT_LT(Clock::now() - started, 3s);
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
+}
+
+// guards against: an engine that waits for a late clip once more when it goes away, after a shutdown
+// has waited for it already
+// expected: the buffer is stopped at once, and the save is reported as failed
+TEST_F(LateClipTest, GoingAwayDropsAClipThatHadItsTime)
+{
+    save_a_late_clip();
+    engine_.reset();
+    EXPECT_EQ(control_->stops_at_once, 1);
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::write_failed});
 }
 
 // guards against: an overload nobody hears about, one reported over and over, or one that is still

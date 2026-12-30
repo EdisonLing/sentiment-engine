@@ -31,6 +31,7 @@ what changed for users and client authors in each version. versions are `major.m
 - clips and recordings of a monitor in HDR were black apart from the mouse cursor. they now look as they do on the screen, whichever monitor it is, and HDR can be turned on or off while clipping
 - a recording started while the replay buffer was armed missed up to its first 2 seconds, and a very short one could have no video. fixed for AMD and NVIDIA encoders; with Intel's and the software one the start can still be missing
 - stopping the replay buffer took 10 seconds and ended as `timed_out` while the video encoder was too slow for the size and frame rate. it now stops at once, unless a clip is still being saved
+- a clip was reported as failed after 10 seconds when the video encoder was further behind than that, as on a PC that is busy with other programs. it is now waited for, up to a minute after the hotkey, and `clip.saved` comes late
 - the clip hotkey did nothing while some games had the focus: a game can turn registered hotkeys off. the engine now also reads the keyboard's raw input; it only looks for the hotkey, and keeps or logs nothing else
 
 ## 0.3.0 - 2026-12-07

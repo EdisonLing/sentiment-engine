@@ -26,8 +26,12 @@ namespace sentiment::obs {
 struct ObsEngineSettings {
     // a requested stop that hasn't finished by then is reported as stopped (reason timed_out)
     std::chrono::milliseconds stop_timeout{10000};
-    // a clip save that hasn't finished by then is abandoned and reported as timed out
+    // a clip save that hasn't finished by then is abandoned and reported as timed out. the time starts
+    // once the encoder has reached the moment of the save, as libobs can't write the clip before
     std::chrono::milliseconds save_timeout{10000};
+    // the longest that a save may take with that. no other clip can be saved meanwhile. a busy PC was
+    // seen to delay the encoder by 17 seconds
+    std::chrono::milliseconds longest_save{60000};
     // an output that isn't destroyed by then (libobs is stuck closing it) no longer holds up the
     // report of a recording stop, which goes out as timed_out, and a start that was waiting for it
     // fails. the engine's destructor can't give up: it frees what the output still uses
@@ -223,6 +227,14 @@ private:
     // the stopped event of the replay output of that run, on the event thread
     void on_buffer_output_stopped(std::uint64_t generation, int code);
 
+    // under the lock, after a check of the encoder: gives a clip being saved more time if the encoder
+    // is still on its way to the moment of the save
+    void wait_for_late_clip();
+
+    // under the lock: from now on the save in progress gets the save timeout at most, as something
+    // waits for it
+    void hurry_save();
+
     // the saved event of the replay output, on the event thread
     void on_output_saved(const std::filesystem::path& path);
 
@@ -269,6 +281,11 @@ private:
     bool buffer_waiting_ = false;
     ClipSaveLifecycle save_;
     std::optional<EventThread::TimerId> save_timer_;
+    // when the save in progress was asked for, and when it is abandoned whatever the encoder does
+    Clock::time_point save_begun_;
+    Clock::time_point save_limit_;
+    // the engine is going away and has waited long enough for the clip
+    bool drop_save_ = false;
     EncoderLoad encoder_load_;
     // whether a check of the encoder is set
     bool watching_encoder_ = false;

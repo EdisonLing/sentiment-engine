@@ -84,6 +84,19 @@ TEST(ClipSaveLifecycle, WatchdogAbandonsAStalledSaveOnce)
     EXPECT_TRUE(save.begin_save(kStart + 30s));
 }
 
+// a save that is given more time expires at the new deadline, and an idle one has none to move
+TEST(ClipSaveLifecycle, ExpiresAtAMovedDeadline)
+{
+    ClipSaveLifecycle save;
+    save.set_deadline(kStart + 10s);
+    EXPECT_FALSE(save.saving());
+
+    ASSERT_TRUE(save.begin_save(kStart + 10s));
+    save.set_deadline(kStart + 20s);
+    EXPECT_FALSE(save.expire(kStart + 20s - 1ms));
+    EXPECT_TRUE(save.expire(kStart + 20s));
+}
+
 TEST(ClipSaveLifecycle, AcceptsANewSaveAfterEachOutcome)
 {
     ClipSaveLifecycle save;

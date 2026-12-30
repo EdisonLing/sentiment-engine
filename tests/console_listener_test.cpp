@@ -51,7 +51,7 @@ TEST(ConsoleEngineListenerTest, PrintsOneLinePerEvent)
               "in standby: waiting for something to capture\n"
               "standby ended\n"
               "the encoder is too slow for this size and frame rate, so clips may not be saved\n"
-              "this PC is too busy for the encoder to keep up, so clips may not be saved\n"
+              "this PC is too busy for the encoder to keep up, so clips may take longer to save\n"
               "the encoder keeps up again\n");
 }
 

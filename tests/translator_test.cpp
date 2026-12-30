@@ -157,6 +157,18 @@ TEST_F(TranslatorTest, ShutsDownOnlyOnceTheClipBeingSavedIsDone)
     EXPECT_TRUE(shutdown_requested());
 }
 
+// guards against: a shutdown that hangs for as long as a clip is late
+TEST(TranslatorShutdownTest, ShutsDownWithoutAClipThatTakesTooLong)
+{
+    sentiment::test::FakeEngine engine;
+    engine.saving_clip = true;
+    std::promise<void> requested;
+    const sentiment::ipc::Translator translator{
+        engine, [&requested] { requested.set_value(); }, {}, {}, nullptr, {}, std::chrono::milliseconds{50}};
+    translator.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "engine.shutdown"})", [](std::string) {});
+    EXPECT_EQ(requested.get_future().wait_for(std::chrono::seconds{5}), std::future_status::ready);
+}
+
 // guards against: a translator that can't be destroyed because a save never ends
 TEST(TranslatorShutdownTest, StopsWaitingForAClipWhenDestroyed)
 {

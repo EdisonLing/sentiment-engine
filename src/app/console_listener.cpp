@@ -98,7 +98,7 @@ void ConsoleEngineListener::on_encoder_behind_changed(std::optional<core::Encode
     if (!cause) {
         print("the encoder keeps up again");
     } else if (*cause == core::EncoderBehindCause::pc_busy) {
-        print("this PC is too busy for the encoder to keep up, so clips may not be saved");
+        print("this PC is too busy for the encoder to keep up, so clips may take longer to save");
     } else {
         print("the encoder is too slow for this size and frame rate, so clips may not be saved");
     }

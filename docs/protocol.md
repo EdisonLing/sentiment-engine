@@ -83,7 +83,7 @@ health check; answers without touching capture
 ### `engine.shutdown`
 stops the engine gracefully: the reply is sent first, then every client is closed with code 1001 (going away), the discovery file is removed and the process exits. clients that don't answer the close within 5 s are dropped
 
-a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. until then `buffer.arm`, `buffer.save`, `recording.start`, `monitor.select`, `capture.set_target` and `settings.apply` are refused with `10001`
+a clip being saved is finished first, and its `clip.saved` or `clip.save_failed` sent, so the close can come up to 10 s after the reply. a clip that takes longer than that, as the video encoder is far behind, is lost. until then `buffer.arm`, `buffer.save`, `recording.start`, `monitor.select`, `capture.set_target` and `settings.apply` are refused with `10001`
 
 while a recording is starting or running the engine refuses. a client that wants it gone sends `recording.stop` and asks again after `recording.stopped`. asking again sooner is accepted too: the engine closes the file before it exits, but the client is gone before `recording.stopped`
 
@@ -172,6 +172,8 @@ stops the replay buffer, ending with `buffer.stopped`
 saves the buffered footage as a clip, sending `clip.saving` and ending with `clip.saved` or `clip.save_failed`
 
 the file is named `<app>__<yyyy-MM-dd>__<HH-mm-ss>.mp4`, e.g. `Elden-Ring__2026-12-23__14-05-09.mp4`, in local time. `<app>` is the program seen on the captured monitor when the save was asked for (the one in use, else the one on top), with hyphens for spaces and without what a file name can't hold, or `Desktop` when there is none or the PC is locked. while `capture.set_target` captures a game or window, it is the target's name instead. it never contains `__`. treat the name as a label: the path in `clip.saved` is what identifies the clip
+
+the clip ends at the moment of the request, but it can only be written once the video encoder has got there. that can take up to a minute when the encoder is behind (see `encoder.behind`), and other saves are refused with `11004` until then
 
 - params: none
 - result: `null`
@@ -270,7 +272,7 @@ another audio device is captured from now on, after `audio.select`
 - params: `{"kind": "microphone", "id": "default"}`
 
 ### `encoder.behind`
-the video encoder is behind, or keeps up again. clips and recordings are uneven meanwhile, and a clip may fail to save (`encoder_behind` in `clip.save_failed`)
+the video encoder is behind, or keeps up again. clips and recordings are uneven meanwhile, and a clip comes late or may fail to save (`encoder_behind` in `clip.save_failed`)
 
 sent once when it begins, after the encoder has been at least 2 seconds behind for about 10 seconds in a row, so not for a short spike. sent again if the cause changes from `pc_busy` to `settings_too_high` meanwhile, and once more when it ends, after about 10 seconds less far behind, or when the replay buffer and the recording have stopped
 
@@ -299,7 +301,7 @@ a clip from `buffer.save` was written
 - params: `{"path": "C:\\Videos\\Elden-Ring__2026-12-23__14-05-09.mp4", "duration_ms": 30000}`; `duration_ms` is the clip's length, read from the file (0 if it can't be read). `path` ends in `.m4a` instead of `.mp4` when the engine has no monitor to capture and is set to extract the audio (`black_video_files`)
 
 ### `clip.save_failed`
-a clip from `buffer.save` couldn't be written; no file exists
+a clip from `buffer.save` couldn't be written; no file exists then, but after `timed_out` or `encoder_behind` one may still appear, which no event tells
 
 - params: `{"reason": "write_failed"}`, one of `write_failed` (the file couldn't be written, or a disarm cut the save off; libobs only logs why, so a full disk isn't reported separately), `timed_out` (it took too long), `encoder_behind` (it took too long because the video encoder is behind; `cause` then says why, as in `encoder.behind`)
 
