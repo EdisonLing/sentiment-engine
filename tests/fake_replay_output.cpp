@@ -80,6 +80,23 @@ public:
         }
     }
 
+    // stalls when the script says that the encoder doesn't get there
+    void stop() override
+    {
+        if (control_->encoder_never_catches_up) {
+            ++control_->stops;
+            return;
+        }
+        FakeOutput::stop();
+    }
+
+    // counts as a stop, which doesn't wait for the encoder
+    void stop_at_once() override
+    {
+        ++control_->stops_at_once;
+        FakeOutput::stop();
+    }
+
     // reports the clip right away unless the script says libobs stalls or answers later
     void save(const std::string& app_name) override
     {

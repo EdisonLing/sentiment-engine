@@ -539,8 +539,25 @@ bool ObsEngine::begin_stop(Slot<OutputT>& slot, void (ObsEngine::*on_timeout)())
         return false;
     }
     slot.stop_timer = events_.post_after(settings_.stop_timeout, [this, on_timeout] { (this->*on_timeout)(); });
-    slot.output->stop();
+    ask_to_stop(*slot.output);
     return true;
+}
+
+// the footage is dropped either way, so there is nothing to wait for, unless a clip is still to be
+// written: libobs writes it once the encoder has reached the moment of the save
+void ObsEngine::ask_to_stop(ReplayOutput& output)
+{
+    if (save_.saving()) {
+        output.stop();
+    } else {
+        output.stop_at_once();
+    }
+}
+
+// the file needs everything up to now
+void ObsEngine::ask_to_stop(RecordingOutput& output)
+{
+    output.stop();
 }
 
 // counts the output as retiring, so starting waits for it

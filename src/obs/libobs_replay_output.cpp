@@ -57,6 +57,12 @@ void LibobsReplayOutput::stop()
     handle_.stop();
 }
 
+// the handle does it
+void LibobsReplayOutput::stop_at_once()
+{
+    handle_.stop_at_once();
+}
+
 // asks the output to save; the saved signal follows. libobs reads the name's format from the
 // settings when it begins to write, which it does only after the save was asked for
 void LibobsReplayOutput::save(const std::string& app_name)
