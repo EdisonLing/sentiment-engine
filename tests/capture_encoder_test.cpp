@@ -21,6 +21,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -138,8 +139,13 @@ public:
     std::optional<std::chrono::nanoseconds> first() const { return read(first_); }
     std::optional<std::chrono::nanoseconds> last() const { return read(last_); }
 
-    // the longest time without the tone between its first and its last piece
-    std::chrono::nanoseconds longest_break() const
+    // the longest time without the tone between its first and its last piece, and when it began
+    struct Break {
+        std::chrono::nanoseconds length{};
+        std::chrono::nanoseconds at{};
+    };
+
+    Break longest_break() const
     {
         const std::lock_guard lock{mutex_};
         return longest_break_;
@@ -160,6 +166,8 @@ private:
     // is that loud up there for a moment only
     static constexpr std::size_t kPiece = sentiment::test::kTestToneSampleRate / 50;
     static constexpr int kPieces = 5;
+    // the times of packets that follow each other may be off by less
+    static constexpr std::chrono::milliseconds kJump{20};
 
     std::optional<std::chrono::nanoseconds> read(const std::optional<std::chrono::nanoseconds>& time) const
     {
@@ -172,6 +180,13 @@ private:
         auto& self = *static_cast<ToneWatch*>(data);
         const auto* samples = reinterpret_cast<const float*>(audio->data[0]);
         const std::lock_guard lock{self.mutex_};
+        // silence and what is lost isn't handed over, so it only shows in the time
+        const std::chrono::nanoseconds start{audio->timestamp};
+        if (self.next_ && start - *self.next_ > kJump) {
+            self.samples_.clear();
+            self.in_a_row_ = 0;
+        }
+        self.next_ = start + std::chrono::nanoseconds{1s} * audio->frames / sentiment::test::kTestToneSampleRate;
         self.samples_.insert(self.samples_.end(), samples, samples + audio->frames);
         if (self.samples_.size() < kPiece) {
             return;
@@ -182,8 +197,8 @@ private:
         self.began_ = self.in_a_row_ == 0 ? time : self.began_;
         self.in_a_row_ = heard ? self.in_a_row_ + 1 : 0;
         if (self.in_a_row_ >= kPieces) {
-            if (self.in_a_row_ == kPieces && self.last_) {
-                self.longest_break_ = std::max(self.longest_break_, self.began_ - *self.last_);
+            if (self.in_a_row_ == kPieces && self.last_ && self.began_ - *self.last_ > self.longest_break_.length) {
+                self.longest_break_ = {self.began_ - *self.last_, *self.last_};
             }
             self.last_ = time;
             self.first_ = self.first_ ? self.first_ : self.began_;
@@ -193,12 +208,14 @@ private:
     obs_source_t* source_;
     mutable std::mutex mutex_;
     std::vector<float> samples_;
+    // when the next packet should start
+    std::optional<std::chrono::nanoseconds> next_;
     // when the pieces with the tone up to now began, and how many there are
     std::chrono::nanoseconds began_{};
     int in_a_row_ = 0;
     std::optional<std::chrono::nanoseconds> first_;
     std::optional<std::chrono::nanoseconds> last_;
-    std::chrono::nanoseconds longest_break_{};
+    Break longest_break_;
 };
 
 // the sound of the default output device, whoever plays it: what the desktop audio is measured against
@@ -231,6 +248,15 @@ constexpr std::chrono::seconds kMostForAStart{8};
 
 // how much of a new program's first sound may be missing from the desktop audio
 constexpr std::chrono::milliseconds kMostMissing{2000};
+
+// prints the longest break in the tone, and how long after the tone's start it was
+std::chrono::nanoseconds show_longest_break(const char* where, const ToneWatch& watch)
+{
+    const auto [length, at] = watch.longest_break();
+    const auto after = length > 0ns ? at - watch.first().value_or(at) : 0ns;
+    std::cout << "longest break in " << where << ": " << length / 1ms << " ms, after " << after / 1ms << " ms" << std::endl;
+    return length;
+}
 
 // waits until a program that was just started plays the tone, and then until the desktop audio has it.
 // checks and prints how much was missing. both watches have to be there since before the start
@@ -617,7 +643,9 @@ TEST(CaptureSourcesTest, KeepsAGameThatStartsAChosenProgram)
     const double level = tone_heard_on_channel(1);
     EXPECT_GT(level, sentiment::test::kTestToneLevel / 2);
     EXPECT_LT(level, sentiment::test::kTestToneLevel * 1.5);
-    EXPECT_LT(desktop.longest_break(), 100ms);
+    // a break that the whole sound has too is the player's
+    const std::chrono::nanoseconds of_player = show_longest_break("the whole sound", whole);
+    EXPECT_LT(show_longest_break("the desktop audio", desktop), of_player + 100ms);
     player.terminate();
     player.wait_for_exit(5s);
 }
@@ -649,7 +677,8 @@ TEST(CaptureSourcesTest, KeepsAProgramThatAGameStartedInItsOwnTrack)
         Sleep(500);
         const ToneWatch whole{whole_sound.source()};
         ProcessHandle game = ProcessHandle::start(
-            program, {.arguments = {L"play-and-start", L"silence", browser.wstring(), L"tone", helpers}, .end_with_parent = true});
+            program,
+            {.arguments = {L"play-and-start", L"silence", browser.wstring(), L"tone", helpers}, .end_with_parent = true});
         ASSERT_TRUE(whole.wait(4s + kMostForAStart)) << "the browser never played";
         // it is found within 2 seconds
         Sleep(2500);
@@ -663,8 +692,62 @@ TEST(CaptureSourcesTest, KeepsAProgramThatAGameStartedInItsOwnTrack)
         game.terminate();
         game.wait_for_exit(5s);
     }
-    std::error_code ignored;
-    std::filesystem::remove(browser, ignored);
+    // Windows lets go of the file only once the last copy has ended
+    std::error_code error;
+    for (int i = 0; i < 50 && !std::filesystem::remove(browser, error) && error; ++i) {
+        Sleep(100);
+    }
+    EXPECT_FALSE(std::filesystem::exists(browser));
+}
+
+// guards against: a hole in the game's sound whenever another program starts to play, as finding out who
+// plays and opening a capture can take a while on a busy PC
+// expected: the tone goes on without a break
+// how: the capture of a silent program and one that plays the quiet tone, which gets its answer to what
+// there is to capture 400 ms late, once
+TEST(CaptureSourcesTest, KeepsTheSoundWhileItLooksForPrograms)
+{
+    using sentiment::platform::ProcessHandle;
+    if (!sentiment::obs::process_sound_available()) {
+        GTEST_SKIP() << "this Windows can't capture one program's sound";
+    }
+    const ObsContext context{VideoSettings{}};
+    CaptureSources sources{context, CaptureSettings{}};
+    if (tone_captured_on_channel(1) < sentiment::test::kTestToneLevel / 4) {
+        GTEST_SKIP() << "the tone can't be captured on this machine";
+    }
+    const std::filesystem::path program{SENTIMENT_TEST_PROGRAM};
+    ProcessHandle silent = ProcessHandle::start(
+        program, {.arguments = {L"play-and-start", L"silence", program.wstring(), L"sleep"}, .end_with_parent = true});
+    ProcessHandle player = ProcessHandle::start(program, {.arguments = {L"tone", L"0"}, .end_with_parent = true});
+    obs_source_t* source =
+        obs_source_create_private(sentiment::obs::kDividedSoundSourceId, "sentiment test sound", nullptr);
+    ASSERT_NE(source, nullptr);
+    {
+        // releases the source
+        const ToneWatch heard{source};
+        std::atomic<bool> late{false};
+        const sentiment::obs::ProcessSoundCapture capture{
+            source, "the test's sound",
+            {.find =
+                 [&] {
+                     if (late.exchange(false)) {
+                         Sleep(400);
+                     }
+                     return sentiment::obs::WantedSound{sentiment::obs::ProcessSound::only, {silent.id(), player.id()}};
+                 },
+             .look_delay = 200ms}};
+        ASSERT_TRUE(heard.wait(kMostForAStart)) << "the tone wasn't captured";
+        Sleep(1000);
+        const std::chrono::nanoseconds before = show_longest_break("the capture before", heard);
+        late = true;
+        Sleep(2000);
+        EXPECT_LT(show_longest_break("the capture", heard), before + 100ms);
+    }
+    player.terminate();
+    silent.terminate();
+    player.wait_for_exit(5s);
+    silent.wait_for_exit(5s);
 }
 
 // guards against: a silent track for a program whose sound comes from a helper of a helper, which

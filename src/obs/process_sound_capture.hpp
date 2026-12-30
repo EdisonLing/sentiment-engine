@@ -34,7 +34,8 @@ struct WantedSound {
     bool operator==(const WantedSound&) const = default;
 };
 
-// how a ProcessSoundCapture knows what to capture. called from its thread
+// how a ProcessSoundCapture knows what to capture. called from a thread of its own, so it may take its
+// time: what is captured already goes on
 struct SoundChoice {
     // says it anew, every few moments; no processes while there is nothing. of more than SoundMixer takes
     // the first ones are captured
@@ -46,7 +47,7 @@ struct SoundChoice {
     std::function<void(std::uint32_t process_id)> refused;
 };
 
-// captures sound by the process that plays it, on a thread of its own, and hands it to a libobs
+// captures sound by the process that plays it, on threads of its own, and hands it to a libobs
 // source, that of several processes added up. goes on by itself when a capture ends, as when Windows's
 // audio service restarts, or when there are other processes to capture
 class ProcessSoundCapture {
@@ -54,7 +55,7 @@ public:
     // starts capturing; the source must outlive this. what says in the log which sound it is
     ProcessSoundCapture(obs_source* source, std::string what, SoundChoice choice);
 
-    // stops and waits for the thread
+    // stops and waits for the threads
     ~ProcessSoundCapture();
 
     ProcessSoundCapture(const ProcessSoundCapture&) = delete;
