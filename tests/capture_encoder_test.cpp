@@ -223,10 +223,16 @@ constexpr std::chrono::milliseconds kMostMissing{2000};
 // checks and prints how much was missing. both watches have to be there since before the start
 void expect_heard_soon(const ToneWatch& whole, const ToneWatch& desktop)
 {
+    const auto started = std::chrono::steady_clock::now();
+    const auto so_far = [started] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    };
     ASSERT_TRUE(whole.wait(kMostForAStart)) << "the program never played";
+    // each line at once, so it is there too when the test is ended for taking too long
+    std::cout << "the program played after: " << so_far() << " ms" << std::endl;
     ASSERT_TRUE(desktop.wait(kMostMissing + 1s)) << "the desktop audio doesn't have the program";
     const auto missing = std::chrono::duration_cast<std::chrono::milliseconds>(*desktop.first() - *whole.first());
-    std::cout << "missing from the start: " << missing.count() << " ms\n";
+    std::cout << "missing from the start: " << missing.count() << " ms (known after " << so_far() << " ms)" << std::endl;
     EXPECT_LT(missing, kMostMissing);
     // the two captures are timed up to some tens of milliseconds apart
     EXPECT_GT(missing, -100ms) << "something else was taken for the tone, so the number means nothing";

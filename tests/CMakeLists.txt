@@ -265,8 +265,8 @@ sentiment_add_layer_tests(obs
         ffmpeg::avutil
     LABELS live
     # libobs is one per process and the tests share the GPU and capture devices, so they run
-    # one at a time
-    PROPERTIES RUN_SERIAL TRUE
+    # one at a time. some start programs one after another, which takes long on a busy PC
+    PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
 )
 
 add_dependencies(sentiment-obs-live-tests sentiment-test-program)
