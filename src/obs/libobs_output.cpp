@@ -238,6 +238,15 @@ void LibobsOutputHandle::stop()
     obs_output_stop(output_);
 }
 
+// an output that has stopped by itself is left alone, as stop() does: libobs would make its destroy
+// wait for a stop that never comes
+void LibobsOutputHandle::stop_at_once()
+{
+    if (obs_output_active(output_)) {
+        obs_output_force_stop(output_);
+    }
+}
+
 // the output of the handle
 obs_output* LibobsOutputHandle::get() const
 {

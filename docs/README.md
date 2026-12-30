@@ -1,5 +1,5 @@
 # sentiment-engine docs
-building and testing live at the repo root ([BUILDING.md](../BUILDING.md), [TESTING.md](../TESTING.md))
+building and testing live at the repo root ([BUILDING.md](../BUILDING.md), [TESTING.md](../TESTING.md)), and so do the rules for commit messages and pull requests ([CONTRIBUTING.md](../CONTRIBUTING.md))
 
 ### Using the engine
 - [launcher.md](launcher.md): `sentiment-launcher`, which runs the engine and overlay from the notification area

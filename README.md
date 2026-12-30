@@ -28,7 +28,7 @@ build\rundir\Release\bin\64bit\sentiment-launcher.exe
 
 the launcher puts a dot by the clock and starts clipping; **Ctrl+Alt+F10** saves the last 30 seconds to `Videos\Sentiment\Clips`
 
-[docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version
+[docs/](docs/README.md) for settings, the protocol and internals; [CHANGELOG.md](CHANGELOG.md) for what changed in each version; [CONTRIBUTING.md](CONTRIBUTING.md) for commit messages and pull requests
 
 ## Status
 the current version is 0.3.0: clipping and recording work, run from the tray. the protocol and config may still change before 1.0.0
