@@ -7,10 +7,14 @@
 //   report <file> <args...>    writes its current folder and the other arguments to the file
 //   spawn <file>               starts a sleeping copy that ends with it, writes the copy's pid
 //                              to the file, then waits to be ended
+//   tone <helpers>             plays a tone too quiet and high to hear for 10 s, from a copy that is
+//                              started by a copy, and so on, by that many steps
 //   window                     shows a window of one color behind all others, and another one when
 //                              it is asked to (see test_window.hpp), until it is ended
 
 #include "platform/process.hpp"
+#include "platform/sound_player.hpp"
+#include "test_tone.hpp"
 #include "test_window.hpp"
 
 #include <windows.h>
@@ -89,6 +93,22 @@ int wmain(int argc, wchar_t* argv[])
         const auto child = platform::ProcessHandle::start(platform::executable_path(), options);
         std::ofstream{std::filesystem::path{argv[2]}} << child.id();
         std::this_thread::sleep_for(std::chrono::minutes{1});
+        return 0;
+    }
+    if (mode == L"tone" && argc > 2) {
+        const std::chrono::seconds length{10};
+        const int helpers = std::stoi(argv[2]);
+        if (helpers == 0) {
+            sentiment::platform::SoundPlayer player{sentiment::test::make_test_tone(length)};
+            player.play();
+            std::this_thread::sleep_for(length);
+            return 0;
+        }
+        platform::LaunchOptions options;
+        options.arguments = {L"tone", std::to_wstring(helpers - 1)};
+        options.end_with_parent = true;
+        const auto child = platform::ProcessHandle::start(platform::executable_path(), options);
+        std::this_thread::sleep_for(length);
         return 0;
     }
     if (mode == L"window") {

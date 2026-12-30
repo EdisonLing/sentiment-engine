@@ -2,6 +2,7 @@
 
 #include "obs/encoder_set.hpp"
 
+#include "obs/app_audio.hpp"
 #include "obs/audio_mixes.hpp"
 #include "obs/encoder_choice.hpp"
 #include "obs/obs_context.hpp"
@@ -72,6 +73,11 @@ EncoderSet::EncoderSet(const ObsContext& /*context*/, const EncoderSettings& set
     if (settings_.separate_audio_tracks) {
         audio_.push_back(create_audio_encoder("Desktop audio", kDesktopAudioMix, settings_.audio_bitrate_kbps));
         audio_.push_back(create_audio_encoder("Microphone", kMicrophoneMix, settings_.audio_bitrate_kbps));
+        std::size_t mix = kFirstAppMix;
+        for (const std::string& program : app_tracks(settings_)) {
+            audio_.push_back(
+                create_audio_encoder(app_track_title(program).c_str(), mix++, settings_.audio_bitrate_kbps));
+        }
     } else {
         audio_.push_back(create_audio_encoder("Audio", kCombinedMix, settings_.audio_bitrate_kbps));
     }

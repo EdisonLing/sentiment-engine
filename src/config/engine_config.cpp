@@ -3,8 +3,10 @@
 #include "config/engine_config.hpp"
 
 #include "core/picture_size.hpp"
+#include "obs/audio_mixes.hpp"
 #include "platform/filesystem.hpp"
 #include "platform/hotkey.hpp"
+#include "platform/processes.hpp"
 
 #include <boost/json.hpp>
 
@@ -16,6 +18,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -142,6 +145,34 @@ std::vector<obs::EncoderVendor> read_vendors(const char* key, const json::value&
     return vendors;
 }
 
+// the file names of the programs with an audio track of their own. a name with a folder, or without
+// .exe, would never be found and leave a silent track, so it is refused
+std::vector<std::string> read_programs(const char* key, const json::value& value)
+{
+    constexpr std::string_view kExtension = ".exe";
+    if (!value.is_array() || value.as_array().size() > obs::kMaxAppTracks) {
+        fail(key, "must be a list of up to " + std::to_string(obs::kMaxAppTracks) + " programs");
+    }
+    std::vector<std::string> programs;
+    for (const json::value& item : value.as_array()) {
+        const std::string program = item.is_string() ? json::value_to<std::string>(item) : std::string{};
+        const bool file_name = std::none_of(program.begin(), program.end(), [](char c) {
+            return static_cast<unsigned char>(c) < 0x20 || std::string_view{R"(<>:"/\|?*)"}.find(c) != std::string_view::npos;
+        });
+        if (!file_name || program.size() <= kExtension.size() ||
+            !platform::same_program_name(std::string_view{program}.substr(program.size() - kExtension.size()), kExtension)) {
+            fail(key, "must hold the file names of programs, such as \"Discord.exe\", without a folder");
+        }
+        for (const std::string& other : programs) {
+            if (platform::same_program_name(program, other)) {
+                fail(key, "names \"" + program + "\" twice");
+            }
+        }
+        programs.push_back(program);
+    }
+    return programs;
+}
+
 // the names of the vendors, in the order of the enum
 constexpr const char* kVendorNames[] = {"nvidia", "amd", "intel"};
 
@@ -162,6 +193,8 @@ json::object config_to_json(const EngineConfig& config)
     object["video_bitrate_kbps"] = config.libobs.encoder.video_bitrate_kbps;
     object["audio_bitrate_kbps"] = config.libobs.encoder.audio_bitrate_kbps;
     object["separate_audio_tracks"] = config.libobs.encoder.separate_audio_tracks;
+    object["app_audio_tracks"] = json::array(config.libobs.encoder.app_audio_tracks.begin(),
+                                            config.libobs.encoder.app_audio_tracks.end());
     object["output_width"] = config.video.width;
     object["output_height"] = config.video.height;
     object["output_size_follows_monitor"] = config.output_size_follows_monitor;
@@ -280,6 +313,8 @@ EngineConfig parse_config(std::string_view text, const EngineConfig& defaults)
                 static_cast<std::uint32_t>(read_number("audio_bitrate_kbps", value, 1, kMaxBitrateKbps));
         } else if (name == "separate_audio_tracks") {
             config.libobs.encoder.separate_audio_tracks = read_bool("separate_audio_tracks", value);
+        } else if (name == "app_audio_tracks") {
+            config.libobs.encoder.app_audio_tracks = read_programs("app_audio_tracks", value);
         } else if (name == "output_width") {
             config.video.width = static_cast<std::uint32_t>(read_even("output_width", value, core::kMaxPictureWidth));
         } else if (name == "output_height") {

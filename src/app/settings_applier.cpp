@@ -19,6 +19,7 @@ using core::AppliedSettings;
 constexpr std::string_view kBufferRestartKeys[] = {
     "buffer_length_seconds", "audio_bitrate_kbps", "separate_audio_tracks",    "output_width",
     "output_height",         "fps",                "disabled_encoder_vendors", "output_size_follows_monitor",
+    "app_audio_tracks",
 };
 
 // the setting a new size of the monitor is told by
@@ -46,6 +47,7 @@ EngineConfig with_buffer_settings(EngineConfig config, const EngineConfig& from)
     config.libobs.buffer_length = from.libobs.buffer_length;
     config.libobs.encoder.audio_bitrate_kbps = from.libobs.encoder.audio_bitrate_kbps;
     config.libobs.encoder.separate_audio_tracks = from.libobs.encoder.separate_audio_tracks;
+    config.libobs.encoder.app_audio_tracks = from.libobs.encoder.app_audio_tracks;
     config.libobs.encoder.disabled_vendors = from.libobs.encoder.disabled_vendors;
     return config;
 }

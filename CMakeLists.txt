@@ -131,6 +131,7 @@ add_library(sentiment-platform STATIC
     src/platform/login_item_windows.cpp
     src/platform/monitors_windows.cpp
     src/platform/process_windows.cpp
+    src/platform/processes_windows.cpp
     src/platform/program_log.cpp
     src/platform/program_window_windows.cpp
     src/platform/secure_random_windows.cpp
@@ -263,6 +264,8 @@ if(WIN32)
 endif()
 
 add_library(sentiment-obs STATIC
+    src/obs/app_audio.cpp
+    src/obs/app_sound_source.cpp
     src/obs/audio_choice.cpp
     src/obs/audio_extractor.cpp
     src/obs/capture_sources.cpp
@@ -285,7 +288,9 @@ add_library(sentiment-obs STATIC
     src/obs/mp4_duration.cpp
     src/obs/output_lifecycle.cpp
     src/obs/output_reaper.cpp
+    src/obs/process_sound_capture.cpp
     src/obs/recording_path.cpp
+    src/obs/sound_mixer.cpp
     src/obs/stop_reason.cpp
     src/obs/target_capture.cpp
     src/obs/target_view.cpp
