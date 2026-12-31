@@ -59,7 +59,8 @@ bool read_box(std::ifstream& file, std::uint64_t limit, Box& box)
         // the box runs to the end of the file
         size = limit - start;
     }
-    if (size < header || start + size > limit) {
+    // not start + size, which a huge size makes small again: the search would then go back and never end
+    if (size < header || size > limit - start) {
         return false;
     }
     box = Box{std::string{type, 4}, start + header, start + size};

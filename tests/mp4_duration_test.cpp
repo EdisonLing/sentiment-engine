@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdint>
 #include <string>
 
 namespace {
@@ -96,6 +97,21 @@ TEST(Mp4DurationTest, ReturnsNothingWhenThereIsNoUsableLength)
     write_file(path, file_type_box() + mp4_box("moov", movie_header(0, 1000, 0xFFFFFFFFu)));
     EXPECT_FALSE(read_mp4_duration(path));
     write_file(path, file_type_box() + mp4_box("moov", movie_header(1, 1000, ~0ull)));
+    EXPECT_FALSE(read_mp4_duration(path));
+}
+
+// guards against: a damaged file that keeps the search for its length going for ever, and with it
+// every later clip and command that waits for the same thread
+// expected: nothing, at once
+// how: a box with a 64-bit size so large that its end, counted in 64 bits, is the start of the file.
+// without the check the search goes round in a circle, and the test runs into its time limit
+TEST(Mp4DurationTest, GivesUpOnABoxThatSeemsToEndBeforeItBegins)
+{
+    TempDirectory directory;
+    const auto path = directory.path() / "bad.mp4";
+    const std::uint64_t back_to_the_start = std::uint64_t{0} - file_type_box().size();
+    write_file(path, file_type_box() + big_endian(1, 4) + "mdat" + big_endian(back_to_the_start, 8) +
+                         mp4_box("moov", movie_header(0, 1000, 5000)));
     EXPECT_FALSE(read_mp4_duration(path));
 }
 
