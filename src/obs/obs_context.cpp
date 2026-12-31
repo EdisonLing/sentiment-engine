@@ -2,8 +2,8 @@
 
 #include "obs/obs_context.hpp"
 
-#include "obs/app_sound_source.hpp"
 #include "obs/desktop_sound_source.hpp"
+#include "obs/divided_sound.hpp"
 #include "platform/process.hpp"
 
 #include <obs.h>
@@ -150,7 +150,7 @@ ObsContext::ObsContext(const VideoSettings& video, LogHandler log)
         obs_load_core_modules();
         obs_post_load_modules();
         register_desktop_sound_source();
-        register_app_sound_source();
+        register_divided_sound_source();
 
         if (const auto missing = missing_types(); !missing.empty()) {
             std::string names;

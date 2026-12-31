@@ -13,7 +13,7 @@ what changed for users and client authors in each version. versions are `major.m
 - the overlay's corner, and showing its dot only while recording, can be set from the tray (**Overlay corner**, **Show dot only while recording**); before, only `sentiment-overlay --corner` and `--quiet` did it
 - **Open clips folder** in the tray menu
 - the running launcher applies overlay settings that another program saves in `launcher-config.json`
-- `app_audio_tracks`, empty by default: up to three programs, by file name (`["Discord.exe"]`), whose sound also gets an audio track of its own, after desktop audio and microphone ([configuration](docs/configuration.md#programs-with-an-audio-track-of-their-own))
+- `app_audio_tracks`, empty by default: up to three programs, by file name (`["Discord.exe"]`), whose sound gets an audio track of its own, after desktop audio and microphone, and isn't in the desktop audio ([configuration](docs/configuration.md#programs-with-an-audio-track-of-their-own))
 - a `separate_audio_tracks` setting; set it to `false` for one track with desktop audio and microphone mixed
 - optional noise reduction for the microphone (`microphone_noise_reduction`), off by default
 - an optional sound when a clip is saved (`save_sound`: `chime`, `pop`, `bell` or `shutter`), off by default. it is kept out of clips; while it is on, the default desktop audio records every output device, not only the default one

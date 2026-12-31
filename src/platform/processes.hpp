@@ -24,6 +24,10 @@ struct ProcessInfo {
 // programs that guard against that. empty if Windows can't say
 std::vector<ProcessInfo> list_processes();
 
+// whether the first process was there before the second, by when Windows started them, so it can have
+// started it: ids are used again, and a process keeps that of its starter. true if Windows won't say
+bool started_before(std::uint32_t first, std::uint32_t second);
+
 // whether two file names (UTF-8) are the same to Windows, which ignores case
 bool same_program_name(std::string_view a, std::string_view b);
 

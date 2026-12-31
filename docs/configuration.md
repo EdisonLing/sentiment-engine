@@ -19,7 +19,7 @@ the engine reads one json file when it starts, and again when a client asks it t
 | `video_bitrate_kbps` | `8000` | video bitrate. 8000 suits 1080p; for 4K around 25000 to 40000 looks good |
 | `audio_bitrate_kbps` | `160` | audio bitrate, of each track |
 | `separate_audio_tracks` | `true` | `true` records desktop audio and microphone as two tracks (in that order, named `Desktop audio` and `Microphone`), so an editor can change each one. many players and sites play only the first track, so a clip shared as it is may be heard without the microphone. `false` records one track with both mixed |
-| `app_audio_tracks` | `[]` | up to three programs whose sound also gets a track of its own, by the file name of the program: `["Discord.exe"]` ([more](#programs-with-an-audio-track-of-their-own)). not used while `separate_audio_tracks` is `false` |
+| `app_audio_tracks` | `[]` | up to three programs whose sound gets a track of its own instead of being in the desktop audio, by the file name of the program: `["Discord.exe"]` ([more](#programs-with-an-audio-track-of-their-own)). not used while `separate_audio_tracks` is `false` |
 | `monitor_index` | `0` | which monitor to capture, counted from 0 in libobs's list; only used while `monitor_id` is empty |
 | `monitor_id` | `""` | the monitor to capture by its Windows device path, which stays the same when others are plugged in or out. the engine writes it when a monitor is chosen. if that monitor isn't there when the engine starts, the primary one is captured instead, the launcher says so, and the setting is kept, so the next start finds the monitor again |
 | `desktop_audio_device_id` | `"default"` | the speakers or headphones whose sound is recorded, by their WASAPI device id, `"default"` for the default ones, `""` for no desktop audio |
@@ -55,12 +55,18 @@ with `output_size_follows_monitor` on, clips and recordings have the size of the
 - consider `video_bitrate_kbps` too, which doesn't follow the size
 
 ### Programs with an audio track of their own
-`"app_audio_tracks": ["Discord.exe", "Spotify.exe"]` adds a track with only that program's sound for each, after `Desktop audio` and `Microphone`, in this order and named like the program without `.exe`. so an editor can turn a voice call or music up, down or off
-- the names are those in Task Manager's Details tab, in any case and without a folder. the processes a program starts count as part of it, and those that these start in turn, as in a program that shows its window with WebView2. so a launcher's track has the games it starts too. of several copies that were started separately the first one found is recorded
+`"app_audio_tracks": ["Discord.exe", "Spotify.exe"]` adds a track with only that program's sound for each, after desktop audio and microphone, in this order and named like the program without `.exe`. the desktop audio has everything else, and is named `Other desktop audio` then, so an editor can turn a voice call or music up, down or off, and nothing is heard twice
+- the names are those in Task Manager's Details tab, in any case and without a folder. the processes a program starts count as part of it, and those that these start in turn, as in a program that shows its window with WebView2. so a launcher's track has the games it starts too, unless they have one of their own. of several copies that were started separately the first one found is recorded
 - the track is always there, and silent while the program isn't running. one that starts later is heard within a few seconds
-- the sound **stays in the desktop audio too**, so a clip sounds complete in players that only play the first track. turning the program's own track down therefore doesn't take it out of the desktop audio
+- many players and sites play only the first track, so **a clip shared as it is may be heard without these programs**, as without the microphone
+- Windows can leave only one program out of its sound, so the desktop audio is put together from every other program that plays:
+  - the first moments of a program that has never played before are missing, usually up to about half a second, and possibly more on a busy PC. after that it is captured until it ends
+  - Windows's own sounds, such as that of a notification, aren't in it
+  - with `desktop_audio_device_id` on `"default"` it has the programs on **every output device**, as with a save sound. with a device chosen by its id it has those that play on that device, with all they play
+  - a program that itself started one with a track of its own can't be recorded without that one's first process. **if it only plays short sounds, as a launcher does, it is in no track** while the other one runs. if it has played for 2 seconds without a break, as a game does, it is recorded all the same, and what the other one's first process plays is then in both tracks. browsers play from a helper, so they are only in their own. Windows's shell always counts as the first kind, and a captured game or window always as the second
+- if a program can't be captured by itself, Windows can't say which programs play, or there are more than 32 to capture, the desktop audio has the whole PC's sound for as long as that lasts, and the programs' tracks are silent. the log says so the first time
 - three is the most, as libobs mixes six tracks and uses three itself
-- it needs Windows 10 version 2004 or later; on an older one the tracks stay silent, and the log says so. nothing is loaded into the program
+- it needs Windows 10 version 2004 or later; on an older one the tracks stay silent, and the desktop audio has everything. nothing is loaded into the program
 
 ### Save sound
 the sound plays on Windows's default output device once the clip is written, and is kept out of clips and recordings:

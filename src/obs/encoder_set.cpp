@@ -71,7 +71,8 @@ EncoderSet::EncoderSet(const ObsContext& /*context*/, const EncoderSettings& set
     std::cout << "video encoder: " << candidates_[current_] << std::endl;
 
     if (settings_.separate_audio_tracks) {
-        audio_.push_back(create_audio_encoder("Desktop audio", kDesktopAudioMix, settings_.audio_bitrate_kbps));
+        audio_.push_back(
+            create_audio_encoder(desktop_track_title(settings_), kDesktopAudioMix, settings_.audio_bitrate_kbps));
         audio_.push_back(create_audio_encoder("Microphone", kMicrophoneMix, settings_.audio_bitrate_kbps));
         std::size_t mix = kFirstAppMix;
         for (const std::string& program : app_tracks(settings_)) {

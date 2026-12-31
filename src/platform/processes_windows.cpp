@@ -7,6 +7,7 @@
 #include <tlhelp32.h>
 
 #include <cstddef>
+#include <optional>
 
 namespace sentiment::platform {
 
@@ -33,6 +34,21 @@ std::wstring to_wide(std::string_view text)
     return result;
 }
 
+// when the process was started, in Windows's own count; empty if it ended or Windows won't say. asks for
+// the least access there is, which reads nothing of the process
+std::optional<ULONGLONG> start_time(std::uint32_t process_id)
+{
+    const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process_id);
+    if (process == nullptr) {
+        return std::nullopt;
+    }
+    FILETIME created{};
+    FILETIME unused{};
+    const BOOL known = ::GetProcessTimes(process, &created, &unused, &unused, &unused);
+    ::CloseHandle(process);
+    return known ? std::optional{ULONGLONG{created.dwHighDateTime} << 32 | created.dwLowDateTime} : std::nullopt;
+}
+
 } // namespace
 
 // Windows makes a list of its own for this, which is closed again
@@ -50,6 +66,14 @@ std::vector<ProcessInfo> list_processes()
     }
     ::CloseHandle(snapshot);
     return processes;
+}
+
+// both have the same clock
+bool started_before(std::uint32_t first, std::uint32_t second)
+{
+    const std::optional<ULONGLONG> first_time = start_time(first);
+    const std::optional<ULONGLONG> second_time = start_time(second);
+    return !first_time || !second_time || *first_time <= *second_time;
 }
 
 // by the rules the file system compares names with

@@ -7,9 +7,6 @@
 
 #include <obs.h>
 
-#include <cstdint>
-#include <vector>
-
 namespace sentiment::obs {
 
 // libobs copies the description; its callbacks are C, so nothing may be thrown through them
@@ -23,8 +20,10 @@ void register_desktop_sound_source()
     info.create = [](obs_data_t*, obs_source_t* source) -> void* {
         try {
             return new ProcessSoundCapture{
-                source, "the desktop sound", ProcessSound::all_but,
-                [own = platform::current_process_id()](const std::vector<std::uint32_t>&) { return std::vector{own}; }};
+                source, "the desktop sound",
+                {.find = [own = platform::current_process_id()] {
+                    return WantedSound{ProcessSound::all_but, {own}};
+                }}};
         } catch (...) {
             return nullptr;
         }

@@ -6,6 +6,7 @@
 #include "platform/program_window.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -17,6 +18,7 @@ struct obs_source;
 
 namespace sentiment::obs {
 
+class DividedSound;
 class ObsContext;
 
 // what to do when the chosen monitor can't be captured (no display, or monitor_index is past the
@@ -161,9 +163,15 @@ public:
     void set_exclude_own_sound(bool exclude);
 
     // captures the sound of these programs, each into the mix of its own track, in place of those
-    // before, while libobs keeps running. at most kMaxAppTracks. throws std::runtime_error if libobs
-    // can't create a source, and then nothing changes
+    // before, and leaves it out of the desktop audio, while libobs keeps running (see DividedSound). at
+    // most kMaxAppTracks. on a Windows that can't capture by program the tracks stay silent, and the
+    // desktop audio as it is. throws std::runtime_error if libobs can't create a source, and then
+    // nothing changes
     void set_app_sounds(const std::vector<std::string>& programs);
+
+    // the process of the program that is captured in the picture, 0 for none, whose sound is never left
+    // out for that of others
+    void set_target_process(std::uint32_t process_id);
 
     // scales the monitor and the window to fit the video canvas again, after ObsContext::reset_video changed it
     void fit_to_canvas();
@@ -192,8 +200,11 @@ private:
     // creates, repoints or removes the kind's source so it captures the id
     void point_audio(core::AudioKind kind, const std::string& id);
 
-    // captures the programs and lets go of those before; the lock must be held
-    void point_apps(const std::vector<std::string>& programs);
+    // captures the programs' part of the divided sound, or lets go of it; the lock must be held
+    void point_apps();
+
+    // divides the sound anew for the programs and the chosen device; the lock must be held
+    void renew_divided_sound();
 
     // points the monitor's source at the monitor the picture asks for; the lock must be held
     void point_monitor();
@@ -226,6 +237,9 @@ private:
     // the programs with a track of their own and their sources, which are empty while the sound is off
     std::vector<std::string> app_programs_;
     std::vector<SourcePtr> app_sounds_;
+    // what those and the desktop audio share; empty without programs
+    std::shared_ptr<DividedSound> divided_;
+    std::uint32_t target_process_ = 0;
     // no sound is captured while this is off, whatever is chosen
     bool sound_on_ = true;
 };

@@ -716,7 +716,7 @@ TEST(ObsEngineLiveTest, WritesOneMixedTrackWhenAskedTo)
 // how: name programs no PC has, and look at the files
 TEST(ObsEngineLiveTest, WritesATrackForEachChosenProgram)
 {
-    expect_audio_tracks(true, {"Desktop audio", "Microphone", "sentiment none b", "sentiment none a"},
+    expect_audio_tracks(true, {"Other desktop audio", "Microphone", "sentiment none b", "sentiment none a"},
                         {"sentiment none b.exe", "sentiment none a.exe"});
 }
 

@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <audiopolicy.h>
 #include <mmdeviceapi.h>
 
 // after mmdeviceapi.h, which declares the property key type it defines keys with
@@ -82,6 +83,41 @@ std::string name_of(IMMDevice& device)
     return name;
 }
 
+// adds the processes that opened the device to play on it; false if Windows can't say it of all
+bool add_sound_players(IMMDevice& device, std::vector<SoundPlayerProcess>& processes)
+{
+    ComPtr<IAudioSessionManager2> manager;
+    ComPtr<IAudioSessionEnumerator> sessions;
+    int count = 0;
+    if (FAILED(device.Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, &manager)) ||
+        FAILED(manager->GetSessionEnumerator(&sessions)) || FAILED(sessions->GetCount(&count))) {
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        ComPtr<IAudioSessionControl> session;
+        ComPtr<IAudioSessionControl2> details;
+        DWORD process_id = 0;
+        AudioSessionState state = AudioSessionStateInactive;
+        // a session that several processes share names the one that opened it, which is a success too
+        if (FAILED(sessions->GetSession(i, &session)) || FAILED(session.As(&details)) ||
+            FAILED(details->GetProcessId(&process_id)) || FAILED(session->GetState(&state))) {
+            return false;
+        }
+        // Windows's own sounds have none
+        if (process_id != 0) {
+            processes.push_back({process_id, state == AudioSessionStateActive});
+        }
+    }
+    return true;
+}
+
+// whether the device can still be played on
+bool is_active(IMMDevice& device)
+{
+    DWORD state = 0;
+    return FAILED(device.GetState(&state)) || state == DEVICE_STATE_ACTIVE;
+}
+
 } // namespace
 
 // asked fresh each time, as devices come and go
@@ -116,6 +152,38 @@ std::vector<AudioDeviceInfo> list_audio_devices(AudioDirection direction)
         }
     }
     return devices;
+}
+
+// each device keeps sessions of its own. a device that went away meanwhile has nothing to add, but any
+// other that can't be read could have a player nobody knows of
+std::optional<std::vector<SoundPlayerProcess>> list_sound_players(const std::string& device_id)
+{
+    // declared first, so COM outlives every pointer into it
+    const ComScope com;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDeviceCollection> collection;
+    UINT count = 0;
+    if (FAILED(::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) ||
+        FAILED(collection->GetCount(&count))) {
+        return std::nullopt;
+    }
+    std::vector<SoundPlayerProcess> processes;
+    for (UINT i = 0; i < count; ++i) {
+        ComPtr<IMMDevice> device;
+        if (FAILED(collection->Item(i, &device))) {
+            return std::nullopt;
+        }
+        const std::string id = id_of(*device.Get());
+        if (!device_id.empty() && !id.empty() && id != device_id) {
+            continue;
+        }
+        const bool known = (device_id.empty() || !id.empty()) && add_sound_players(*device.Get(), processes);
+        if (!known && is_active(*device.Get())) {
+            return std::nullopt;
+        }
+    }
+    return processes;
 }
 
 } // namespace sentiment::platform
