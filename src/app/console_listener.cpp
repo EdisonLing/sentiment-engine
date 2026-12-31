@@ -59,6 +59,8 @@ std::string failure_text(core::SaveFailure failure)
         return "the save took too long";
     case core::SaveFailure::encoder_behind:
         return "the encoder is too slow for this size and frame rate";
+    case core::SaveFailure::pc_busy:
+        return "this PC was too busy for the encoder to keep up";
     }
     return "the clip couldn't be written";
 }
@@ -91,10 +93,15 @@ void ConsoleEngineListener::on_audio_device_changed(core::AudioKind kind, const 
 }
 
 // says what may go wrong meanwhile
-void ConsoleEngineListener::on_encoder_behind_changed(bool behind)
+void ConsoleEngineListener::on_encoder_behind_changed(std::optional<core::EncoderBehindCause> cause)
 {
-    print(behind ? "the encoder is too slow for this size and frame rate, so clips may not be saved"
-                 : "the encoder keeps up again");
+    if (!cause) {
+        print("the encoder keeps up again");
+    } else if (*cause == core::EncoderBehindCause::pc_busy) {
+        print("this PC is too busy for the encoder to keep up, so clips may take longer to save");
+    } else {
+        print("the encoder is too slow for this size and frame rate, so clips may not be saved");
+    }
 }
 
 // the path and the length of the clip

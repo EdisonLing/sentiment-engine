@@ -168,6 +168,8 @@ struct OutputFactories {
     // the frame counts of the video encoder now. called only while an output runs, with the engine's
     // lock held, so it must not block. empty if there is no video to count
     std::function<FrameCounts()> frame_counts;
+    // writes a line to the program's log. empty if there is none
+    std::function<void(const std::string& line)> log;
 };
 
 } // namespace sentiment::obs

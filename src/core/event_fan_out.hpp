@@ -62,10 +62,10 @@ public:
     }
 
     // passes the change on
-    void on_encoder_behind_changed(bool behind) override
+    void on_encoder_behind_changed(std::optional<EncoderBehindCause> cause) override
     {
         for (EngineListener* listener : listeners_) {
-            listener->on_encoder_behind_changed(behind);
+            listener->on_encoder_behind_changed(cause);
         }
     }
 

@@ -157,6 +157,18 @@ TEST_F(TranslatorTest, ShutsDownOnlyOnceTheClipBeingSavedIsDone)
     EXPECT_TRUE(shutdown_requested());
 }
 
+// guards against: a shutdown that hangs for as long as a clip is late
+TEST(TranslatorShutdownTest, ShutsDownWithoutAClipThatTakesTooLong)
+{
+    sentiment::test::FakeEngine engine;
+    engine.saving_clip = true;
+    std::promise<void> requested;
+    const sentiment::ipc::Translator translator{
+        engine, [&requested] { requested.set_value(); }, {}, {}, nullptr, {}, std::chrono::milliseconds{50}};
+    translator.handle(R"({"jsonrpc": "2.0", "id": 1, "method": "engine.shutdown"})", [](std::string) {});
+    EXPECT_EQ(requested.get_future().wait_for(std::chrono::seconds{5}), std::future_status::ready);
+}
+
 // guards against: a translator that can't be destroyed because a save never ends
 TEST(TranslatorShutdownTest, StopsWaitingForAClipWhenDestroyed)
 {
@@ -259,13 +271,13 @@ TEST_F(TranslatorTest, RecordingStartRepliesWithTheFile)
 TEST_F(TranslatorTest, StatusNamesEachState)
 {
     engine_.engine_status = {OutputState::active, OutputState::stopping, true};
-    engine_.engine_status.encoder_behind = true;
+    engine_.engine_status.encoder_behind = sentiment::core::EncoderBehindCause::pc_busy;
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false, "encoder_behind": true})"));
+              json::parse(R"({"buffer": "active", "recording": "stopping", "saving_clip": true, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false, "encoder_behind": true, "encoder_behind_cause": "pc_busy"})"));
 
     engine_.engine_status = {};
     EXPECT_EQ(call("engine.status").at("result"),
-              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false, "encoder_behind": false})"));
+              json::parse(R"({"buffer": "stopped", "recording": "stopped", "saving_clip": false, "monitor": null, "monitor_stand_in": false, "desktop_audio": "", "microphone": "", "desktop_audio_stand_in": false, "microphone_stand_in": false, "target": null, "buffer_waiting": false, "encoder_behind": false, "encoder_behind_cause": null})"));
 }
 
 // guards against: a refusal reaching the client under the wrong code, so it can't tell "already

@@ -16,6 +16,7 @@ namespace json = boost::json;
 namespace {
 
 using namespace std::chrono_literals;
+using sentiment::core::EncoderBehindCause;
 using sentiment::core::SaveFailure;
 using sentiment::core::StopReason;
 
@@ -105,10 +106,13 @@ TEST_F(EventPublisherTest, SendsEachEventAsTheDocumentedNotification)
     publisher_.on_clip_save_failed(SaveFailure::timed_out);
     publisher_.on_buffer_stopped(StopReason::encoder_failed);
     publisher_.on_recording_stopped({"C:\\Videos\\r.mp4", 120000ms}, StopReason::requested);
-    publisher_.on_encoder_behind_changed(true);
+    publisher_.on_encoder_behind_changed(EncoderBehindCause::pc_busy);
     publisher_.on_clip_save_failed(SaveFailure::encoder_behind);
+    publisher_.on_encoder_behind_changed(EncoderBehindCause::settings_too_high);
+    publisher_.on_clip_save_failed(SaveFailure::pc_busy);
+    publisher_.on_encoder_behind_changed(std::nullopt);
 
-    ASSERT_EQ(messages_.size(), 8u);
+    ASSERT_EQ(messages_.size(), 11u);
     EXPECT_EQ(sent(0), json::parse(R"({"jsonrpc": "2.0", "method": "buffer.armed", "params": {}})"));
     EXPECT_EQ(sent(1), json::parse(R"({"jsonrpc": "2.0", "method": "recording.started",
         "params": {"path": "C:\\Videos\\r.mp4"}})"));
@@ -120,9 +124,15 @@ TEST_F(EventPublisherTest, SendsEachEventAsTheDocumentedNotification)
         "params": {"reason": "encoder_failed"}})"));
     EXPECT_EQ(sent(5), json::parse(R"({"jsonrpc": "2.0", "method": "recording.stopped",
         "params": {"path": "C:\\Videos\\r.mp4", "duration_ms": 120000, "reason": "requested"}})"));
-    EXPECT_EQ(sent(6), json::parse(R"({"jsonrpc": "2.0", "method": "encoder.behind", "params": {"behind": true}})"));
+    EXPECT_EQ(sent(6), json::parse(R"({"jsonrpc": "2.0", "method": "encoder.behind",
+        "params": {"behind": true, "cause": "pc_busy"}})"));
     EXPECT_EQ(sent(7), json::parse(R"({"jsonrpc": "2.0", "method": "clip.save_failed",
-        "params": {"reason": "encoder_behind"}})"));
+        "params": {"reason": "encoder_behind", "cause": "settings_too_high"}})"));
+    EXPECT_EQ(sent(8), json::parse(R"({"jsonrpc": "2.0", "method": "encoder.behind",
+        "params": {"behind": true, "cause": "settings_too_high"}})"));
+    EXPECT_EQ(sent(9), json::parse(R"({"jsonrpc": "2.0", "method": "clip.save_failed",
+        "params": {"reason": "encoder_behind", "cause": "pc_busy"}})"));
+    EXPECT_EQ(sent(10), json::parse(R"({"jsonrpc": "2.0", "method": "encoder.behind", "params": {"behind": false}})"));
 }
 
 // guards against: a reason that has no name on the wire, so clients get a blank or wrong one

@@ -18,6 +18,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -28,6 +29,7 @@ namespace {
 namespace core = sentiment::core;
 using namespace std::chrono_literals;
 using sentiment::core::CaptureTarget;
+using sentiment::core::EncoderBehindCause;
 using sentiment::core::EngineErrc;
 using sentiment::core::EngineError;
 using sentiment::core::EngineListener;
@@ -57,6 +59,10 @@ bool wait_for(Condition condition)
     return true;
 }
 
+// what is reported when the settings are too much for the encoder, and when it keeps up again
+constexpr std::optional kTooSlow{EncoderBehindCause::settings_too_high};
+constexpr std::optional<EncoderBehindCause> kKeepsUp{};
+
 // an engine on fake outputs, with a listener and short timeouts so stalls end quickly
 class ObsEngineTest : public ::testing::Test {
 protected:
@@ -67,6 +73,7 @@ protected:
         ObsEngineSettings settings;
         settings.stop_timeout = 200ms;
         settings.save_timeout = 200ms;
+        settings.longest_save = longest_save_;
         settings.destroy_timeout = 1s;
         settings.recordings_directory = directory_.path();
         settings.encoder_check_interval = 5ms;
@@ -91,7 +98,32 @@ protected:
     std::shared_ptr<FakeRecordingControl> recording_ = std::make_shared<FakeRecordingControl>();
     TempDirectory directory_;
     RecordingListener listener_;
+    std::chrono::milliseconds longest_save_ = 600ms;
     std::unique_ptr<ObsEngine> engine_;
+};
+
+// the same with far more time for a clip that the encoder delays, and an output that saves a clip only
+// when the test says so
+class LateClipTest : public ObsEngineTest {
+protected:
+    LateClipTest()
+    {
+        longest_save_ = 30s;
+        control_->answer_save = false;
+    }
+
+    // arms, lets the encoder fall behind and asks for a clip, then waits for longer than the save
+    // timeout
+    void save_a_late_clip()
+    {
+        control_->frames_encoded = 120;
+        engine_->arm_buffer();
+        ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+        engine_->save_clip();
+        std::this_thread::sleep_for(500ms);
+        ASSERT_TRUE(listener_.save_failures().empty());
+        ASSERT_TRUE(engine_->status().saving_clip);
+    }
 };
 
 TEST_F(ObsEngineTest, ArmsAndDisarmsWithOneStopEvent)
@@ -483,7 +515,7 @@ TEST_F(ObsEngineTest, GivesUpOnASaveThatNeverFinishes)
 TEST_F(ObsEngineTest, SaysASaveFailedBecauseTheEncoderIsTooSlow)
 {
     control_->stall = true;
-    control_->skip_frames = true;
+    control_->frames_encoded = 120;
     engine_->arm_buffer();
     engine_->save_clip();
 
@@ -491,23 +523,81 @@ TEST_F(ObsEngineTest, SaysASaveFailedBecauseTheEncoderIsTooSlow)
     EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
 }
 
+// guards against: a clip reported as failed although libobs writes it a little later, when the encoder
+// has reached the moment it was asked for
+// expected: no failure while the encoder is on its way, however long after the save timeout, and the
+// clip once it is written. a second save is refused meanwhile, as libobs would drop the first for it
+TEST_F(LateClipTest, WaitsForAClipWhileTheEncoderIsOnItsWay)
+{
+    save_a_late_clip();
+    EXPECT_EQ(error_of([&] { engine_->save_clip(); }), EngineErrc::save_in_progress);
+
+    control_->report_saved("late.mp4");
+    ASSERT_TRUE(wait_for([&] { return !listener_.clips().empty(); }));
+    EXPECT_EQ(listener_.clips()[0].path, "late.mp4");
+    EXPECT_TRUE(listener_.save_failures().empty());
+    EXPECT_FALSE(engine_->status().saving_clip);
+}
+
+// guards against: waiting up to the limit for a clip that can't come any more
+// expected: a failure soon after the encoder has caught up without a clip
+TEST_F(LateClipTest, GivesUpWhenTheEncoderGotThereWithoutAClip)
+{
+    save_a_late_clip();
+    control_->frames_encoded = 1'000'000;
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::timed_out});
+}
+
+// expected: the same for an encoder that gets nothing done any more, with the encoder as the reason
+TEST_F(LateClipTest, GivesUpWhenTheEncoderStandsStill)
+{
+    save_a_late_clip();
+    control_->frames_encoded = 0;
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
+}
+
+// guards against: a changed setting that hangs until a late clip is done
+// expected: the clip gets the save timeout from then on, and the buffer runs again soon after
+TEST_F(LateClipTest, AChangedSettingWaitsNoLongerThanTheSaveTimeout)
+{
+    save_a_late_clip();
+    const auto started = Clock::now();
+    EXPECT_TRUE(engine_->reconfigure([] {}).restarted);
+    EXPECT_LT(Clock::now() - started, 3s);
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::encoder_behind});
+}
+
+// guards against: an engine that waits for a late clip once more when it goes away, after a shutdown
+// has waited for it already
+// expected: the buffer is stopped at once, and the save is reported as failed
+TEST_F(LateClipTest, GoingAwayDropsAClipThatHadItsTime)
+{
+    save_a_late_clip();
+    engine_.reset();
+    EXPECT_EQ(control_->stops_at_once, 1);
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::write_failed});
+}
+
 // guards against: an overload nobody hears about, one reported over and over, or one that is still
 // reported when the encoder keeps up again
 // expected: one event when it falls behind and one when it recovers, with the status saying the same
-// how: let the stand-in skip frames for far longer than it takes to tell, then stop skipping
+// how: let the stand-in encode half the frames for far longer than it takes to tell, then let it catch up
 TEST_F(ObsEngineTest, ReportsOnceThatTheEncoderFellBehindAndOnceThatItRecovered)
 {
     engine_->arm_buffer();
-    control_->skip_frames = true;
+    control_->frames_encoded = 120;
     ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
-    EXPECT_TRUE(engine_->status().encoder_behind);
+    EXPECT_EQ(engine_->status().encoder_behind, kTooSlow);
     const int reads = control_->count_reads;
     ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
-    EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{kTooSlow});
 
-    control_->skip_frames = false;
+    control_->frames_encoded = 960;
     ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
-    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{kTooSlow, kKeepsUp}));
     EXPECT_FALSE(engine_->status().encoder_behind);
 }
 
@@ -525,17 +615,69 @@ TEST_F(ObsEngineTest, ASecondOutputSharesTheEncoderChecks)
     EXPECT_EQ(control_->count_reads, 1);
 }
 
+// guards against: blaming a new encoder for what the one before left behind. libobs drops the frames
+// that were still waiting when an encoder stops, so they are never encoded
+// expected: after a change that makes the encoder fast enough, it keeps up again and stays that way
+// how: fall behind, reconfigure, which takes less than a check, and go on without ever catching up
+TEST_F(ObsEngineTest, DoesNotBlameANewEncoderForWhatTheLastOneLeftBehind)
+{
+    control_->frames_encoded = 120;
+    engine_->arm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+    control_->frames_encoded = 240;
+    ASSERT_TRUE(engine_->reconfigure([] {}).restarted);
+    ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
+    const int reads = control_->count_reads;
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 30; }));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{kTooSlow, kKeepsUp}));
+}
+
+// guards against: telling people to lower their settings when other programs are the problem
+// expected: an encoder that is behind while many frames are drawn late is reported with that cause, and
+// so is a clip that isn't written in time meanwhile
+TEST_F(ObsEngineTest, SaysWhenTheEncoderIsBehindBecauseThePcIsBusy)
+{
+    control_->answer_save = false;
+    control_->frames_encoded = 120;
+    control_->frames_late = 200;
+    engine_->arm_buffer();
+    ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{std::optional{EncoderBehindCause::pc_busy}});
+    EXPECT_EQ(engine_->status().encoder_behind, EncoderBehindCause::pc_busy);
+
+    engine_->save_clip();
+    ASSERT_TRUE(wait_for([&] { return !listener_.save_failures().empty(); }));
+    EXPECT_EQ(listener_.save_failures(), std::vector{SaveFailure::pc_busy});
+}
+
+// guards against: a PC that is always busy filling the log
+// expected: nothing is logged while the encoder keeps up, and only so many lines when it doesn't
+// how: watch the lines with an encoder that keeps up, then with one that never does, for more checks
+// than are logged
+TEST_F(ObsEngineTest, LogsOnlySoManyChecksOfTheEncoder)
+{
+    ObsEngineSettings settings;
+    settings.encoder_check_interval = 1ms;
+    auto engine = std::make_unique<ObsEngine>(make_fake_output_factories(control_, recording_), settings);
+    engine->arm_buffer();
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > 5; }));
+    EXPECT_EQ(control_->lines_logged, 0);
+    control_->frames_encoded = 120;
+    ASSERT_TRUE(wait_for([&] { return control_->count_reads > sentiment::obs::kEncoderChecksToLog + 10; }));
+    EXPECT_EQ(control_->lines_logged, sentiment::obs::kEncoderChecksToLog);
+}
+
 // guards against: checking the encoder for nothing while the engine is idle, or an overload that
 // outlives the output it was about
 // expected: no reads without an output; the overload ends with the last output, not with the first of
 // two; a new start checks again
-// how: arm and record with an encoder that skips, stop one after the other, and count the reads
+// how: arm and record with an encoder that is too slow, stop one after the other, and count the reads
 TEST_F(ObsEngineTest, ChecksTheEncoderOnlyWhileAnOutputRuns)
 {
     std::this_thread::sleep_for(50ms);
     EXPECT_EQ(control_->count_reads, 0);
 
-    control_->skip_frames = true;
+    control_->frames_encoded = 120;
     engine_->arm_buffer();
     engine_->start_recording();
     ASSERT_TRUE(wait_for([&] { return !listener_.encoder_changes().empty(); }));
@@ -543,11 +685,11 @@ TEST_F(ObsEngineTest, ChecksTheEncoderOnlyWhileAnOutputRuns)
     ASSERT_TRUE(wait_for([&] { return !listener_.buffer_stops().empty(); }));
     const int reads = control_->count_reads;
     ASSERT_TRUE(wait_for([&] { return control_->count_reads > reads + 5; }));
-    EXPECT_EQ(listener_.encoder_changes(), std::vector{true});
+    EXPECT_EQ(listener_.encoder_changes(), std::vector{kTooSlow});
 
     engine_->stop_recording();
     ASSERT_TRUE(wait_for([&] { return listener_.encoder_changes().size() > 1; }));
-    EXPECT_EQ(listener_.encoder_changes(), (std::vector{true, false}));
+    EXPECT_EQ(listener_.encoder_changes(), (std::vector{kTooSlow, kKeepsUp}));
     EXPECT_FALSE(engine_->status().encoder_behind);
     const int reads_after = control_->count_reads;
     std::this_thread::sleep_for(50ms);

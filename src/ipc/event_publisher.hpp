@@ -51,7 +51,7 @@ public:
     void on_audio_device_changed(core::AudioKind kind, const std::string& id) override;
 
     // encoder.behind
-    void on_encoder_behind_changed(bool behind) override;
+    void on_encoder_behind_changed(std::optional<core::EncoderBehindCause> cause) override;
 
     // clip.saving
     void on_clip_save_started() override;

@@ -23,6 +23,9 @@ std::string path_text(const std::filesystem::path& path);
 // the name of a stop reason, e.g. "encoder_failed"
 std::string_view stop_reason_name(core::StopReason reason);
 
+// why the encoder is behind: "settings_too_high" or "pc_busy"
+std::string_view encoder_behind_cause_name(core::EncoderBehindCause cause);
+
 // the name of a clip save failure, e.g. "write_failed"
 std::string_view save_failure_name(core::SaveFailure failure);
 

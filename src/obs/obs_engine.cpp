@@ -7,6 +7,7 @@
 #include "obs/recording_path.hpp"
 #include "obs/stop_reason.hpp"
 
+#include <algorithm>
 #include <ctime>
 #include <exception>
 #include <stdexcept>
@@ -50,6 +51,8 @@ ObsEngine::ObsEngine(OutputFactories factories, const ObsEngineSettings& setting
 ObsEngine::~ObsEngine()
 {
     std::unique_lock lock{mutex_};
+    // a late clip had its time, and libobs may not write it for long
+    drop_save_ = save_.saving() && Clock::now() - save_begun_ >= settings_.save_timeout;
     begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout);
     begin_stop(recording_, &ObsEngine::on_recording_stop_timeout);
     changed_.wait_until(lock, Clock::now() + settings_.stop_timeout, [this] {
@@ -148,8 +151,14 @@ void ObsEngine::save_clip()
     if (buffer_.lifecycle.state() != core::OutputState::active) {
         throw EngineError{EngineErrc::not_armed, "the replay buffer isn't armed"};
     }
-    if (!save_.begin_save(Clock::now() + settings_.save_timeout)) {
+    const Clock::time_point now = Clock::now();
+    if (!save_.begin_save(now + settings_.save_timeout)) {
         throw EngineError{EngineErrc::save_in_progress, "a clip is still being saved"};
+    }
+    save_begun_ = now;
+    save_limit_ = now + std::max(settings_.longest_save, settings_.save_timeout);
+    if (changing_) {
+        hurry_save();
     }
     save_timer_ = events_.post_after(settings_.save_timeout, [this] { on_save_timeout(); });
     // posted before the output is asked, so it runs ahead of whatever the save ends with
@@ -242,6 +251,7 @@ core::BufferRestart ObsEngine::reconfigure(const std::function<void()>& change)
         return result;
     }
     changing_ = true;
+    hurry_save();
     changed_.wait(lock, [this] { return !buffer_.starting && !save_.saving(); });
     const bool armed = begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout);
     changed_.wait(lock, [this] { return buffer_.lifecycle.state() == core::OutputState::stopped; });
@@ -410,6 +420,7 @@ void ObsEngine::enter_standby()
     changed_.notify_all();
     changed_.wait(lock, [this] { return !recording_.starting; });
     begin_stop(recording_, &ObsEngine::on_recording_stop_timeout);
+    hurry_save();
     changed_.wait(lock, [this] { return !buffer_.starting && !save_.saving(); });
     if (begin_stop(buffer_, &ObsEngine::on_buffer_stop_timeout)) {
         buffer_waiting_ = true;
@@ -547,7 +558,7 @@ bool ObsEngine::begin_stop(Slot<OutputT>& slot, void (ObsEngine::*on_timeout)())
 // written: libobs writes it once the encoder has reached the moment of the save
 void ObsEngine::ask_to_stop(ReplayOutput& output)
 {
-    if (save_.saving()) {
+    if (save_.saving() && !drop_save_) {
         output.stop();
     } else {
         output.stop_at_once();
@@ -608,13 +619,21 @@ bool ObsEngine::other_output_idle(const Slot<OutputT>& /*slot*/) const
     }
 }
 
-// the counts go on while nothing encodes, so they are taken as they are now
+// the counts go on while nothing encodes, so they are taken as they are now. an output that follows
+// another within a check isn't noticed there, so it is noted here
 void ObsEngine::watch_encoder()
 {
-    if (watching_encoder_ || !factories_.frame_counts) {
+    if (!factories_.frame_counts) {
+        return;
+    }
+    if (watching_encoder_) {
+        encoder_restarted_ = encoder_restarted_ || buffer_.lifecycle.state() == core::OutputState::stopped ||
+                             recording_.lifecycle.state() == core::OutputState::stopped;
         return;
     }
     watching_encoder_ = true;
+    encoder_restarted_ = false;
+    encoder_checks_logged_ = 0;
     encoder_load_.restart(factories_.frame_counts());
     events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
 }
@@ -625,20 +644,35 @@ void ObsEngine::on_encoder_check()
 {
     std::unique_lock lock{mutex_};
     bool changed = false;
+    std::string line;
     if (buffer_.lifecycle.state() == core::OutputState::stopped &&
         recording_.lifecycle.state() == core::OutputState::stopped) {
         watching_encoder_ = false;
-        changed = encoder_load_.behind();
+        changed = encoder_load_.behind().has_value();
         encoder_load_.restart({});
     } else {
-        changed = encoder_load_.update(factories_.frame_counts());
+        if (std::exchange(encoder_restarted_, false)) {
+            changed = encoder_load_.behind().has_value();
+            encoder_load_.restart(factories_.frame_counts());
+            encoder_checks_logged_ = 0;
+        } else {
+            changed = encoder_load_.update(factories_.frame_counts());
+            if (is_notable(encoder_load_.last_check()) && encoder_checks_logged_ < kEncoderChecksToLog) {
+                ++encoder_checks_logged_;
+                line = describe(encoder_load_.last_check());
+            }
+            wait_for_late_clip();
+        }
         events_.post_after(settings_.encoder_check_interval, [this] { on_encoder_check(); });
     }
-    const bool behind = encoder_load_.behind();
+    const std::optional<core::EncoderBehindCause> cause = encoder_load_.behind();
     lock.unlock();
 
+    if (!line.empty() && factories_.log) {
+        factories_.log(line);
+    }
     if (changed) {
-        notify([&](core::EngineListener& listener) { listener.on_encoder_behind_changed(behind); });
+        notify([&](core::EngineListener& listener) { listener.on_encoder_behind_changed(cause); });
     }
 }
 
@@ -660,6 +694,23 @@ void ObsEngine::on_buffer_output_stopped(std::uint64_t generation, int code)
 
     notify([&](core::EngineListener& listener) { listener.on_buffer_stopped(*reason); });
     retire(std::move(output), &ObsEngine::on_buffer_output_gone);
+}
+
+// the encoder is as many seconds before now as it is behind, so it hasn't reached the save if that is
+// longer ago than the save. one that gets nothing done isn't on its way
+void ObsEngine::wait_for_late_clip()
+{
+    const EncoderLoad::Check& check = encoder_load_.last_check();
+    const Clock::time_point now = Clock::now();
+    if (check.encoded > 0 && std::chrono::duration<double>{check.seconds_behind} > now - save_begun_) {
+        save_.set_deadline(std::min(now + settings_.save_timeout, save_limit_));
+    }
+}
+
+// a deadline that is set already comes no later than that
+void ObsEngine::hurry_save()
+{
+    save_limit_ = std::min(save_limit_, Clock::now() + settings_.save_timeout);
 }
 
 // ends the save and reports the clip
@@ -745,18 +796,26 @@ void ObsEngine::on_buffer_output_gone()
     }
 }
 
-// abandons the save and reports it as timed out
+// abandons the save and reports it as timed out, or looks again at a deadline that was moved
 void ObsEngine::on_save_timeout()
 {
     std::unique_lock lock{mutex_};
     save_timer_.reset();
-    const auto outcome = save_.expire(Clock::now());
+    const Clock::time_point now = Clock::now();
+    const auto outcome = save_.expire(now);
     if (!outcome) {
+        if (const auto deadline = save_.deadline()) {
+            save_timer_ = events_.post_after(std::chrono::ceil<std::chrono::milliseconds>(*deadline - now),
+                                             [this] { on_save_timeout(); });
+        }
         return;
     }
     // libobs writes a clip once the encoder has reached the moment it was asked for
-    const core::SaveFailure failure =
-        encoder_load_.struggling() ? core::SaveFailure::encoder_behind : *outcome->failure;
+    core::SaveFailure failure = *outcome->failure;
+    if (const auto cause = encoder_load_.struggling()) {
+        failure = *cause == core::EncoderBehindCause::pc_busy ? core::SaveFailure::pc_busy
+                                                              : core::SaveFailure::encoder_behind;
+    }
     changed_.notify_all();
     lock.unlock();
 

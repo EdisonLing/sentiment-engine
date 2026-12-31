@@ -27,6 +27,9 @@ public:
     // finished
     bool begin_save(Clock::time_point deadline);
 
+    // moves the deadline of the save in progress, if there is one
+    void set_deadline(Clock::time_point deadline);
+
     // libobs reported the clip written. returns the outcome to report, once: empty when no save
     // is in progress
     std::optional<SaveOutcome> on_saved();
